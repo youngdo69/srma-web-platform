@@ -19,8 +19,12 @@ web_c5_server <- function(input, output, session, request, safe, notice, refresh
   output$security_audit_table <- shiny::renderTable({
     x <- audit(); shiny::req(x)
     if (!nrow(x)) return(data.frame(Message = "No project activity recorded yet."))
-    x[, intersect(c("created_at", "event_type", "actor_id", "object_id", "detail"), names(x)), drop = FALSE]
-  }, sanitize.text.function = identity)
+    labels <- c(created_at = "Time", event_type = "Action", actor_id = "User", object_id = "Item", detail = "Details")
+    keep <- intersect(names(labels), names(x))
+    out <- x[, keep, drop = FALSE]
+    names(out) <- unname(labels[keep])
+    out
+  }, sanitize.text.function = function(s) htmltools::htmlEscape(s))
   shiny::observeEvent(input$security_logout_all, {
     ok <- safe({ request("logout_all"); TRUE })
     if (isTRUE(ok)) { token(NULL); notice("All active sessions were signed out.") }

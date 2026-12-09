@@ -7,28 +7,31 @@
   "artifacts": [
     {
       "logical_name": "task018_database_input_gate.csv",
-      "checksum": "adc440d3c8d15aa3e4f5cab98a96e3f3307930b28a5b8bba2e2c362629c5cd26",
+      "checksum": "014656a013bf937a72fcecdd0a10b6a64ccccdd0581a574e36970ac74e3aa890",
       "approval_state": "UNREVIEWED"
     },
     {
       "logical_name": "task018_database_input_gate.txt",
-      "checksum": "1ad66d4e39935e36f89863c410419c1cfebb8af8bb9f208d7fc1a66d57b42d16",
+      "checksum": "2718c573b64d968dabd7327ee06f5c5e583e179beb7a5ef02933a93b630971b7",
       "approval_state": "UNREVIEWED"
     }
   ],
   "provenance": {
     "input_hashes": {
-      "config/project_config.yml": "4956f3580863f6ae4801e60c5027c2df6bc93a9ad7439b2d6e9b26c1f9093cee",
-      "config/search_terms.yml": "323243f24ac297a56301bd90df2f047c5706b3061d1bfdf8b5cc28d54dafe959",
-      "data/raw/central/central.ris": "39ac78ddcba6131a48c445aba113f88a9e58f163688c0e891217bfc0549f8c33",
-      "data/raw/embase/embase.ris": "39ac78ddcba6131a48c445aba113f88a9e58f163688c0e891217bfc0549f8c33",
-      "search_strategies/central_search.txt": "4043179674b494a851b6d79c2ef99af2cc26f5b9ab9bc3bdcdfc7c4821a9a551",
-      "search_strategies/embase_search.txt": "4043179674b494a851b6d79c2ef99af2cc26f5b9ab9bc3bdcdfc7c4821a9a551"
+      "config/project_config.yml": "c57d0e122bcf98dd1d53c75bd64095e67b36af93e89659387f12bf4a73bde8a7",
+      "config/search_terms.yml": "039784cb75ef92846df40a8004c47987aae42d68b743257c6353a926d26e6b2c",
+      "data/raw/central/central.ris": "c74a1d637a19509a6cbb22886e398229d8bcf8813daa0e9c2ff01d227a9c83da",
+      "data/raw/embase/embase.ris": "c74a1d637a19509a6cbb22886e398229d8bcf8813daa0e9c2ff01d227a9c83da",
+      "search_strategies/central_search.txt": "6abe30023cf0a69fdd88684640daefe6ff46415df9518137ef182913fc43099d",
+      "search_strategies/embase_search.txt": "6abe30023cf0a69fdd88684640daefe6ff46415df9518137ef182913fc43099d"
     },
     "engine_script_sha256": "16c255b85bf7f4076c90d01bd52ea6469dce2ea8d705d8dc1035acd46c6f7329",
-    "R": "R version 4.6.1 (2026-06-24)",
-    "project_version_id": "7ea1670d246b77d0341359a8eeaa4312",
-    "attempt": 1
+    "R": "R version 4.6.1 (2026-06-24 ucrt)",
+    "web_overlay_sha256": "0ac94330dca5301bf13d6bb4e0758f5b5795fb5e8d2f3f402b7ad915bfbf5d2a",
+    "web_overlay_release": "RC28.19_PDF_DISCOVERY_SIMPLE_UI",
+    "project_version_id": "8c3f5e9879b6b66408054f8da73281e2",
+    "attempt": 1,
+    "source_job_ids": []
   },
   "no_downstream_operation": true,
   "human_approvals_unchanged": true

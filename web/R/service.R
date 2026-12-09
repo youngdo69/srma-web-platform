@@ -24,7 +24,7 @@ web_approved_dev_overlay <- function(settings, manifest_file, manifest) {
     "web/R/narrative_analysis.R", "web/R/narrative_source_review.R",
     "web/ui/narrative_source_review.R", "web/R/narrative_batch_review.R",
     "web/ui/narrative_batch_review.R", "web/R/narrative_pdf_numbers.R",
-    "web/R/manuscript.R", "web/R/manuscript_render.R",
+    "web/R/manuscript.R", "web/R/manuscript_render.R", "web/R/manuscript_revision.R", "web/R/statistical_methods.R",
     "web/ui/manuscript.R", "web/adapter/manuscript.R")
   allowed <- c(baseline_allowed, "web/R/adapter.R", "web/adapter/pdf_results.R",
     analysis_allowed)
@@ -253,12 +253,15 @@ web_submit <- function(con, settings, actor, project_id, version_id, operation =
   web_assert(is.character(idempotency_key) && length(idempotency_key) == 1L && nzchar(idempotency_key) && nchar(idempotency_key) <= 128L, "Invalid request identifier.")
   if (operation == "validate_database_inputs") web_science_settings(settings)
   engine <- web_register_engine(con, settings)
+  followup_key<-web_qc_followup_job_key(version_id,operation)
   web_tx(con, function() {
     web_exec(con, "UPDATE projects SET title=title WHERE id=?p", p = project_id)
     web_assert(nrow(web_query(con, "SELECT id FROM project_versions WHERE id=?v AND project_id=?p", v = version_id, p = project_id)) == 1L,
       "This project version is not available.")
-    existing <- web_query(con, "SELECT id FROM jobs WHERE project_id=?p AND version_id=?v AND operation=?o AND (idempotency_key=?k OR state IN ('QUEUED','RUNNING')) ORDER BY created_at LIMIT 1",
-      p = project_id, v = version_id, o = operation, k = idempotency_key)
+    existing <- web_query(con,paste0("SELECT id FROM jobs WHERE project_id=?p AND version_id=?v AND operation=?o ",
+      "AND (idempotency_key=?k OR state IN ('QUEUED','RUNNING') OR ",
+      "(?f<>'' AND state='COMPLETE' AND (idempotency_key=?f OR ?k=?f))) ORDER BY created_at LIMIT 1"),
+      p=project_id,v=version_id,o=operation,k=idempotency_key,f=followup_key)
     if (nrow(existing)) return(existing$id)
     sources <- web_pipeline_sources(con,project_id,version_id,operation)
     blocked <- web_gate_open(con, project_id, version_id, operation)
@@ -381,18 +384,18 @@ web_delete_project <- function(con, actor, project_id, confirmation) {
     "SELECT id,state FROM jobs WHERE project_id=?p AND state IN ('QUEUED','RUNNING') LIMIT 1",
     p = project_id)
   web_assert(!nrow(active),
-    "Wait for the current background task to finish before deleting this review.",
+    "Wait for the current background task to finish before archiving this review.",
     "USER_ACTION_REQUIRED")
   web_tx(con, function() {
     current <- web_query(con, "SELECT id,title,canonical_id,deleted_at FROM projects WHERE id=?p", p = project_id)
     web_assert(nrow(current) == 1L && (is.na(current$deleted_at[[1L]]) || !nzchar(current$deleted_at[[1L]])),
-      "This review is already deleted or unavailable.")
+      "This review is already archived or unavailable.")
     web_audit(con, project, "PROJECT_DELETED", project_id, actor,
       list(title = current$title[[1L]], canonical_id = current$canonical_id[[1L]], retention = "audit_preserved"))
     count <- web_exec(con,
       "UPDATE projects SET deleted_at=?now,deleted_by=?u WHERE id=?p AND deleted_at IS NULL",
       now = web_now(), u = actor, p = project_id)
-    web_assert(count == 1L, "This review is already deleted or unavailable.")
+    web_assert(count == 1L, "This review is already archived or unavailable.")
     list(project_id = project_id, title = current$title[[1L]], deleted = TRUE)
   })
 }
@@ -403,10 +406,16 @@ web_view <- function(con, actor, project_id) {
     "SELECT pv.id,pv.version,pv.created_at,",
     "CASE WHEN pv.manifest_json LIKE '%config/project_seed.yml%' ",
     "AND pv.manifest_json NOT LIKE '%config/project_config.yml%' THEN 'SEED' ELSE 'CANONICAL' END AS kind,",
-    "COALESCE(vo.kind,'') AS origin_kind ",
+    "COALESCE(vo.kind,'') AS origin_kind,",
+    "COALESCE(ev.stage,'') AS evidence_stage,COALESCE(av.stage,'') AS analysis_stage,",
+    "COALESCE(mv.stage,'') AS manuscript_stage ",
     "FROM project_versions pv LEFT JOIN version_origins vo ON vo.version_id=pv.id ",
+    "LEFT JOIN evidence_versions ev ON ev.version_id=pv.id ",
+    "LEFT JOIN analysis_versions av ON av.version_id=pv.id ",
+    "LEFT JOIN manuscript_versions mv ON mv.version_id=pv.id ",
     "WHERE pv.project_id=?p ORDER BY pv.version DESC"
   ), p = project_id)
+  versions$label <- web_version_label(versions)
   jobs <- web_query(con, "SELECT id,version_id,operation,state,message,progress,created_at FROM jobs WHERE project_id=?p ORDER BY created_at DESC", p = project_id)
   prep_versions <- unique(jobs$version_id[jobs$operation == "prepare_prospero"])
   prep_versions <- prep_versions[!is.na(prep_versions) & nzchar(prep_versions)]
@@ -423,5 +432,87 @@ web_view <- function(con, actor, project_id) {
     versions = versions,
     jobs = jobs,
     artifacts = web_query(con, "SELECT id,logical_name,version,approval_state,created_at FROM artifacts WHERE project_id=?p AND status='AVAILABLE' ORDER BY created_at DESC", p = project_id),
-    prospero = prospero)
+    prospero = prospero,
+    progress = web_project_progress(con, project_id))
+}
+
+# Plain-language version names for every screen, e.g.
+# "Version 12 · Study data ready · 2026-11-21". Single source of truth.
+web_version_label <- function(versions) {
+  if (!nrow(versions)) return(character())
+  col <- function(name) if (name %in% names(versions)) as.character(versions[[name]]) else rep("", nrow(versions))
+  pick <- function(value, map) ifelse(!is.na(value) & value %in% names(map), map[value], "")
+  evidence <- pick(col("evidence_stage"), c(INPUT = "Studies imported", SCREENING = "Screening",
+    FULLTEXT = "Full-text review", INCLUDED = "Studies included", EXTRACTION = "Data extraction",
+    VERIFIED = "Data verified", ROB = "Risk of bias", READY = "Study data ready"))
+  analysis <- pick(col("analysis_stage"), c(PLAN = "Analysis plan", RESULT = "Analysis results",
+    APPROVED = "Approved results"))
+  manuscript <- pick(col("manuscript_stage"), c(PLAN = "Manuscript plan", DRAFT = "Manuscript draft",
+    HUMAN_EDITED = "Edited manuscript", REVIEW_REQUIRED = "Manuscript for approval",
+    APPROVED = "Approved manuscript"))
+  origin <- pick(col("origin_kind"), c(ACTIVATED = "Approved review plan", MANUAL_DRAFT = "Review plan draft"))
+  what <- ifelse(nzchar(manuscript), manuscript, ifelse(nzchar(analysis), analysis,
+    ifelse(nzchar(evidence), evidence, ifelse(nzchar(origin), origin,
+      ifelse(col("kind") == "SEED", "Research topic", "Review plan")))))
+  date <- substr(col("created_at"), 1L, 10L)
+  paste0("Version ", col("version"), " · ", what, ifelse(nzchar(date), paste0(" · ", date), ""))
+}
+
+# Read-only summary of how far the review has validly progressed. Each stage
+# counts as done only when it is bound to the current result of the stage
+# before it, so a newer upstream version (e.g. re-verified evidence) moves the
+# review back to the stage that must be redone. Decides nothing; display only.
+web_project_progress <- function(con, project_id) {
+  stages <- c("setup", "human_review", "studies", "analysis", "manuscript", "final_qc", "export")
+  done <- setNames(rep(FALSE, length(stages)), stages)
+  q <- function(sql, ...) web_query(con, sql, p = project_id, ...)
+  canonical <- q(paste0(
+    "SELECT id FROM project_versions WHERE project_id=?p AND NOT ",
+    "(manifest_json LIKE '%config/project_seed.yml%' AND manifest_json NOT LIKE '%config/project_config.yml%') ",
+    "ORDER BY version DESC"))
+  evidence_any <- q("SELECT version_id FROM evidence_versions WHERE project_id=?p")
+  done[["setup"]] <- nrow(canonical) > 0L
+  if (done[["setup"]]) {
+    # The review plan is approved unless the latest plan still has an open approval.
+    plan_open <- q(paste0(
+      "SELECT id FROM gates WHERE project_id=?p AND version_id=?v ",
+      "AND gate_type='configuration_human_review' AND status<>'APPROVED'"), v = canonical$id[[1L]])
+    done[["human_review"]] <- nrow(plan_open) == 0L || nrow(evidence_any) > 0L
+  }
+  evidence <- q("SELECT version_id FROM evidence_versions WHERE project_id=?p AND stage='READY' ORDER BY created_at DESC")
+  evidence_id <- if (nrow(evidence)) evidence$version_id[[1L]] else NA_character_
+  done[["studies"]] <- done[["human_review"]] && !is.na(evidence_id)
+  manuscript_id <- NA_character_
+  if (done[["studies"]]) {
+    analysis <- q(paste0(
+      "SELECT version_id,created_at FROM analysis_versions WHERE project_id=?p AND stage='APPROVED' ",
+      "AND evidence_version_id=?e ORDER BY created_at DESC"), e = evidence_id)
+    done[["analysis"]] <- nrow(analysis) > 0L
+  }
+  if (done[["analysis"]]) {
+    manuscript <- q(paste0(
+      "SELECT version_id FROM manuscript_versions WHERE project_id=?p AND stage='APPROVED' ",
+      "AND evidence_version_id=?e AND created_at>=?t ORDER BY created_at DESC"),
+      e = evidence_id, t = analysis$created_at[[1L]])
+    if (nrow(manuscript)) manuscript_id <- manuscript$version_id[[1L]]
+    done[["manuscript"]] <- !is.na(manuscript_id)
+  }
+  if (done[["manuscript"]]) {
+    qc <- q(paste0(
+      "SELECT id FROM qc_versions WHERE project_id=?p AND version_id=?v AND status='PASSED' ",
+      "ORDER BY created_at DESC"), v = manuscript_id)
+    done[["final_qc"]] <- nrow(qc) > 0L
+    if (done[["final_qc"]]) {
+      package <- web_query(con, paste0(
+        "SELECT id FROM release_packages WHERE project_id=?p AND qc_id IN (",
+        "SELECT id FROM qc_versions WHERE project_id=?p AND version_id=?v AND status='PASSED')"),
+        p = project_id, v = manuscript_id)
+      done[["export"]] <- nrow(package) > 0L
+    }
+  }
+  remaining <- stages[!done]
+  list(stages = stages, done = as.list(done),
+    current = if (length(remaining)) remaining[[1L]] else "complete",
+    studies_started = nrow(evidence_any) > 0L,
+    evidence_version_id = evidence_id, manuscript_version_id = manuscript_id)
 }

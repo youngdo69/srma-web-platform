@@ -1,5 +1,6 @@
 source(file.path(web_root,"web/ui/evidence.R"))
 source(file.path(web_root,"web/ui/analysis.R"))
+source(file.path(web_root,"web/ui/protocol_certainty.R"))
 source(file.path(web_root,"web/ui/manuscript.R"))
 source(file.path(web_root,"web/ui/final_qc.R"))
 source(file.path(web_root,"web/qc/runtime.R"))
@@ -7,10 +8,6 @@ source(file.path(web_root,"web/ui/download_center.R"))
 source(file.path(web_root,"web/ui/security_audit.R"))
 source(file.path(web_root,"web/ui/deployment.R"))
 source(file.path(web_root,"web/ui/synthesis_nav.R"))
-srma_has_text <- function(x) {
-  !is.null(x) && length(x) > 0L && nzchar(trimws(as.character(x[[1L]])))
-}
-
 empty_reviews_ui <- function() {
   shiny::div(
     class = "srma-empty-state",
@@ -53,6 +50,118 @@ srma_pending_decision_count <- function(gates) {
   initial_types <- c("configuration_human_review", "protocol_registration")
   initial <- gates$gate_type %in% initial_types
   as.integer(sum(!initial) + length(unique(gates$gate_type[initial])))
+}
+
+# Dashboard wording for each review stage. `stage` comes from
+# web_project_progress()$current (web/R/service.R), the single source of truth.
+srma_stage_step <- function(stage, studies_started = FALSE) {
+  step <- function(stage, title, description, button, target)
+    list(stage = stage, title = title, description = description, button = button, target = target)
+  switch(stage,
+    setup = step("Review setup", "Finish setting up your review",
+      "Complete the review plan so the toolkit can prepare your searches.",
+      "Open review setup", "Human Review Required"),
+    human_review = step("Human review", "Approve the review plan",
+      "Check the review plan and approve it before searching for studies.",
+      "Review the plan", "Human Review Required"),
+    studies = if (isTRUE(studies_started)) {
+      step("Studies", "Continue selecting studies",
+        "Finish screening, data extraction and risk of bias for the included studies.",
+        "Go to studies", "Screening / Evidence")
+    } else {
+      step("Studies", "Find studies",
+        "Run the database searches and import the records.",
+        "Go to search", "Search / Study Import")
+    },
+    analysis = step("Analysis", "Run the meta-analysis",
+      "Your study data are ready. Set up the analysis, run it and approve the results.",
+      "Go to analysis", "Synthesis Overview"),
+    manuscript = step("Manuscript", "Write the manuscript",
+      "Your results are approved. Create the manuscript draft and approve it.",
+      "Go to manuscript", "Manuscript"),
+    final_qc = step("Final QC", "Run the final check",
+      "Check the manuscript and results before exporting.",
+      "Go to final check", "Final QC"),
+    export = step("Export", "Download your files",
+      "The final check passed. Create your download package.",
+      "Go to downloads", "Download Center"),
+    complete = step("Complete", "Your review is complete",
+      "All steps are finished. You can download your files at any time.",
+      "Open downloads", "Download Center"),
+    srma_stage_step("setup"))
+}
+
+# Where each kind of approval is made. Plan approvals stay on Human Decisions;
+# every other approval is made on the page where that work is done.
+srma_approval_page <- function(gate_type) {
+  gate_type <- as.character(gate_type)
+  ifelse(gate_type %in% c("configuration_human_review", "protocol_registration"), "Human Review Required",
+    ifelse(startsWith(gate_type, "b2_"), "Screening / Evidence",
+      ifelse(gate_type %in% c("analysis_plan", "analysis_results"), "Meta-analysis",
+        ifelse(gate_type %in% c("manuscript_plan", "manuscript_review"), "Manuscript",
+          ifelse(gate_type == "final_qc", "Final QC", "Human Review Required")))))
+}
+
+srma_approval_name <- function(gate_type) {
+  names <- c(configuration_human_review = "Review plan", protocol_registration = "Protocol registration",
+    analysis_plan = "Analysis plan", analysis_results = "Analysis results",
+    manuscript_plan = "Manuscript plan", manuscript_review = "Manuscript", final_qc = "Final check")
+  gate_type <- as.character(gate_type)
+  out <- unname(names[gate_type])
+  b2 <- is.na(out) & startsWith(gate_type, "b2_")
+  out[b2] <- paste("Studies:", gsub("_", " ", sub("^b2_", "", gate_type[b2])))
+  out[is.na(out)] <- gsub("_", " ", gate_type[is.na(out)])
+  out
+}
+
+srma_approval_target <- function(gate_types) {
+  pages <- srma_approval_page(gate_types)
+  page <- if ("Human Review Required" %in% pages) "Human Review Required" else pages[[1L]]
+  switch(page,
+    "Human Review Required" = list(stage = "Human review", page = page, button = "Review decisions"),
+    "Screening / Evidence" = list(stage = "Studies", page = page, button = "Go to studies"),
+    "Meta-analysis" = list(stage = "Analysis", page = page, button = "Go to analysis"),
+    "Manuscript" = list(stage = "Manuscript", page = page, button = "Go to manuscript"),
+    "Final QC" = list(stage = "Final QC", page = page, button = "Go to final check"))
+}
+
+srma_other_approvals_ui <- function(gates) {
+  pages <- srma_approval_page(gates$gate_type)
+  shiny::tags$ul(class = "srma-approval-list", lapply(seq_len(nrow(gates)), function(i)
+    shiny::tags$li(
+      shiny::span(srma_approval_name(gates$gate_type[[i]])),
+      shiny::tags$button(type = "button", class = "btn btn-outline-secondary btn-sm",
+        onclick = sprintf("Shiny.setInputValue('open_approval_page', %s, {priority: 'event'})",
+          jsonlite::toJSON(pages[[i]], auto_unbox = TRUE)),
+        "Open")
+    )))
+}
+
+srma_context_bar <- function(view, version_id, switched = FALSE) {
+  title <- if (is.list(view) && is.data.frame(view$project) && nrow(view$project)) as.character(view$project$title[[1L]]) else ""
+  versions <- if (is.list(view) && is.data.frame(view$versions)) view$versions else data.frame()
+  row <- if (nrow(versions) && srma_has_text(version_id)) versions[versions$id == as.character(version_id[[1L]]), , drop = FALSE] else versions[0, , drop = FALSE]
+  label <- if (nrow(row) && "label" %in% names(row)) as.character(row$label[[1L]]) else "No version selected"
+  shiny::div(
+    class = "srma-context-bar",
+    shiny::div(class = "srma-context-item",
+      shiny::span("Review", class = "srma-context-key"),
+      shiny::span(title, class = "srma-context-value srma-context-title")),
+    shiny::div(class = "srma-context-item",
+      shiny::span("Version", class = "srma-context-key"),
+      shiny::span(label, class = "srma-context-value"),
+      if (isTRUE(switched)) shiny::span("Updated to your latest save", class = "srma-context-badge")),
+    shiny::actionButton("context_change", "Change", class = "btn-outline-secondary btn-sm srma-context-change")
+  )
+}
+
+srma_workflow_classes <- function(progress) {
+  stages <- c("setup", "human_review", "studies", "analysis", "manuscript", "final_qc", "export")
+  done <- if (is.list(progress) && is.list(progress$done)) progress$done else list()
+  current <- if (is.list(progress) && srma_has_text(progress$current)) progress$current else "setup"
+  vapply(stages, function(s) {
+    if (isTRUE(done[[s]])) "complete" else if (identical(s, current)) "current" else "upcoming"
+  }, character(1), USE.NAMES = FALSE)
 }
 
 srma_human_decision_card <- function(prefix, title, description, applies_to, rationale_label) {
@@ -151,7 +260,7 @@ srma_protocol_registration_card <- function() {
         ),
         shiny::div(
           class = "srma-protocol-guidance srma-protocol-guidance-ok",
-          "Confirming a completed registration will satisfy this Human Gate for the selected saved version."
+          "Confirming a completed registration approves this step for the selected version."
         ),
         shiny::div(
           class = "srma-human-card-actions",
@@ -195,6 +304,34 @@ srma_protocol_registration_card <- function() {
           "Prepare PROSPERO registration",
           class = "btn-primary"
         )
+      ),
+      shiny::tags$details(
+        class = "srma-protocol-panel",
+        shiny::tags$summary("Continue without registration"),
+        shiny::p(
+          "PRISMA 2020 (item 24a) allows a review that was not registered, provided this is reported. ",
+          "The manuscript will state that the protocol was not registered, and Final QC will show registration as not verified."
+        ),
+        shiny::textAreaInput(
+          "protocol_unregistered_reason",
+          "Reason the review is not registered *",
+          rows = 3,
+          width = "100%",
+          placeholder = "e.g., internal methods evaluation; registration not required by the target journal."
+        ),
+        shiny::checkboxInput(
+          "protocol_unregistered_ack",
+          "I confirm this review is not registered and that this will be reported.",
+          FALSE
+        ),
+        shiny::div(
+          class = "srma-human-card-actions",
+          shiny::actionButton(
+            "confirm_protocol_unregistered",
+            "Continue to literature search without registration",
+            class = "btn-outline-secondary"
+          )
+        )
       )
     ),
     shiny::uiOutput("prospero_preparation_ui")
@@ -213,7 +350,7 @@ srma_job_progress_ui <- function(job) {
   active <- state %in% c("QUEUED", "RUNNING")
   state_label <- switch(
     state,
-    QUEUED = "Waiting for worker",
+    QUEUED = "Waiting to start",
     RUNNING = "Initialization Agent running",
     COMPLETE = "Review plan ready",
     FAILED = "Preparation stopped",
@@ -256,7 +393,8 @@ web_app <- function(settings) {
         .srma-brand h1 { margin:0; font-size:38px; font-weight:800; letter-spacing:-0.025em; }
         .srma-brand p { margin:8px 0 0; color:#6b7280; font-size:18px; }
         .srma-identity { min-width:240px; text-align:right; font-size:17px; }
-        .srma-notice { margin: 6px 0 14px; color:#9a3412; font-weight:700; font-size:17px; }
+        .srma-notice { margin: 6px 0 14px; color:#1f3347; font-weight:600; font-size:17px; }
+        .srma-notice.error { color:#b42318; }
         .nav-tabs { gap: 3px; border-bottom-color:#cbd5e1; }
         .nav-tabs .nav-link {
           color:#1f5f8b;
@@ -339,6 +477,32 @@ web_app <- function(settings) {
         .srma-dashboard-heading h2 { margin:0 0 6px; font-size:34px; font-weight:750; letter-spacing:-0.02em; color:#172b3f; }
         .srma-dashboard-heading p { margin:0; color:#64748b; font-size:18px; line-height:1.55; }
 
+        .srma-context-bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 24px; padding:10px 16px; margin:0 0 16px; border:1px solid #dfe7ef; border-radius:12px; background:#f8fbfe; }
+        .srma-context-item { display:flex; align-items:baseline; gap:8px; min-width:0; }
+        .srma-context-key { font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; color:#6b7f93; }
+        .srma-context-value { font-size:15px; color:#1f3347; overflow-wrap:anywhere; }
+        .srma-context-title { font-weight:600; }
+        .srma-context-badge { font-size:12px; padding:2px 8px; border-radius:999px; background:#e6f4ea; color:#1e6b34; }
+        .srma-context-change { margin-left:auto; }
+        .srma-inline-approval { margin:12px 0; padding:14px 16px; border:1px solid #c9dcef; border-left:4px solid #2f6fa8; border-radius:10px; background:#f5f9fd; }
+        .srma-inline-approval .btn { margin-right:8px; }
+        .srma-inline-status { margin:12px 0; padding:10px 14px; border-radius:10px; background:#fff4e5; color:#7a4b00; }
+        .srma-inline-status.ok { background:#e6f4ea; color:#1e6b34; }
+        .srma-summary-list { display:grid; grid-template-columns:max-content 1fr; gap:6px 16px; margin:12px 0; }
+        .srma-summary-list dt { font-weight:600; color:#3a5168; }
+        .srma-summary-list dd { margin:0; color:#1f3347; overflow-wrap:anywhere; }
+        .srma-details { margin:8px 0 14px; }
+        .srma-details summary { cursor:pointer; color:#4f6780; font-size:13px; }
+        .srma-details pre { max-height:320px; overflow:auto; font-size:12px; margin-top:6px; }
+        .srma-step { margin:0 0 18px; padding:16px 18px; border:1px solid #dfe7ef; border-radius:12px; background:#fff; }
+        .srma-step-head { display:flex; align-items:center; gap:10px; margin-bottom:6px; }
+        .srma-step-head h4 { margin:0; font-size:17px; }
+        .srma-step-num { display:inline-flex; align-items:center; justify-content:center; width:26px; height:26px; border-radius:50%; background:#2f6fa8; color:#fff; font-weight:600; font-size:14px; }
+        .srma-step-hint { color:#5b6f83; margin:0 0 10px; }
+        .srma-step-banner { display:flex; flex-wrap:wrap; gap:4px 12px; padding:12px 16px; margin:0 0 16px; border-radius:10px; background:#eaf2fb; color:#1f3347; }
+        .srma-step-banner.done { background:#e6f4ea; color:#1e6b34; }
+        .srma-approval-list { list-style:none; padding:0; margin:8px 0 0; }
+        .srma-approval-list li { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:8px 0; border-top:1px solid #e5ecf3; }
         .srma-dashboard-selector-actions { display:flex; gap:10px; align-items:flex-end; }
         .srma-dashboard-selector-actions .btn { flex:1 1 auto; }
         .srma-delete-warning { margin:14px 0; padding:14px 16px; border-radius:10px; background:#fff4f4; border:1px solid #fecaca; color:#8b1e1e; line-height:1.55; }
@@ -549,19 +713,24 @@ web_app <- function(settings) {
         ),
         shiny::div(class = "srma-identity", shiny::uiOutput("identity_ui"))
       ),
-      shiny::div(class = "srma-notice", shiny::textOutput("notice")),
+      shiny::div(class = "srma-notice", id = "srma-notice", shiny::textOutput("notice")),
+      shiny::tags$script(shiny::HTML("(function(){function reg(){if(!window.Shiny||!Shiny.addCustomMessageHandler)return false;Shiny.addCustomMessageHandler('srma_notice_kind',function(k){var el=document.getElementById('srma-notice');if(!el)return;el.classList.remove('error','info');if(k==='error'||k==='info')el.classList.add(k);});return true;}if(!reg()){if(window.jQuery)jQuery(document).on('shiny:connected',reg);}})();")),
       shiny::uiOutput("workspace_ui")
     )
   )
   server <- function(input, output, session) {
     con <- web_db(settings)
     session$onSessionEnded(function() DBI::dbDisconnect(con))
-    token <- shiny::reactiveVal(NULL); notice <- shiny::reactiveVal("")
+    token <- shiny::reactiveVal(NULL); notice <- shiny::reactiveVal(""); notice_error <- shiny::reactiveVal("")
     refresh <- shiny::reactiveVal(0L); editing <- shiny::reactiveVal(NULL)
     draft_review <- shiny::reactiveVal(NULL)
     nav_section <- shiny::reactiveVal("dashboard")
     project_available <- shiny::reactiveVal(FALSE)
     pending_project_selection <- shiny::reactiveVal(NULL)
+    # Reviews archived in this session. Until the selectors move to another
+    # review, pending polls for an archived review are skipped quietly instead
+    # of surfacing "This project is not accessible." over the archive notice.
+    archived_project_ids <- shiny::reactiveVal(character())
     pending_version_selection <- shiny::reactiveVal(NULL)
     seed_handoff <- shiny::reactiveVal(NULL)
     delete_review_target <- shiny::reactiveVal(NULL)
@@ -632,12 +801,12 @@ web_app <- function(settings) {
         message("[SRMA WEB DIAGNOSTIC] ", e$diagnostic)
       }
 
-      notice(
-        if (inherits(e, "srma_web_error"))
+      message_text <- if (inherits(e, "srma_web_error"))
           conditionMessage(e)
         else
-          "The request could not finish. Ask the operator to check it."
-      )
+          "The request could not finish. Ask your administrator to check it."
+      notice_error(message_text)
+      notice(message_text)
 
       if (inherits(e, "srma_web_error") &&
           identical(e$code, "UNAUTHENTICATED"))
@@ -646,6 +815,11 @@ web_app <- function(settings) {
       NULL
     })
     request <- function(action, args = list()) {
+      if (!identical(action, "delete_project") &&
+          length(args$project_id) == 1L &&
+          as.character(args$project_id) %in% shiny::isolate(archived_project_ids())) {
+        shiny::req(FALSE)
+      }
       current_token <- token()
       tryCatch(
         web_request(con, current_token, action, args,
@@ -666,6 +840,12 @@ web_app <- function(settings) {
       )
     }
     output$notice <- shiny::renderText(notice())
+    # Messages raised by failed requests are shown as errors (red); others are neutral.
+    notice_kind <- shiny::reactive({
+      text <- notice()
+      if (!srma_has_text(text)) "none" else if (identical(text, notice_error())) "error" else "info"
+    })
+    shiny::observe(session$sendCustomMessage("srma_notice_kind", notice_kind()))
     shiny::observe({
       if (isTRUE(auto_dev_session) && is.null(token())) {
         issued <- safe(issue_local_dev_session())
@@ -728,6 +908,7 @@ web_app <- function(settings) {
         shiny::div(style = "display:none", shiny::textInput("csrf", NULL, value = csrf)),
         shiny::uiOutput("primary_nav"),
         shiny::uiOutput("secondary_nav"),
+        shiny::uiOutput("context_bar"),
         shiny::div(
           class = "srma-internal-tabs",
           shiny::tabsetPanel(id = "page",
@@ -741,10 +922,6 @@ web_app <- function(settings) {
               value = "new_review",
               shiny::uiOutput("wizard")
             ),
-            shiny::tabPanel("Project Overview", shiny::textOutput("overview")),
-            shiny::tabPanel("Workflow Progress", shiny::tableOutput("workflow")),
-            shiny::tabPanel("Current Action", shiny::textOutput("next_action"),
-              shiny::actionButton("run", "Check existing search strategies"), shiny::tableOutput("jobs")),
             shiny::tabPanel(
               "Search / Study Import",
               shiny::uiOutput("search_import"),
@@ -753,6 +930,7 @@ web_app <- function(settings) {
             web_b2_ui(),
             shiny::tabPanel("Synthesis Overview", shiny::uiOutput("srma_analysis_overview")),
             web_c1_ui(),
+            web_pc_ui(),
             shiny::tabPanel("Narrative Manuscript Draft", shiny::uiOutput("srma_narrative_manuscript_ui")),
             web_c2_ui(), srma_qc_simple_ui(), web_c4_ui(), web_c5_ui(), web_c6_ui(),
             shiny::tabPanel(
@@ -767,7 +945,7 @@ web_app <- function(settings) {
                   shiny::downloadButton("download", "Download selected result")
                 ),
                 shiny::p(
-                  "This Results Library is the review's user-facing results folder. It shows registered workflow outputs with version and provenance, rather than exposing temporary worker directories.",
+                  "All files produced for this review, with the version they belong to.",
                   class = "srma-results-help"
                 )
               )
@@ -789,7 +967,7 @@ web_app <- function(settings) {
       dashboard = c("my_projects"),
       review_setup = c("new_review", "Human Review Required"),
       studies = c("Search / Study Import", "Screening / Evidence"),
-      analysis = c("Synthesis Overview", "Meta-analysis"),
+      analysis = c("Synthesis Overview", "Meta-analysis", "Protocol & Certainty"),
       manuscript = c("Narrative Manuscript Draft", "Manuscript"),
       review_export = c("Final QC", "Download Center", "Results / Artifacts"),
       settings = c("Security & Audit", "Service Status")
@@ -809,9 +987,9 @@ web_app <- function(settings) {
       dashboard = character(),
       review_setup = c("new_review" = "New Review", "Human Review Required" = "Human Decisions"),
       studies = c("Search / Study Import" = "Search & Import", "Screening / Evidence" = "Screening & Evidence"),
-      analysis = c("Synthesis Overview" = "Synthesis Overview", "Meta-analysis" = "Meta-analysis"),
+      analysis = c("Synthesis Overview" = "Synthesis Overview", "Meta-analysis" = "Meta-analysis", "Protocol & Certainty" = "Protocol & Certainty"),
       manuscript = c("Narrative Manuscript Draft" = "Narrative Draft", "Manuscript" = "Manuscript Builder"),
-      review_export = c("Final QC" = "Final QC", "Download Center" = "Downloads", "Results / Artifacts" = "Results & Artifacts"),
+      review_export = c("Final QC" = "Final QC", "Download Center" = "Downloads", "Results / Artifacts" = "Results"),
       settings = c("Security & Audit" = "Security & Audit", "Service Status" = "Service Status")
     )
 
@@ -906,6 +1084,32 @@ web_app <- function(settings) {
       )
     })
 
+    # Always-visible "which review and version am I working on" bar for every
+    # page that works on a review. Not tied to the 1.5-second poll, so it does
+    # not flicker; it refreshes on saves and on review/version changes.
+    context_view <- shiny::reactive({
+      refresh()
+      shiny::req(token(), srma_has_text(input$project))
+      safe(request("view", list(project_id = input$project)))
+    })
+    version_switched <- shiny::reactiveVal(FALSE)
+    shiny::observeEvent(input$version, {
+      page <- if (srma_has_text(input$page)) as.character(input$page[[1L]]) else "my_projects"
+      version_switched(!identical(page, "my_projects"))
+    }, ignoreInit = TRUE)
+    shiny::observeEvent(input$page, version_switched(FALSE), ignoreInit = TRUE)
+    output$context_bar <- shiny::renderUI({
+      shiny::req(token())
+      page <- if (srma_has_text(input$page)) as.character(input$page[[1L]]) else "my_projects"
+      if (page %in% c("my_projects", nav_sections$settings) || !nav_requires_project(page)) return(NULL)
+      x <- context_view(); shiny::req(x)
+      srma_context_bar(x, input$version, version_switched())
+    })
+    shiny::observeEvent(input$context_change, {
+      nav_section("dashboard")
+      shiny::updateTabsetPanel(session, "page", selected = "my_projects")
+    })
+
     shiny::observeEvent(input$nav_section_target, {
       section <- input$nav_section_target
       if (!section %in% names(nav_sections)) return()
@@ -952,6 +1156,11 @@ web_app <- function(settings) {
       shiny::updateTabsetPanel(session, "page", selected = "Human Review Required")
       reset_wizard(keep_workspace = TRUE)
       seed_handoff(NULL)
+      # Only announce preparation when it was actually queued; otherwise keep
+      # the error notice raised by the failed request.
+      if (isTRUE(handoff$queued)) {
+        notice("Research topic saved. The toolkit is preparing the review plan; this usually takes a few minutes and this page updates automatically.")
+      }
     })
 
     output$my_projects_content <- shiny::renderUI({
@@ -969,7 +1178,10 @@ web_app <- function(settings) {
       }
 
       current <- shiny::isolate(input$project)
-      selected <- if (srma_has_text(current) && current %in% projects$id) current else projects$id[[1L]]
+      pending <- shiny::isolate(pending_project_selection())
+      selected <- if (srma_has_text(pending) && pending %in% projects$id) {
+        pending
+      } else if (srma_has_text(current) && current %in% projects$id) current else projects$id[[1L]]
 
       shiny::div(
         class = "srma-dashboard",
@@ -1001,7 +1213,7 @@ web_app <- function(settings) {
               "edit",
               "Edit",
               class = "btn-outline-secondary",
-              title = "Edit the selected saved version. Saving changes creates a new immutable version."
+              title = "Edit the selected version. Saving creates a new version; the old one is kept."
             ),
             shiny::actionButton(
               "delete_review",
@@ -1038,10 +1250,10 @@ web_app <- function(settings) {
           shiny::tagList(
             shiny::strong("Scope: the entire review — not only the selected Saved version."),
             shiny::br(),
-            "All saved versions of this review will disappear from the active Current review list. Saved versions, artifacts, and audit history are retained internally for research integrity."
+            "All saved versions of this review will disappear from the active Current review list. Saved versions, files and the review history are kept for research integrity."
           )
         ),
-        shiny::textInput("delete_review_confirmation", "Type DELETE REVIEW to confirm", value = ""),
+        shiny::textInput("delete_review_confirmation", "Type ARCHIVE to confirm", value = ""),
         footer = shiny::tagList(
           shiny::modalButton("Cancel"),
           shiny::actionButton("confirm_delete_review", "Archive entire review", class = "btn-danger")
@@ -1053,12 +1265,13 @@ web_app <- function(settings) {
     shiny::observeEvent(input$confirm_delete_review, {
       target <- delete_review_target(); shiny::req(!is.null(target))
       confirmation <- if (is.null(input$delete_review_confirmation)) "" else trimws(input$delete_review_confirmation)
-      if (!identical(confirmation, "DELETE REVIEW")) {
-        notice("Type DELETE REVIEW exactly to confirm archiving the entire current review.")
+      if (!identical(toupper(confirmation), "ARCHIVE")) {
+        notice("Type ARCHIVE to confirm archiving the entire review.")
         return()
       }
       deleted <- safe(request("delete_project", list(project_id = target$id, confirmation = "DELETE")))
       if (is.null(deleted)) return()
+      archived_project_ids(unique(c(shiny::isolate(archived_project_ids()), target$id)))
       shiny::removeModal()
       delete_review_target(NULL)
       projects <- safe(request("projects"))
@@ -1092,7 +1305,7 @@ web_app <- function(settings) {
         }, once = TRUE)
       }
 
-      notice(paste0("Review deleted from the active workspace: ", target$title))
+      notice(paste0("Review archived: ", target$title))
     }, ignoreInit = TRUE)
 
     shiny::observe({
@@ -1138,8 +1351,9 @@ web_app <- function(settings) {
         projects$id[[1L]]
       }
 
-      if (srma_has_text(pending) && identical(selected, pending)) pending_project_selection(NULL)
-
+      # Keep the pending selection until the browser actually reports it (see the
+      # observer below). The Dashboard selector may be re-rendered later, e.g.
+      # when the user is handed over from New Review, and must reuse it.
       shiny::updateSelectInput(
         session,
         "project",
@@ -1147,6 +1361,14 @@ web_app <- function(settings) {
         selected = selected
       )
     })
+    # Clear a pending review selection once the browser reports any new review:
+    # either the pending one was applied, or the user chose another review
+    # (the latest choice wins, so the pending one must not be re-imposed).
+    shiny::observeEvent(input$project, {
+      if (srma_has_text(shiny::isolate(pending_project_selection()))) {
+        pending_project_selection(NULL)
+      }
+    }, ignoreInit = TRUE)
     state <- shiny::reactive({
       shiny::invalidateLater(1500, session)
       shiny::req(token(), srma_has_text(input$project))
@@ -1200,7 +1422,7 @@ web_app <- function(settings) {
     shiny::observeEvent(list(input$project, refresh()), {
       shiny::req(token(), srma_has_text(input$project))
       x <- safe(request("view", list(project_id = input$project))); shiny::req(x)
-      choices <- if (nrow(x$versions)) setNames(x$versions$id, paste("Version", x$versions$version)) else character()
+      choices <- if (nrow(x$versions)) setNames(x$versions$id, x$versions$label) else character()
       current_version <- shiny::isolate(input$version)
       pending_version <- pending_version_selection()
       selected_version <- if (srma_has_text(pending_version) && pending_version %in% x$versions$id) {
@@ -1223,7 +1445,7 @@ web_app <- function(settings) {
       jobs <- if (nrow(x$jobs) && nzchar(version_id)) x$jobs[x$jobs$version_id == version_id, , drop = FALSE] else x$jobs[0, , drop = FALSE]
       active_jobs <- if (nrow(jobs)) jobs[jobs$state %in% c("QUEUED", "RUNNING"), , drop = FALSE] else jobs
       version_row <- if (nrow(x$versions) && nzchar(version_id)) x$versions[x$versions$id == version_id, , drop = FALSE] else x$versions[0, , drop = FALSE]
-      version_label <- if (nrow(version_row) && "version" %in% names(version_row)) paste("Version", version_row$version[[1L]]) else "Saved draft"
+      version_label <- if (nrow(version_row) && "label" %in% names(version_row)) version_row$label[[1L]] else "Saved draft"
       version_kind <- if (nrow(version_row) && "kind" %in% names(version_row)) as.character(version_row$kind[[1L]]) else "CANONICAL"
       origin_kind <- if (nrow(version_row) && "origin_kind" %in% names(version_row)) as.character(version_row$origin_kind[[1L]]) else ""
       init_jobs <- if (nrow(jobs)) jobs[jobs$operation == "initialize_project", , drop = FALSE] else jobs
@@ -1240,13 +1462,16 @@ web_app <- function(settings) {
           jobs$state == "FAILED",
         , drop = FALSE
       ] else jobs
+      progress <- x$progress
+      current_stage <- if (is.list(progress) && srma_has_text(progress$current)) progress$current else "setup"
+      stage_step <- srma_stage_step(current_stage, isTRUE(progress$studies_started))
 
       next_action <- if (identical(version_kind, "SEED")) {
         if (nrow(init_active)) {
           list(
             stage = "Review setup",
             title = "Toolkit is preparing the review plan",
-            description = "The canonical Project Initialization Agent is inferring the protocol structure, search concepts, and any decisions that genuinely need human review.",
+            description = "The toolkit is drafting the protocol and search concepts, and listing the decisions that need you.",
             button = "Open Human Review",
             target = "Human Review Required"
           )
@@ -1254,7 +1479,7 @@ web_app <- function(settings) {
           list(
             stage = "Human review",
             title = "Review the toolkit-generated plan",
-            description = "The canonical draft is ready. Review the generated protocol, search concepts, and only the unresolved methodological choices before activation.",
+            description = "The draft is ready. Check the protocol, search concepts and the open choices.",
             button = "Review generated plan",
             target = "Human Review Required"
           )
@@ -1270,7 +1495,7 @@ web_app <- function(settings) {
           list(
             stage = "Review setup",
             title = "Prepare the review plan",
-            description = "Start the canonical Initialization Agent from your saved research topic. The toolkit will infer the remaining review structure before asking for Human Review.",
+            description = "The toolkit will draft the rest of the review plan from your research topic, then ask you to check it.",
             button = "Prepare review plan",
             target = "Human Review Required"
           )
@@ -1279,7 +1504,7 @@ web_app <- function(settings) {
         list(
           stage = "Protocol registration",
           title = "PROSPERO draft is being prepared",
-          description = "The background worker is creating the registration draft. You can leave this page and return to Human Decisions to see its current status.",
+          description = "The registration draft is being created. You can leave this page and come back later.",
           button = "View registration status",
           target = "Human Review Required"
         )
@@ -1292,29 +1517,24 @@ web_app <- function(settings) {
           target = "Human Review Required"
         )
       } else if (nrow(pending)) {
+        approval <- srma_approval_target(pending$gate_type)
         list(
-          stage = "Human review",
-          title = "Complete required human decisions",
-          description = paste0(pending_decisions, if (pending_decisions == 1L) " decision is" else " decisions are", " waiting before downstream workflow steps."),
-          button = "Review decisions",
-          target = "Human Review Required"
+          stage = approval$stage,
+          title = "Approval needed",
+          description = paste0(pending_decisions, if (pending_decisions == 1L) " item is" else " items are", " waiting for your approval."),
+          button = approval$button,
+          target = approval$page
         )
       } else if (nrow(active_jobs)) {
         list(
-          stage = "Processing",
-          title = "A background task is running",
-          description = "You can continue working while the queued task finishes. Review its result before moving forward.",
-          button = "Open Studies",
-          target = "Search / Study Import"
+          stage = stage_step$stage,
+          title = "A task is running",
+          description = "You can keep working. Check the result when it finishes.",
+          button = stage_step$button,
+          target = stage_step$target
         )
       } else {
-        list(
-          stage = "Search preparation",
-          title = "Prepare the search workflow",
-          description = "Review the saved protocol, then prepare and validate database search strategies for this version.",
-          button = "Continue to search setup",
-          target = "Search / Study Import"
-        )
+        stage_step
       }
 
       list(
@@ -1330,6 +1550,8 @@ web_app <- function(settings) {
         init_active = init_active,
         init_complete = init_complete,
         init_failed = init_failed,
+        progress = progress,
+        current_stage = current_stage,
         next_action = next_action
       )
     })
@@ -1346,7 +1568,7 @@ web_app <- function(settings) {
           class = "srma-dashboard-card",
           shiny::div(class = "srma-card-eyebrow", "Current stage"),
           shiny::div(class = "srma-card-value", ctx$next_action$stage),
-          shiny::p(paste(ctx$version_label, "is the active immutable review version."), class = "srma-card-text")
+          shiny::p(paste("You are viewing", ctx$version_label), class = "srma-card-text")
         ),
         shiny::div(
           class = "srma-dashboard-card accent",
@@ -1370,22 +1592,16 @@ web_app <- function(settings) {
 
     output$dashboard_workflow <- shiny::renderUI({
       ctx <- dashboard_context()
-      human_pending <- nrow(ctx$pending) > 0L
-      processing <- nrow(ctx$active_jobs) > 0L
       labels <- c("Review setup", "Human review", "Studies", "Analysis", "Manuscript", "Final QC", "Export")
-      classes <- if (identical(ctx$version_kind, "SEED")) {
-        if (nrow(ctx$init_complete)) c("complete", "current", rep("upcoming", 5L)) else c("current", rep("upcoming", 6L))
-      } else if (human_pending) {
+      classes <- if (identical(ctx$version_kind, "SEED") && nrow(ctx$init_complete)) {
         c("complete", "current", rep("upcoming", 5L))
-      } else if (processing) {
-        c("complete", "complete", "current", rep("upcoming", 4L))
       } else {
-        c("complete", "complete", "current", rep("upcoming", 4L))
+        srma_workflow_classes(ctx$progress)
       }
       shiny::div(
         class = "srma-dashboard-panel",
         shiny::h3("Workflow map"),
-        shiny::p("A simple view of the recommended review sequence. Scientific gates still control when downstream work can proceed."),
+        shiny::p("Where your review is now."),
         shiny::div(
           class = "srma-workflow-map",
           lapply(seq_along(labels), function(i)
@@ -1425,7 +1641,7 @@ web_app <- function(settings) {
         items <- c(items, list(
           shiny::tags$li(
             shiny::span("ACTION", class = "srma-activity-state"),
-            "Human review is required before the next version-bound scientific workflow step."
+            "Your approval is needed before the next step."
           )
         ))
       }
@@ -1579,9 +1795,9 @@ web_app <- function(settings) {
         rows <- Filter(function(r)identical(web_b2_nr_one(r$screening_id),web_b2_nr_one(d$row$screening_id)),
           ctx$packet$tables$Author_Final_Review)
         web_assert(length(rows)==1L && identical(web_b2_nr_one(rows[[1L]]$.pdf_sha256),d$checksum),
-          "PDF registration or SHA-256 mismatch.")
+          "The PDF file could not be verified. Upload it again.")
         path <- web_inside(file.path(ctx$version$root,web_b2_nr_one(rows[[1L]]$.pdf_relative)),ctx$version$root)
-        web_assert(identical(web_sha(path),d$checksum),"Source PDF checksum verification failed.")
+        web_assert(identical(web_sha(path),d$checksum),"The PDF file could not be verified. Upload it again.")
         web_assert(isTRUE(file.copy(path,file,overwrite=TRUE)),"Cannot copy the authorized PDF.")
       },contentType="application/pdf")
     shiny::observeEvent(input$srma_narrative_save_source,{
@@ -1615,7 +1831,7 @@ web_app <- function(settings) {
       }
       pending_version_selection(new_id)
       refresh(refresh()+1L)
-      srma_nr_feedback("Source check saved. Loading the new Evidence Version; canonical R/26 remains unchanged.")
+      srma_nr_feedback("Source check saved. Loading the new version.")
       notice("Narrative source result reviewed; a new Evidence Version is loading.")
     },ignoreInit=TRUE)
 
@@ -1644,7 +1860,7 @@ web_app <- function(settings) {
         expected<-web_b2_nr_one(r[[1L]]$.pdf_sha256)
         web_assert(nzchar(expected) &&
           identical(expected,web_b2_nr_one(x$pdf_result_discovery$report_checksums[[target]])),
-          "Registered PDF checksum mismatch.")
+          "The PDF file could not be verified. Upload it again.")
         path<-web_inside(file.path(ctx$version$root,
           web_b2_nr_one(r[[1L]]$.pdf_relative)),ctx$version$root)
         web_assert(identical(web_sha(path),expected),"Original PDF content changed.")
@@ -1816,7 +2032,7 @@ web_app <- function(settings) {
     shiny::observeEvent(input$srma_narrative_to_studies,{
       nav_section("studies")
       shiny::updateTabsetPanel(session,"page",selected="Screening / Evidence")
-      notice("Review Risk of Bias and source evidence in Studies; Analysis results stay version-bound.")
+      notice("Review risk of bias and source data under Studies.")
     },ignoreInit=TRUE)
     shiny::observeEvent(input$srma_narrative_back_to_analysis,{
       nav_section("analysis")
@@ -1854,25 +2070,13 @@ web_app <- function(settings) {
     },ignoreInit=TRUE)
 
     web_c1_server(input,output,session,request,safe,notice,refresh)
+    web_pc_server(input,output,session,request,safe,notice,refresh)
     web_c2_server(input,output,session,request,safe,notice,refresh)
     srma_qc_attach(input,output,session,request,settings,con)
     web_c3_server(input,output,session,request,safe,notice,refresh)
     web_c4_server(input,output,session,request,safe,notice,refresh)
     web_c5_server(input,output,session,request,safe,notice,refresh,token)
     web_c6_server(input,output,session,request,safe,notice,refresh)
-    output$overview <- shiny::renderText({x <- state(); shiny::req(x); x$project$title})
-    output$workflow <- shiny::renderTable({
-      x <- state(); shiny::req(x)
-      data.frame(Step = c("Project Setup", "Protocol", "Search", "Study Import", "Screening", "Full-text Review", "Data Extraction", "Risk of Bias", "Meta-analysis", "Manuscript", "Final QC", "Download"),
-        Status = c("Draft saved", "Human review required", "Search validation available", "See Search / Study Import", c(rep("See Screening / Evidence",4),"See Meta-analysis","See Manuscript","See Final QC"), "See Download Center"))
-    })
-    output$next_action <- shiny::renderText({
-      x <- state(); shiny::req(x)
-      if (nrow(x$jobs) && x$jobs$state[1] %in% c("QUEUED", "RUNNING"))
-        "Your validation check is waiting or running. You may leave this page. When it finishes, review the report under Results / Artifacts and follow any database input instructions."
-      else "Review the project metadata and protocol decisions. Existing canonical search strategies can be checked here; a draft with no strategies needs search preparation first. Next, review the report and database-specific import requirements."
-    })
-    output$jobs <- shiny::renderTable({x <- state(); shiny::req(x); x$jobs[x$jobs$version_id==input$version, c("state", "message", "progress"), drop = FALSE]})
     human_gate_applies <- function(gates) {
       if (is.null(gates) || !nrow(gates) || !"required_operation" %in% names(gates)) return("")
       labels <- c(
@@ -1919,9 +2123,9 @@ web_app <- function(settings) {
                               nzchar(trimws(as.character(latest$message[[1L]])))) {
             as.character(latest$message[[1L]])
           } else if (identical(latest_state, "QUEUED")) {
-            "The request is waiting for the background worker."
+            "The request is waiting to start."
           } else {
-            "The canonical Initialization Agent is generating and validating the review plan."
+            "The toolkit is drafting and checking the review plan."
           }
 
           shiny::div(
@@ -1955,7 +2159,7 @@ web_app <- function(settings) {
                 nzchar(trimws(as.character(latest$message[[1L]]))))
               as.character(latest$message[[1L]])
             else
-              "The project seed is saved, but canonical initialization did not finish.",
+              "Your research topic is saved, but the review plan could not be prepared.",
             srma_job_progress_ui(latest),
             shiny::div(
               style = "margin-top:10px;",
@@ -1967,7 +2171,7 @@ web_app <- function(settings) {
             class = "srma-info srma-info-amber",
             shiny::strong("The project seed is saved; the review plan has not been prepared yet."),
             shiny::br(),
-            "Start the canonical Initialization Agent. The toolkit will infer the remaining review structure automatically.",
+            "The toolkit will draft the rest of the review plan automatically.",
             shiny::div(style = "margin-top:10px;", shiny::actionButton("prepare_seed_plan", "Prepare review plan", class = "btn-primary"))
           )
         }
@@ -1982,7 +2186,7 @@ web_app <- function(settings) {
           shiny::div(
             class = "srma-review-record",
             shiny::h3("Agent-driven Review Setup"),
-            shiny::p("Canonical sequence: project seed → Project Initialization Agent → structural validation → Human Review → activated immutable configuration → protocol registration."),
+            shiny::p("Steps: research topic → toolkit drafts the plan → you review and approve → protocol registration."),
             status_ui
           )
         ))
@@ -2025,9 +2229,9 @@ web_app <- function(settings) {
             if (nrow(protocol_gates)) srma_protocol_registration_card(),
             if (nrow(other)) shiny::div(
               class = "srma-human-fallback",
-              shiny::strong("Additional human review items"),
-              shiny::p("Additional workflow-specific review items are pending and will be handled in their dedicated workflow screens."),
-              shiny::tableOutput("other_human_gates")
+              shiny::strong("Other approvals"),
+              shiny::p("These are approved on the page where the work is done."),
+              srma_other_approvals_ui(other)
             )
           )
         }
@@ -2048,7 +2252,7 @@ web_app <- function(settings) {
       )))
       if (!is.null(id)) {
         refresh(refresh() + 1L)
-        notice("Canonical review-plan preparation requested. The Project Initialization Agent is running in the background.")
+        notice("Preparing the review plan in the background.")
       }
     }, ignoreInit = TRUE)
 
@@ -2078,7 +2282,7 @@ web_app <- function(settings) {
         error = function(e) NULL
       )
       if (is.null(cfg)) {
-        notice("The generated review configuration could not be parsed. Ask the operator to inspect the initialization artifact.")
+        notice("The drafted review plan could not be read. Ask your administrator to check it.")
         return()
       }
       draft_review(list(
@@ -2160,7 +2364,7 @@ web_app <- function(settings) {
         shiny::div(
           class = "srma-review-record",
           shiny::h3("Human Review Record"),
-          shiny::p("Completed decisions for this immutable saved version are retained here as a read-only audit record."),
+          shiny::p("Decisions already made for this version (read-only)."),
           shiny::div(
             class = "srma-record-grid",
             gate_record("configuration_human_review", "Review configuration"),
@@ -2184,13 +2388,12 @@ web_app <- function(settings) {
       shiny::updateTabsetPanel(session, "page", selected = "Search / Study Import")
     }, ignoreInit = TRUE)
 
-    output$other_human_gates <- shiny::renderTable({
-      x <- state(); shiny::req(x, input$version)
-      pending <- x$gates[x$gates$version_id == input$version & x$gates$status == "PENDING", , drop = FALSE]
-      other <- pending[!pending$gate_type %in% c("configuration_human_review", "protocol_registration"), , drop = FALSE]
-      if (!nrow(other)) return(NULL)
-      data.frame(Review = gsub("_", " ", other$gate_type), Status = other$status)
-    })
+    shiny::observeEvent(input$open_approval_page, {
+      page <- as.character(input$open_approval_page)
+      if (!page %in% unlist(nav_sections)) return()
+      nav_section(nav_section_for_page(page))
+      shiny::updateTabsetPanel(session, "page", selected = page)
+    }, ignoreInit = TRUE)
 
     record_gate_group <- function(gate_type, decision, rationale, success_message) {
       shiny::req(input$project, input$version)
@@ -2262,10 +2465,43 @@ web_app <- function(settings) {
       }
     }, ignoreInit = TRUE)
 
+    shiny::observeEvent(input$confirm_protocol_unregistered, {
+      status <- if (is.null(input$protocol_registration_status)) "" else as.character(input$protocol_registration_status)
+      if (!identical(status, "NOT_REGISTERED")) return()
+      reason <- if (is.null(input$protocol_unregistered_reason)) "" else trimws(as.character(input$protocol_unregistered_reason))
+      if (nchar(reason) < 15L || nchar(reason) > 2000L) {
+        notice("Enter the reason the review is not registered (15-2000 characters).")
+        return()
+      }
+      if (!isTRUE(input$protocol_unregistered_ack)) {
+        notice("Confirm that the review is not registered and that this will be reported.")
+        return()
+      }
+
+      rationale <- paste0(
+        "Registration status: Not registered\n",
+        "Reason: ", gsub("[\r\n]+", " ", reason), "\n",
+        "The review protocol was not registered; the manuscript must report this (PRISMA 2020 item 24a)."
+      )
+
+      if (isTRUE(record_gate_group(
+        "protocol_registration",
+        "APPROVED",
+        rationale,
+        "Recorded that the review is not registered. Literature search can continue; the manuscript will report the review as not registered."
+      ))) {
+        shiny::updateRadioButtons(session, "protocol_registration_status", selected = character())
+        shiny::updateTextAreaInput(session, "protocol_unregistered_reason", value = "")
+        shiny::updateCheckboxInput(session, "protocol_unregistered_ack", value = FALSE)
+        nav_section("studies")
+        shiny::updateTabsetPanel(session, "page", selected = "Search / Study Import")
+      }
+    }, ignoreInit = TRUE)
+
     shiny::observeEvent(input$confirm_protocol_registration, {
       status <- if (is.null(input$protocol_registration_status)) "" else as.character(input$protocol_registration_status)
       if (!identical(status, "REGISTERED")) {
-        notice("The protocol registration gate remains pending until a completed registration is confirmed.")
+        notice("Protocol registration stays open until you confirm a completed registration.")
         return()
       }
 
@@ -2310,7 +2546,7 @@ web_app <- function(settings) {
       )))
       if (!is.null(id)) {
         refresh(refresh() + 1L)
-        notice("PROSPERO preparation requested. The background worker will create the registration draft; you may leave this page while it runs.")
+        notice("Preparing the PROSPERO draft. You can leave this page while it runs.")
       }
     })
 
@@ -2335,7 +2571,7 @@ web_app <- function(settings) {
           class = "srma-protocol-guidance srma-protocol-guidance-warn",
           shiny::strong("PROSPERO draft was not created."),
           shiny::br(),
-          "You can try Prepare PROSPERO registration again. If repeated attempts do not complete, ask the operator to check the processing service."
+          "You can try Prepare PROSPERO registration again. If it keeps failing, ask your administrator."
         ))
       }
 
@@ -2355,13 +2591,13 @@ web_app <- function(settings) {
           })
         )
       } else {
-        shiny::p("No USER REQUIRED fields were reported by the canonical draft generator.")
+        shiny::p("No fields need your input.")
       }
 
       shiny::div(
         class = "srma-prospero-panel",
         shiny::h4("PROSPERO draft ready"),
-        shiny::p("The canonical toolkit prepared a near-complete registration workbook. Review every AUTO field and complete each USER REQUIRED item before external submission."),
+        shiny::p("The toolkit prepared a nearly complete registration form. Check the filled-in fields and complete the ones marked as needing your input before submitting."),
         shiny::div(
           class = "srma-prospero-metrics",
           metric("AUTO_POLICY", "AUTO policy"),
@@ -2405,6 +2641,9 @@ web_app <- function(settings) {
       }
     )
 
+    # Generic validation submit. Its button was on a hidden, unreachable tab that
+    # has been removed; the handler stays because the security contract tests
+    # (web/tests/run.R, web/tests/b1_security.R) exercise submit/CSRF through it.
     shiny::observeEvent(input$run, {
       shiny::req(input$project, input$version)
       id <- safe(request("submit", list(project_id = input$project, version_id = input$version)))
@@ -2529,14 +2768,14 @@ web_app <- function(settings) {
           !is.null(x$versions) && nrow(x$versions) &&
           all(c("id", "version") %in% names(x$versions))) {
         hit <- x$versions[x$versions$id == input$version, , drop = FALSE]
-        if (nrow(hit)) version_label <- paste0("Version ", hit$version[[1L]])
+        if (nrow(hit)) version_label <- hit$label[[1L]]
       }
 
       shiny::div(
         class = "srma-results-header",
         shiny::h3("Results Library"),
         shiny::p(
-          "Review and download the files produced by the SR-MA workflow. Current-version outputs are shown first; prior-version outputs remain available for provenance."
+          "Review and download the files produced by the SR-MA workflow. Files for the current version are shown first; files from earlier versions stay available."
         ),
         shiny::div(
           class = "srma-results-summary",
@@ -2554,7 +2793,7 @@ web_app <- function(settings) {
         if (nzchar(version_label)) shiny::div(
           class = "srma-results-current",
           shiny::strong(paste0("Selected: ", version_label)),
-          " — files belonging to this immutable review version are marked CURRENT below."
+          " — files for this version are marked CURRENT below."
         ),
         if (!nrow(rows)) shiny::div(
           class = "srma-results-empty",
@@ -2613,7 +2852,7 @@ web_app <- function(settings) {
 
       nav_section("review_export")
       shiny::updateTabsetPanel(session, "page", selected = "Results / Artifacts")
-      notice("PubMed retrieval results are shown in Results & Artifacts.")
+      notice("PubMed results are under Results.")
     }, ignoreInit = TRUE)
 
     output$download <- shiny::downloadHandler(filename = function() {
@@ -2700,7 +2939,7 @@ web_app <- function(settings) {
     }
 
     wizard_progress_ui <- function(step) {
-      labels <- c("Review basics", "Research question", "Eligibility", "Search sources", "Review & create")
+      labels <- c("Review basics", "Research question", "Eligibility", "Search sources", "Check & save")
       shiny::div(
         class = "srma-wizard-progress",
         lapply(seq_along(labels), function(i) {
@@ -2803,18 +3042,18 @@ web_app <- function(settings) {
           shiny::div(
             class = "srma-wizard-heading",
             shiny::h2("New Systematic Review"),
-            shiny::p("Start with the research topic/question. The canonical Project Initialization Agent will infer the remaining review structure automatically.")
+            shiny::p("Start with your research question. The toolkit will draft the rest of the review plan.")
           ),
           shiny::div(
             class = "srma-wizard-progress",
-            shiny::div(class = "srma-wizard-step active", "1. Research topic"),
-            shiny::div(class = "srma-wizard-step", "2. Toolkit prepares plan"),
-            shiny::div(class = "srma-wizard-step", "3. Human review"),
+            shiny::div(class = "srma-wizard-step active", "1. Research question"),
+            shiny::div(class = "srma-wizard-step", "2. Toolkit drafts the plan"),
+            shiny::div(class = "srma-wizard-step", "3. You approve the plan"),
             shiny::div(class = "srma-wizard-step", "4. Protocol registration")
           ),
           shiny::div(
             class = "srma-wizard-card",
-            shiny::div(class = "srma-wizard-kicker", "Canonical project seed"),
+            shiny::div(class = "srma-wizard-kicker", "Your review"),
             shiny::h3("Tell the toolkit what review you want to conduct", class = "srma-wizard-title"),
             shiny::p(
               "Do not build PICO, eligibility criteria, outcomes, or search concepts manually here. The scientific engine will propose them from this project seed and will surface only genuinely unresolved choices for Human Review.",
@@ -2835,7 +3074,7 @@ web_app <- function(settings) {
                 ),
                 shiny::div(
                   class = "srma-field-help",
-                  "This is the canonical project seed. The Initialization Agent will infer the structured framework, eligibility, screening rules, and generic search concepts."
+                  "The toolkit uses this to draft the framework, eligibility criteria, screening rules and search concepts."
                 ),
                 field_error("topic", "Enter the research topic or question.")
               ),
@@ -2867,7 +3106,7 @@ web_app <- function(settings) {
             shiny::div(
               class = "srma-review-note",
               shiny::strong("What happens next: "),
-              "the toolkit saves an immutable project seed, runs the canonical Initialization Agent in the background, validates the generated drafts, and then asks you to review the proposed protocol and unresolved decisions."
+              "the toolkit saves your topic, drafts the review plan in the background, checks it, and then asks you to review the protocol and open decisions."
             ),
             shiny::div(
               class = "srma-wizard-footer",
@@ -3053,9 +3292,9 @@ web_app <- function(settings) {
 
           shiny::tagList(
             shiny::div(class = "srma-wizard-kicker", "Step 5 of 5"),
-            shiny::h3("Review & create", class = "srma-wizard-title"),
+            shiny::h3("Check and save", class = "srma-wizard-title"),
             shiny::p(
-              "Review the setup below. Creating the review saves an immutable draft; it does not approve scientific decisions or generate search terms.",
+              "Check your changes below. Saving creates a new version, and the review plan needs approval again.",
               class = "srma-wizard-subtitle"
             ),
             summary_section(
@@ -3088,7 +3327,7 @@ web_app <- function(settings) {
             ),
             shiny::div(
               class = "srma-review-note",
-              "Scientific choices remain subject to the toolkit's Human Review gates. Search generation, screening, analysis, and manuscript steps remain version-bound after creation."
+              "You will still approve the scientific choices before searching."
             ),
             shiny::tags$details(
               shiny::tags$summary("Technical details"),
@@ -3188,7 +3427,7 @@ web_app <- function(settings) {
       wizard_values$canonical_id <- paste0("review-", substr(web_id(), 1, 12))
       wizard_errors(character())
       wizard_step(1L)
-      notice("This will be a separate review. Confirm or revise the research topic; the canonical Initialization Agent will regenerate the review plan from that seed.")
+      notice("This will be a separate review. Confirm or change the research topic; the toolkit will draft a new review plan from it.")
     }, ignoreInit = TRUE)
 
     shiny::observeEvent(input$save, {
@@ -3229,9 +3468,16 @@ web_app <- function(settings) {
           operation = "initialize_project"
         )))
         if (!is.null(init_id)) {
+          seed_handoff(list(project_id = saved_project_id, version_id = saved_version_id, queued = TRUE))
           refresh(refresh() + 1L)
-          notice("Project seed saved. The canonical Project Initialization Agent is preparing the review plan in the background.")
+          notice("Research topic saved. The review plan is being prepared in the background.")
         }
+
+        # The review selector lives on the Dashboard. Show it so it re-renders
+        # with the new review selected; the seed handoff observer then opens
+        # Human Decisions for that review.
+        nav_section("dashboard")
+        shiny::updateTabsetPanel(session, "page", selected = "my_projects")
 
         # Navigation occurs only after the new project/version selectors have
         # actually switched to this immutable seed.  If initialization cannot
@@ -3318,9 +3564,9 @@ web_app <- function(settings) {
         editing(NULL)
         reset_wizard(keep_workspace = TRUE)
         notice(if (was_new) {
-          "Systematic review created as an immutable draft. Scientific choices still require Human Review before downstream workflow steps."
+          "Review created as a draft. Approve the review plan before searching."
         } else {
-          "A new immutable version was saved. Scientific choices still require Human Review before downstream workflow steps."
+          "A new version was saved. Approve the review plan before searching."
         })
         nav_section("dashboard")
         shiny::updateTabsetPanel(session, "page", selected = "my_projects")
@@ -3421,7 +3667,7 @@ web_app <- function(settings) {
         return(shiny::div(
           class = "srma-review-record",
           shiny::h3("Review setup is not complete yet"),
-          shiny::p("This saved version is still a minimal project seed. The canonical Initialization Agent and Human Review must finish before Studies can begin."),
+          shiny::p("This version only has the research topic. Prepare and approve the review plan before starting Studies."),
           shiny::actionButton("studies_return_human_review", "Return to Human Review", class = "btn-primary")
         ))
       }
@@ -3455,13 +3701,13 @@ web_app <- function(settings) {
       shiny::tagList(
         if (activated) shiny::div(
           class = "srma-info srma-info-blue",
-          shiny::strong("Canonical review plan activated."),
+          shiny::strong("Review plan activated."),
           shiny::br(),
-          "The approved configuration and search concepts are bound to this immutable version. Generate and validate the database strategies next; protocol Human Gates still apply."
-        ) else shiny::p("This is a legacy or manually configured version. Prepare and explicitly review canonical concepts before search generation."),
-        if (!activated) shiny::actionButton("initialize_project", "Prepare canonical draft"),
+          "The approved plan and search concepts are saved in this version. Next, create and check the database searches."
+        ) else shiny::p("This version was set up manually. Prepare and review the search concepts before creating searches."),
+        if (!activated) shiny::actionButton("initialize_project", "Prepare draft"),
         if (!activated) shiny::p("A human-provided concept document remains available only as an explicit manual fallback; the toolkit does not infer synonyms from manual PICO entries."),
-        if (!activated) shiny::textAreaInput("manual_terms", "Human-provided canonical search concepts (YAML)", rows=10),
+        if (!activated) shiny::textAreaInput("manual_terms", "Your own search concepts (YAML file)", rows=10),
         if (!activated) shiny::actionButton("save_terms", "Save human-provided draft as new version"),
         shiny::actionButton("generate_search", "Generate database searches", class = if (activated) "btn-primary" else NULL),
         shiny::actionButton(
@@ -3469,21 +3715,21 @@ web_app <- function(settings) {
           "Retrieve quality-approved PubMed query",
           class = "srma-search-action",
           disabled = if (!search_ready) NA else NULL,
-          title = if (!search_ready) "Generate a search with canonical quality PASS first." else NULL
+          title = if (!search_ready) "First create a search that passes the quality check." else NULL
         ),
         shiny::uiOutput("quality_status"),
         shiny::uiOutput("search_import_handoff"),
         lapply(info, function(db) shiny::tagList(
           shiny::h3(db$label),
-          shiny::p(if (db$mode == "automated") "Request PubMed retrieval after the exact query passes canonical quality checks."
+          shiny::p(if (db$mode == "automated") "Request PubMed retrieval after the search passes the quality check."
             else paste0("Run the displayed ", db$label, " strategy in the database, export all results as ", db$format, ", and upload the export below.")),
-          shiny::p(if (db$input_present) "Input saved. Canonical preflight must confirm validity." else "Input still required."),
-          shiny::tags$label("Canonical saved search strategy — copy for database use"),
+          shiny::p(if (db$input_present) "File saved. It will be checked before use." else "Input still required."),
+          shiny::tags$label("Saved search strategy — copy it into the database"),
           shiny::tags$textarea(readonly = NA, rows = 6, style = "width:100%", db$strategy),
-          if (!nzchar(db$strategy)) shiny::p("No canonical strategy is saved for this version. Generate the approved database searches first."))),
+          if (!nzchar(db$strategy)) shiny::p("No search strategy is saved for this version. Create the database searches first."))),
         shiny::selectInput("strategy_database", "Search strategy to download", setNames(
           vapply(info, function(x) x$database, character(1)), vapply(info, function(x) x$label, character(1)))),
-        shiny::downloadButton("strategy_download", "Download canonical search strategy"),
+        shiny::downloadButton("strategy_download", "Download search strategy"),
         shiny::selectInput("upload_database", "Manual database", setNames(
           vapply(Filter(function(x) x$mode == "guided_manual", info), function(x) x$database, character(1)),
           vapply(Filter(function(x) x$mode == "guided_manual", info), function(x) x$label, character(1)))),
@@ -3497,7 +3743,7 @@ web_app <- function(settings) {
           title = if (!all_inputs_ready) "Complete PubMed retrieval and save all required manual database exports first." else NULL
         ),
         shiny::tableOutput("database_validation"),
-        shiny::p("Each upload creates a new immutable version. Preflight never starts merge, deduplication or screening."))
+        shiny::p("Each upload creates a new version. Checking the files does not start screening."))
     })
 
     shiny::observeEvent(input$studies_return_human_review, {
@@ -3511,6 +3757,9 @@ web_app <- function(settings) {
     # remains only as a fallback if artifact loading ever needs to be retried.
     shiny::observe({
       status <- seed_initialization_status()
+      # While a new review is being handed over, do not load (or announce) the
+      # plan of the review that is still selected.
+      if (!is.null(seed_handoff())) return()
       if (is.null(status) || !identical(status$state, "COMPLETE") || !nrow(status$job)) return()
 
       job_id <- as.character(status$job$id[[1L]])
@@ -3534,7 +3783,7 @@ web_app <- function(settings) {
         error = function(e) NULL
       )
       if (is.null(cfg)) {
-        notice("The generated review configuration could not be parsed. Ask the operator to inspect the initialization artifact.")
+        notice("The drafted review plan could not be read. Ask your administrator to check it.")
         return()
       }
 
@@ -3570,15 +3819,15 @@ web_app <- function(settings) {
         status_ui <- if (nrow(active)) {
           shiny::div(
             class = "srma-info srma-info-blue",
-            shiny::strong("Canonical search concept preparation is in progress."),
+            shiny::strong("Search concepts are being prepared."),
             shiny::br(),
-            if ("message" %in% names(active) && nzchar(active$message[[1]])) active$message[[1]] else "The background worker is preparing the draft.",
+            if ("message" %in% names(active) && nzchar(active$message[[1]])) active$message[[1]] else "The draft is being prepared.",
             if ("progress" %in% names(active)) shiny::div(style = "margin-top:6px;", paste0("Progress: ", active$progress[[1]], "%"))
           )
         } else {
           shiny::div(
             class = "srma-info srma-info-amber",
-            shiny::strong("No canonical search concept draft has been prepared for this saved version yet."),
+            shiny::strong("Search concepts have not been prepared for this version yet."),
             shiny::br(),
             "Prepare the draft here. When it is ready, this card will switch to explicit concept review and activation."
           )
@@ -3587,12 +3836,12 @@ web_app <- function(settings) {
           class = "srma-canonical-launcher",
           shiny::div(
             class = "srma-review-record",
-            shiny::h3("Canonical search concept preparation"),
-            shiny::p("This step follows protocol Human Review and uses the canonical scientific initialization workflow. It is intentionally handled under Studies rather than the completed Human Review record."),
+            shiny::h3("Search concepts"),
+            shiny::p("After the review plan is approved, prepare the search concepts here."),
             status_ui,
             if (!nrow(active)) shiny::actionButton(
               "prepare_canonical_from_launcher",
-              "Prepare canonical search concepts",
+              "Prepare search concepts",
               class = "btn-primary"
             )
           )
@@ -3603,10 +3852,10 @@ web_app <- function(settings) {
         class = "srma-canonical-launcher",
         shiny::div(
           class = "srma-review-record",
-          shiny::h3("Canonical search concept review"),
-          shiny::p("A prepared canonical draft is available. Review the proposed configuration, concepts, and unresolved choices before activating a new immutable version."),
-          shiny::selectInput("draft_job", "Prepared canonical draft", character()),
-          shiny::actionButton("load_draft", "Review prepared canonical draft", class = "btn-primary"),
+          shiny::h3("Review search concepts"),
+          shiny::p("A draft is ready. Check the proposed concepts and open choices, then activate it."),
+          shiny::selectInput("draft_job", "Prepared draft", character()),
+          shiny::actionButton("load_draft", "Review prepared draft", class = "btn-primary"),
           shiny::uiOutput("canonical_review")
         )
       )
@@ -3621,7 +3870,7 @@ web_app <- function(settings) {
       )))
       if (!is.null(id)) {
         refresh(refresh() + 1L)
-        notice("Canonical search concept preparation requested. The background worker will prepare the draft; you may remain on this page or return later.")
+        notice("Preparing search concepts. You can stay on this page or come back later.")
       }
     }, ignoreInit = TRUE)
 
@@ -3636,7 +3885,7 @@ web_app <- function(settings) {
       if (nrow(jobs) && "created_at" %in% names(jobs)) {
         jobs <- jobs[order(jobs$created_at, decreasing = TRUE), , drop = FALSE]
       }
-      choices <- if(nrow(jobs)) setNames(jobs$id,paste("Prepared canonical draft",jobs$created_at)) else character()
+      choices <- if(nrow(jobs)) setNames(jobs$id,paste("Prepared draft",jobs$created_at)) else character()
       current <- shiny::isolate(input$draft_job)
       selected <- if (length(choices)) {
         if (!is.null(current) && current %in% unname(choices)) current else unname(choices[[1]])
@@ -3659,10 +3908,10 @@ web_app <- function(settings) {
         if (nrow(jobs)) job_id <- as.character(jobs$id[[1]])
       }
       if (!nzchar(job_id)) {
-        notice("No prepared canonical draft is available yet. Use ‘Prepare canonical search concepts’ first.")
+        notice("No draft yet. Use ‘Prepare search concepts’ first.")
         return()
       }
-      shiny::withProgress(message = "Loading canonical draft...", value = 0.2, {
+      shiny::withProgress(message = "Loading draft...", value = 0.2, {
         cfg <- safe(request("configuration", list(project_id = input$project, version_id = input$version)))
         if (is.null(cfg)) {
           draft_review(NULL)
@@ -3675,7 +3924,7 @@ web_app <- function(settings) {
         )))
         if (is.null(canonical)) {
           draft_review(NULL)
-          shiny::showNotification("The prepared canonical draft could not be loaded. Check the background job status and try again.", type = "error", duration = 6)
+          shiny::showNotification("The draft could not be loaded. Try again in a moment.", type = "error", duration = 6)
           return()
         }
         draft_review(list(
@@ -3705,7 +3954,7 @@ web_app <- function(settings) {
       language_restriction = "Language",
       databases = "Databases",
       search_period = "Search period",
-      search_terms = "Prepared canonical search concepts"
+      search_terms = "Prepared search concepts"
     )
 
     plan_value_text <- function(x, collapse = "\n") {
@@ -3960,7 +4209,7 @@ web_app <- function(settings) {
       canonical_block <- if (is.null(r$canonical)) {
         shiny::div(
           class = "srma-review-note",
-          shiny::strong("Canonical search concepts have not been prepared for this saved version yet."),
+          shiny::strong("Search concepts have not been prepared for this version yet."),
           shiny::br(),
           "That is expected for a review created in the setup wizard. Search concepts will be prepared and explicitly reviewed before literature search generation."
         )
@@ -3970,7 +4219,7 @@ web_app <- function(settings) {
           shiny::div(class = "srma-summary-section",
             shiny::div(
               style = "display:flex;align-items:center;justify-content:space-between;gap:12px;",
-              shiny::h4("Prepared canonical search concepts"),
+              shiny::h4("Prepared search concepts"),
               shiny::actionButton(
                 "edit_plan_search_terms",
                 "Edit",
@@ -3984,7 +4233,7 @@ web_app <- function(settings) {
             shiny::div(class = "srma-summary-section",
               shiny::h4(d$question),
               shiny::p(d$why_it_matters),
-              shiny::p(paste("Canonical recommendation:", d$recommended_option)),
+              shiny::p(paste("Recommended:", d$recommended_option)),
               shiny::p(d$recommendation_rationale),
               shiny::selectInput(
                 paste0("canonical_decision_", i), "Your explicit choice",
@@ -4011,7 +4260,7 @@ web_app <- function(settings) {
           class = "srma-info srma-info-blue",
           shiny::strong("Toolkit-generated proposal"),
           shiny::br(),
-          "AUTO_POLICY and AUTO_INFERRED items are proposed by the canonical scientific engine. USER_REQUIRED choices appear below as explicit Human Decisions; nothing is silently approved."
+          "Items marked automatic were proposed by the toolkit. Choices that need you are listed below; nothing is approved without you."
         ),
         shiny::div(class = "srma-summary-section",
           shiny::h4(if (isTRUE(r$agent_driven)) "Toolkit-generated review configuration" else "Saved review configuration"),
@@ -4080,7 +4329,7 @@ web_app <- function(settings) {
         if (!is.null(saved$project_id) && srma_has_text(saved$project_id)) pending_project_selection(as.character(saved$project_id[[1L]]))
         if (!is.null(saved$version_id) && srma_has_text(saved$version_id)) pending_version_selection(as.character(saved$version_id[[1L]]))
         refresh(refresh()+1L)
-        notice("Approved toolkit-generated inputs were activated as a new immutable version. Review configuration is now recorded; complete protocol registration next.")
+        notice("The approved plan was saved as a new version. Next, complete protocol registration.")
         nav_section("review_setup")
         shiny::updateTabsetPanel(session, "page", selected = "Human Review Required")
       }
@@ -4098,7 +4347,7 @@ web_app <- function(settings) {
         id<-safe(request("submit",list(project_id=input$project,version_id=input$version,operation=operation)))
         if(!is.null(id)){
           refresh(refresh()+1L)
-          notice("Version-bound request saved. Review its status and registered outputs.")
+          notice("Request saved. Check its status and results.")
         }
       })
     })
@@ -4205,7 +4454,7 @@ web_app <- function(settings) {
       }
 
       search_detail <- if (search_ready) {
-        "Canonical database search strategies passed search-quality checks."
+        "The database search strategies passed the quality check."
       } else if (search_state %in% c("QUEUED", "RUNNING")) {
         message_of(search_job, "Generating and validating database search strategies.")
       } else if (identical(search_state, "FAILED")) {
@@ -4227,14 +4476,14 @@ web_app <- function(settings) {
       } else if (search_ready) {
         "Search quality passed. Run PubMed retrieval next."
       } else {
-        "Available after canonical search quality PASS."
+        "Available after the searches pass the quality check."
       }
 
       manual_action <- pubmed_ready && !manual_ready
       manual_state <- if (manual_ready) "COMPLETE" else if (manual_action) "USER_ACTION_REQUIRED" else ""
 
       preflight_detail <- if (preflight_ready) {
-        "All enabled database inputs passed canonical preflight."
+        "All database files passed the check."
       } else if (preflight_state %in% c("QUEUED", "RUNNING")) {
         message_of(preflight_job, "Checking enabled database inputs.")
       } else if (identical(preflight_state, "FAILED")) {
@@ -4248,7 +4497,7 @@ web_app <- function(settings) {
       }
 
       next_guidance <- if (!search_ready) {
-        "Next: generate the database searches and wait for canonical search quality PASS."
+        "Next: create the database searches and wait for the quality check."
       } else if (!pubmed_ready) {
         "Next: retrieve the quality-approved PubMed query. PubMed records will be collected automatically."
       } else if (!manual_ready) {
@@ -4292,7 +4541,7 @@ web_app <- function(settings) {
             class = "srma-pubmed-files-note",
             shiny::strong("PubMed retrieval results are available."),
             shiny::br(),
-            "The retrieved records and retrieval report are registered in Results & Artifacts for review and download.",
+            "The retrieved records and report are under Results.",
             shiny::br(),
             shiny::actionButton(
               "view_pubmed_results",
@@ -4304,7 +4553,7 @@ web_app <- function(settings) {
           shiny::div(
             class = "srma-handoff-next",
             shiny::strong("All database inputs are ready."),
-            "PubMed and all required manual database inputs passed the version-bound preflight. The next stage will prepare the screening evidence set, merge and deduplicate records, and begin title/abstract screening.",
+            "PubMed and all required database files passed the check. The next stage will prepare the screening evidence set, merge and deduplicate records, and begin title/abstract screening.",
             shiny::br(),
             shiny::actionButton(
               "continue_to_screening_evidence",
@@ -4375,7 +4624,7 @@ web_app <- function(settings) {
           pending_version_selection(as.character(saved$version_id[[1L]]))
         }
         refresh(refresh() + 1L)
-        notice("Export saved in a new immutable version. The new version is selected automatically; continue the remaining database import steps there.")
+        notice("Export saved as a new version, which is now selected. Continue the remaining imports there.")
       }
     })
     shiny::observeEvent(input$preflight, {

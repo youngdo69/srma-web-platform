@@ -28,7 +28,7 @@ srma_ui_nr_editor <- function(x,result_id) {
   }
   shiny::div(style="margin:14px 0 18px;padding:18px;border:1px solid #b7d2e8;border-radius:12px;background:#f9fcff;",
     shiny::h4("Source Verification Workspace — PDF ↔ AI ↔ Human"),
-    shiny::p(style="color:#475569;","Select one result in the queue, compare the AI proposal with the original PDF, then explicitly confirm or correct it. This does not authorize R/26 numerical pooling."),
+    shiny::p(style="color:#475569;","Select one result in the queue, compare the AI proposal with the original PDF, then explicitly confirm or correct it. This does not approve the numbers for pooled analysis."),
     shiny::tags$div(style="padding:12px;border:1px solid #d9e5f1;border-radius:8px;background:white;",
       shiny::strong(paste0(web_b2_nr_one(r$study_id)," · ",web_b2_nr_one(r$common_variable)," · ",web_b2_nr_one(r$analysis_timepoint))),
       shiny::p(paste0("Original PDF endpoint: ",web_b2_nr_one(p$reported_name))),
@@ -40,10 +40,10 @@ srma_ui_nr_editor <- function(x,result_id) {
       shiny::p(paste0("Source: ",web_b2_nr_one(p$source_location))),
       shiny::p(shiny::strong("PDF discovery excerpt (AI, not independently verified): "),
         if(nzchar(web_b2_nr_one(p$source_evidence)))web_b2_nr_one(p$source_evidence) else "No excerpt was captured"),
-      shiny::p(style="font-size:.88em;color:#64748b;",paste0("PDF SHA-256: ",d$checksum)),
+      srma_details(shiny::p(style="font-size:.88em;color:#64748b;",paste0("PDF SHA-256: ",d$checksum)),label="File check"),
       shiny::downloadButton("srma_narrative_original_pdf","Download this study's original PDF")),
     shiny::tags$hr(),
-    shiny::h5("Saved R/25 AI numerical proposals — read-only"),
+    shiny::h5("AI-extracted numbers (read-only)"),
     shiny::p(style="color:#9a3412;","These entries are candidates from the same report, NOT necessarily this outcome or timepoint. A compound endpoint must never inherit another endpoint's numbers."),
     if(!length(d$ai))shiny::p("No AI numerical extraction row was captured for this report. Compare the PDF and enter the result manually when available."),
     shiny::selectInput("srma_narrative_candidate","Choose exact AI source row for comparison",choices=choices,
@@ -76,5 +76,5 @@ srma_ui_nr_editor <- function(x,result_id) {
     shiny::actionButton("srma_narrative_save_source","Save this result's source review as NEW Evidence Version",class="btn-primary"),
     shiny::textOutput("srma_narrative_source_feedback"),
     shiny::p(style="font-size:.9em;color:#475569;",
-      "Confirmation requires exact agreement with the selected AI row. Corrections remain separate from the original AI extraction. This is a narrative-only source check; it does not mark the R/26 independent human gate as passed."))
+      "Confirmation requires exact agreement with the selected AI row. Corrections remain separate from the original AI extraction. This check is for the narrative synthesis only; pooled analysis still needs independent verification of the numbers."))
 }

@@ -115,6 +115,12 @@ web_b2_bind_agent_reviewer1 <- function(x,root,manifest=NULL) {
 # RC28: the selective workbook contains ONLY AI Include/Unclear cases. AI
 # excludes never receive a fabricated Human signature. All row bindings are by
 # screening_id, and every import creates a new immutable Evidence Version.
+# Display-only variant: returns NULL outside the title/abstract SCREENING stage
+# (e.g. after finalization), so views and observers never fail on later versions.
+web_b2_selective_review_targets_if_ready <- function(x) {
+  if (is.list(x) && identical(x$stage,"SCREENING") && length(x$tables$Reviewer_1)>0L)
+    web_b2_selective_review_targets(x) else NULL
+}
 web_b2_selective_review_targets <- function(x) {
   web_assert(identical(x$stage,"SCREENING") && length(x$tables$Reviewer_1)>0L,
     "Complete and save AI screening before Human Excel review.","USER_ACTION_REQUIRED")
@@ -708,9 +714,14 @@ web_b2_context <- function(con,settings,actor,project_id,version_id) {
  x<-web_b2_packet(v$root);web_assert(identical(x$stage,row$stage),"Evidence state failed integrity verification.")
  list(version=v,row=row,packet=x)
 }
-web_b2_save_snapshot <- function(con,settings,actor,project_id,parent_version,root,stage,job_id=NULL) {
+web_b2_save_snapshot <- function(con,settings,actor,project_id,parent_version,root,stage,job_id=NULL,
+                                 require_current=FALSE) {
  project<-web_authorize(con,actor,project_id)
  web_tx(con,function(){
+  if(isTRUE(require_current)) {
+   web_exec(con,"UPDATE projects SET title=title WHERE id=?p",p=project_id)
+   web_c1_current(con,project_id,parent_version)
+  }
   saved<-web_import_project(con,settings,actor,project$workspace_id,root,configuration_only=TRUE,transaction=function(con,f)f())
   web_assert(identical(saved$project_id,project_id),"Evidence project identity changed.")
   web_exec(con,"INSERT INTO evidence_versions VALUES(?v,?p,?parent,?stage,?j,?actor,?now)",v=saved$version_id,p=project_id,parent=parent_version,stage=stage,j=if(is.null(job_id))NA_character_ else job_id,actor=actor,now=web_now())
@@ -744,6 +755,13 @@ web_b2_guard <- function(con,settings,actor,project_id,version_id,operation,acce
         "Confirm Human Outcome Harmonization before R/26 finalization.","USER_ACTION_REQUIRED")
       web_assert(identical(c$packet$synthesis_plan$status,"HUMAN_CONFIRMED"),
         "Save Step 4 synthesis choices before R/26. Narrative decisions remain outside quantitative pooling.","USER_ACTION_REQUIRED")
+      # Analysis requires Step 4 outputs bound to the verified numbers. Without
+      # this check R/26 could finalize while the outputs were stale, and the
+      # stale state only surfaced after the extraction stage had closed.
+      ex<-c$packet$synthesis_execution
+      web_assert(is.list(ex)&&identical(ex$status,"AUTO_PREPARED")&&
+        identical(ex$source_digest,web_b2_synthesis_source_digest(c$packet)),
+        "Step 4 synthesis outputs are missing or out of date. Click 'Generate synthesis outputs' in Step 4 after the final numeric verification, then finalize.","USER_ACTION_REQUIRED")
       plan<-c$packet$synthesis_plan$decisions %||b2% list()
       quant<-vapply(Filter(function(a)identical(a$mode,"QUANTITATIVE_CANDIDATE"),plan),
         function(a)as.character(a$analysis_group),character(1))
@@ -1151,6 +1169,12 @@ web_b2_save_human_harmonization <- function(con,settings,actor,project_id,versio
       !nzchar(a$effect_measure)||identical(measure,a$effect_measure),
       "A source effect estimate cannot be relabelled as another effect measure.",
       "USER_ACTION_REQUIRED")
+    # A Human-chosen analysis measure must suit the PDF result kind.
+    kind<-tolower(as.character(g$result_kind %||b2% ""))
+    if(nzchar(a$effect_measure)&&identical(kind,"binary"))
+      web_assert(a$effect_measure %in% c("RR","OR","RD"),"A binary result needs RR, OR or RD.","USER_ACTION_REQUIRED")
+    if(nzchar(a$effect_measure)&&identical(kind,"continuous"))
+      web_assert(a$effect_measure %in% c("MD","SMD"),"A continuous result needs MD or SMD.","USER_ACTION_REQUIRED")
     dt<-tolower(as.character(src$data_type %||b2% ""))
     if(grepl("dichotom|binary|event",dt)&&nzchar(a$effect_measure))
       web_assert(a$effect_measure %in% c("RR","OR","RD"),"Binary raw inputs require RR/OR/RD.","USER_ACTION_REQUIRED")
@@ -1712,7 +1736,21 @@ web_b2_save_batch_outcomes <- function(con,settings,actor,project_id,version_id,
   web_b2_invalidate(root,"EXTRACTION");web_b2_write(root,x)
   web_b2_save_snapshot(con,settings,actor,project_id,version_id,root,"EXTRACTION")
 }
-web_b2_edit <- function(con,settings,actor,project_id,version_id,table,row_id,values) {
+# A browser Human edit must start from the newest evidence version OF THE SAME
+# STAGE. Saving from an older same-stage version (stale page, slow reload,
+# second tab) silently forks the history: the new version lacks every later
+# edit ("lost update"). Deliberately revising an earlier stage (loading a
+# version whose stage was already followed by later stages) stays allowed.
+web_b2_assert_latest_evidence <- function(con,project_id,version_id) {
+  newer<-web_query(con,"SELECT v.id FROM project_versions v JOIN evidence_versions e ON e.version_id=v.id WHERE v.project_id=?p AND e.stage=(SELECT stage FROM evidence_versions WHERE version_id=?v) AND v.version>(SELECT version FROM project_versions WHERE id=?v AND project_id=?p)",
+    p=as.character(project_id),v=as.character(version_id))
+  web_assert(nrow(newer)==0L,
+    "This screen shows an older saved version; a newer version of this step exists. Nothing was saved. Load the latest version, then make this change again.",
+    "USER_ACTION_REQUIRED")
+  invisible(TRUE)
+}
+web_b2_edit <- function(con,settings,actor,project_id,version_id,table,row_id,values,require_current=FALSE,
+                        qc_confirmation=NULL) {
   if(identical(table,"__FINAL_STUDY_SELECTION__") && identical(row_id,"__FINAL_STUDIES__"))
     return(web_b2_save_final_studies(con,settings,actor,project_id,version_id,values))
   if(identical(table,"__RESULT_INVENTORY_SELECTION__") && identical(row_id,"__RESULT_GROUPS__"))
@@ -1810,10 +1848,14 @@ web_b2_edit <- function(con,settings,actor,project_id,version_id,table,row_id,va
  }
  x$stage<-spec$stage;x<-web_b2_invalidate_packet(x)
  x$history<-c(x$history,list(list(event="HUMAN_EDIT",table=table,row_id=row_id,actor=actor,at=web_now(),source_version=version_id)))
+ if(!is.null(qc_confirmation))x$history<-c(x$history,list(list(event="QC_CONFIRMATION_DRAFT",
+   row_id=row_id,actor=actor,source_version=version_id,confirmation=qc_confirmation)))
  root<-tempfile("review-edit-",settings$data_root);dir.create(root);on.exit(unlink(root,recursive=TRUE));web_copy_version(con,settings,actor,project_id,version_id,root)
- web_b2_invalidate(root,x$stage);web_b2_write(root,x);web_b2_save_snapshot(con,settings,actor,project_id,version_id,root,x$stage)
+ web_b2_invalidate(root,x$stage);web_b2_write(root,x);web_b2_save_snapshot(con,settings,actor,project_id,
+   version_id,root,x$stage,require_current=require_current)
 }
-web_b2_verify <- function(con,settings,actor,project_id,version_id,table,row_id,approved,rationale) {
+web_b2_verify <- function(con,settings,actor,project_id,version_id,table,row_id,approved,rationale,
+                          single_reviewer=FALSE,single_reviewer_reason="") {
  web_assert(isTRUE(approved)&&is.character(rationale)&&length(rationale)==1&&nzchar(trimws(rationale)),"Explicit confirmation and verification rationale are required.")
  c<-web_b2_context(con,settings,actor,project_id,version_id);x<-c$packet
  web_assert(x$stage=="EXTRACTION"&&table %in% c("Target_Study_Verification","Target_Outcome_Verification"),"Only draft extraction values can be verified.")
@@ -1821,9 +1863,20 @@ web_b2_verify <- function(con,settings,actor,project_id,version_id,table,row_id,
  row<-x$tables[[table]][[i]]
  web_assert(as.character(row$screening_id %||b2% "") %in% web_b2_final_active_reports(x,TRUE),
    "This study is not in Final Study Selection.","USER_ACTION_REQUIRED")
- web_assert(!is.null(row$.actor)&&row$.actor!=actor,"A second person must independently verify extracted values.")
+ web_assert(!is.null(row$.actor),"Enter the extracted values before verification.")
+ # Independent second-person verification is the default. A researcher working
+ # alone may verify their own entry only by explicitly choosing single-reviewer
+ # verification with a reason; the mode is recorded on the row and reported to
+ # the manuscript as a limitation. It is never applied silently.
+ same<-identical(as.character(row$.actor),as.character(actor))
+ reason<-if(is.character(single_reviewer_reason)&&length(single_reviewer_reason)==1L&&
+   !is.na(single_reviewer_reason))trimws(single_reviewer_reason) else ""
+ if(same)
+   web_assert(isTRUE(single_reviewer)&&nchar(reason)>=15L&&nchar(reason)<=2000L,
+     "A second person must independently verify extracted values. If you are the only reviewer, choose single-reviewer verification and give a reason (at least 15 characters); it will be reported as a limitation.")
  web_assert(nzchar(row$source_location %||b2% "")&&nzchar(row$source_evidence %||b2% ""),"Record source location and evidence before verification.")
- row$verification_status<-"Verified";row$verifier<-actor;row$verified_at<-web_now();row$.verified_by<-actor;row$.source<-"HUMAN VERIFIED";row$.verification_rationale<-rationale;
+ row$verification_status<-"Verified";row$verifier<-actor;row$verified_at<-web_now();row$.verified_by<-actor;row$.source<-if(same)"HUMAN VERIFIED (SINGLE REVIEWER)" else "HUMAN VERIFIED";row$.verification_rationale<-rationale;
+ row$.verification_mode<-if(same)"SINGLE_REVIEWER" else "INDEPENDENT";row$.single_reviewer_reason<-if(same)reason else NULL;
  for(k in names(row$.values)){row$.values[[k]]$verification<-"HUMAN VERIFIED";row$.values[[k]]$verifier<-actor;row$.values[[k]]$verified_at<-web_now()};x$tables[[table]][[i]]<-row
  root<-tempfile("verify-edit-",settings$data_root);dir.create(root);on.exit(unlink(root,recursive=TRUE));web_copy_version(con,settings,actor,project_id,version_id,root);web_b2_write(root,x)
  web_b2_save_snapshot(con,settings,actor,project_id,version_id,root,"EXTRACTION")

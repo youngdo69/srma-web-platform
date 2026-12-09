@@ -213,7 +213,32 @@ web_c2_save <- function(con,settings,actor,project_id,parent,root,x,job=NULL,new
  jsonlite::write_json(x$source,file.path(root,"config/generated/manuscript_source.json"),auto_unbox=TRUE,null="null",pretty=TRUE,digits=NA)
  web_tx(con,function(){
   web_exec(con,"UPDATE projects SET title=title WHERE id=?p",p=project_id)
+  if(identical(x$stage,"HUMAN_EDITED") && is.list(x$revision)) {
+    duplicate<-web_revision_existing(con,settings,actor,project_id,parent,x$revision$fingerprint)
+    if(is.list(duplicate))return(duplicate)
+  }
+  if(identical(x$stage,"REVIEW_REQUIRED") && is.list(x$revision) && !is.null(job)) {
+    duplicate<-web_revision_registered(con,project_id,parent,job)
+    if(is.list(duplicate))return(duplicate)
+  }
   if(!new_plan)web_c2_current(con,project_id,x,parent,TRUE) else web_c1_current(con,project_id,x$evidence_version)
+  if(identical(x$stage,"APPROVED")) {
+    web_assert(web_qc_author_review_ready(con,settings,actor,project_id,parent),
+      "The scientific validation changed. Refresh the manuscript before approving.","STALE_UPSTREAM_VERSION")
+    review<-x[["review"]]  # exact match (x$review partially matches review_mode)
+    gate<-web_query(con,paste("SELECT status,reviewer_id,decided_at,rationale FROM gates",
+      "WHERE id=?g AND project_id=?p AND version_id=?v AND gate_type='manuscript_review'"),
+      g=review$gate,p=project_id,v=parent)
+    web_assert(nrow(gate)==1L,"The author review gate changed.","STALE_UPSTREAM_VERSION")
+    if(identical(gate$status,"PENDING")) {
+      n<-web_exec(con,paste("UPDATE gates SET status='APPROVED',decision='APPROVED',reviewer_id=?a,",
+        "decided_at=?t,rationale=?r WHERE id=?g AND status='PENDING'"),a=actor,t=review$at,r=review$rationale,g=review$gate)
+      web_assert(n==1L,"The author review gate changed.","STALE_UPSTREAM_VERSION")
+      web_audit(con,p,"GATE_DECIDED",review$gate,actor,list(decision="APPROVED",rationale=review$rationale))
+    } else web_assert(identical(gate$status,"APPROVED") && identical(gate$reviewer_id,actor) &&
+      identical(gate$rationale,review$rationale) && identical(gate$decided_at,review$at),
+      "The author review gate changed.","STALE_UPSTREAM_VERSION")
+  }
   v<-web_import_project(con,settings,actor,p$workspace_id,root,configuration_only=TRUE,transaction=function(con,f)f())
   web_assert(v$project_id==project_id,"Manuscript project changed.")
   web_exec(con,"INSERT INTO manuscript_versions VALUES(?v,?p,?m,?parent,?e,?stage,?source,?refs,?spec,?job,?engine,?actor,?now)",v=v$version_id,p=project_id,m=x$manuscript_id,parent=parent,e=x$evidence_version,stage=x$stage,source=x$source_sha256,refs=x$reference_sha256,spec=web_c2_hash(x$spec),job=job %||b2% NA_character_,engine=x$engine,actor=actor,now=web_now())
@@ -225,6 +250,9 @@ web_c2_save <- function(con,settings,actor,project_id,parent,root,x,job=NULL,new
   if(create_gate)web_exec(con,"INSERT INTO gates(id,project_id,workspace_id,version_id,gate_type,required_operation,status,created_at) VALUES(?g,?p,?w,?v,?k,?o,'PENDING',?now)",g=web_id(),p=project_id,w=p$workspace_id,v=v$version_id,k=if(x$stage=="PLAN")"manuscript_plan" else "manuscript_review",o=if(x$stage=="PLAN")"prepare_manuscript" else "approve_manuscript",now=web_now())
   web_c3_invalidate_audit(con,p,actor,v$version_id)
   web_audit(con,p,paste0("MANUSCRIPT_",x$stage),v$version_id,actor,list(source=x$source_sha256,reference=x$reference_sha256,job=job))
+  if(identical(x$stage,"HUMAN_EDITED") && is.list(x$revision))
+    web_audit(con,p,"MANUSCRIPT_SECTION_REVISED",v$version_id,actor,x$revision[c("parent_version","section","type",
+      "original_section_sha256","section_sha256","fingerprint","rationale","affected")])
   if(new_plan)web_audit(con,p,"MANUSCRIPT_SOURCE_REVISION",v$version_id,actor,list(reference=x$reference_sha256))
   v
  })
@@ -232,8 +260,13 @@ web_c2_save <- function(con,settings,actor,project_id,parent,root,x,job=NULL,new
 web_c2_catalog <- function(con,settings,actor,project_id,version_id) {
  c<-web_c1_evidence(con,settings,actor,project_id,version_id)
  a<-web_query(con,"SELECT a.version_id,a.source_job_id,v.version FROM analysis_versions a JOIN project_versions v ON v.id=a.version_id WHERE a.project_id=?p AND a.evidence_version_id=?e AND a.stage='APPROVED' ORDER BY v.version",p=project_id,e=version_id)
+ # A re-run and re-approved analysis of the same set (group + role) supersedes
+ # the earlier approval; otherwise the manuscript would report it twice.
+ if(nrow(a)){key<-vapply(a$version_id,function(v){x<-web_c1_context(con,settings,actor,project_id,v)$packet;paste(x$plan$group,x$plan$role,sep="
+")},character(1))
+  a<-a[!duplicated(key,fromLast=TRUE),,drop=FALSE]}
  a$label<-vapply(a$version_id,function(v){x<-web_c1_context(con,settings,actor,project_id,v)$packet;paste(x$plan$role,x$plan$outcome,x$plan$timepoint)},character(1))
- arts<-lapply(seq_len(nrow(a)),function(i){t<-web_query(con,"SELECT id,logical_name,checksum FROM artifacts WHERE project_id=?p AND job_id=?j AND status='AVAILABLE'",p=project_id,j=a$source_job_id[i]);result<-web_c1_context(con,settings,actor,project_id,a$version_id[i])$packet$result;jr<-web_parse(web_query(con,"SELECT result_json FROM jobs WHERE id=?j",j=a$source_job_id[i])$result_json);allowed<-vapply(Filter(function(z)z$relative_path %in% c("results/meta_analysis/tables/meta_analysis_summary.csv",result$forest_path),jr$artifacts),`[[`,character(1),"artifact_id");t<-t[t$id %in% allowed,,drop=FALSE];t$analysis_version<-rep(a$version_id[i],nrow(t));t})
+ arts<-lapply(seq_len(nrow(a)),function(i){t<-web_query(con,"SELECT id,logical_name,checksum FROM artifacts WHERE project_id=?p AND job_id=?j AND status='AVAILABLE'",p=project_id,j=a$source_job_id[i]);result<-web_c1_context(con,settings,actor,project_id,a$version_id[i])$packet$result;jr<-web_parse(web_query(con,"SELECT result_json FROM jobs WHERE id=?j",j=a$source_job_id[i])$result_json);rels<-vapply(jr$artifacts,function(z)chartr("\\","/",as.character(z$relative_path)),character(1));fp<-chartr("\\","/",as.character(result$forest_path));fpng<-sub("[.]pdf$",".png",fp);figure<-if(fpng %in% rels)fpng else fp;allowed<-vapply(jr$artifacts[rels %in% c("results/meta_analysis/tables/meta_analysis_summary.csv",figure)],`[[`,character(1),"artifact_id");t<-t[t$id %in% allowed,,drop=FALSE];t$analysis_version<-rep(a$version_id[i],nrow(t));t})
  list(analyses=a,artifacts=if(length(arts))do.call(rbind,arts) else data.frame(),evidence_version=version_id)
 }
 web_c2_plan <- function(con,settings,actor,project_id,version_id,spec) {
@@ -253,6 +286,25 @@ web_c2_plan <- function(con,settings,actor,project_id,version_id,spec) {
  cfg<-yaml::read_yaml(file.path(root,"config/project_config.yml"));policy<-cfg$analysis$manuscript
  limits<-list(total=policy$minimum_unique_references %||b2% 25,introduction=policy$minimum_intro_references %||b2% 8,discussion=policy$minimum_discussion_references %||b2% 15)
  web_assert(all(vapply(limits,function(v)is.numeric(v)&&length(v)==1&&is.finite(v)&&v>=1&&v==as.integer(v),logical(1))),"Invalid canonical reference-count policy.")
+ # Same automatic PubMed-verified reference top-up as the narrative route: the
+ # included-study PMIDs alone rarely meet the reference policy, and without it
+ # every quantitative manuscript stopped at "not enough verified sources".
+ reference_discovery<-list(status="NOT_REQUIRED",review_status="EXISTING_LIBRARY",added=0L,
+  verified_total=length(refs$records),candidates=refs$records,
+  protected_pmids=as.list(vapply(refs$records,function(r)web_c2_handoff_one(r$pmid),character(1))),queries=list())
+ if(length(refs$records)<as.integer(limits$total)){
+  source_records<-refs$records
+  d<-web_c2_ref_discover(web_c2_ref_with_concepts(cfg,root),refs$records,settings$engine_root,minimum=as.integer(limits$total),settings=settings)
+  refs$records<-c(refs$records,d$records);refs<-web_c2_normalize_refs(refs,settings$engine_root)
+  web_assert(length(refs$records)>=as.integer(limits$total),"Insufficient unique PubMed references after DOI deduplication; no manuscript plan saved.","USER_ACTION_REQUIRED")
+  reference_discovery<-d$report
+  reference_discovery$candidates<-c(source_records,d$candidates)
+  reference_discovery$protected_pmids<-as.list(vapply(source_records,function(r)web_c2_handoff_one(r$pmid),character(1)))
+  reference_discovery$verified_total<-length(refs$records)
+  reference_discovery$review_status<-"AUTOMATED_VERIFIED_FOR_DRAFT"
+  reference_discovery$human_review_required<-FALSE
+  reference_discovery$author_review_stage<-"FINAL_MANUSCRIPT"
+ }
  frozen<-list()
  for(i in seq_len(nrow(chosen))) {
   ar<-web_query(con,"SELECT * FROM artifacts WHERE id=?i AND project_id=?p",i=chosen$id[i],p=project_id)
@@ -262,6 +314,12 @@ web_c2_plan <- function(con,settings,actor,project_id,version_id,spec) {
  }
  # Evidence tables and source-file hashes retain original record provenance; unavailable totals stay unavailable.
  source<-list(project_version=version_id,evidence_version=version_id,project=cfg$project,research_question=cfg$research_question,protocol=cfg$protocol,registration=cfg$registration,search=cfg$search,screening=cfg$screening,evidence=c$packet,evidence_manifest=c$version$manifest,analyses=a,artifacts=frozen,references=refs,reference_policy=limits)
+ source$reference_discovery<-reference_discovery
+ source$registration_record<-web_c2_registration_record(con,project_id)
+ # Effective protocol (configuration or approved amendment); single resolver.
+ eff<-web_protocol_effective(con,settings,actor,project_id,version_id)
+ source$protocol<-eff$protocol;source$protocol_amendment<-eff$amendment
+ source$certainty<-web_certainty_latest(con,project_id,version_id)
  source$evidence_outputs<-list()
  for(path in names(c$version$manifest))if(grepl("(prisma|summary|crosswalk|included_studies|rob_final).*\\.csv$",path,ignore.case=TRUE)) {
   d<-web_c1_csv(file.path(root,path));source$evidence_outputs[[path]]<-list(version=version_id,sha256=c$version$manifest[[path]],rows=lapply(seq_len(nrow(d)),function(i)as.list(d[i,,drop=FALSE])))
@@ -269,6 +327,9 @@ web_c2_plan <- function(con,settings,actor,project_id,version_id,spec) {
  source$facts<-web_c2_facts(source,settings$engine_root)
  watermark<-web_query(con,"SELECT MAX(v.version) AS n FROM analysis_versions a JOIN project_versions v ON v.id=a.version_id WHERE a.project_id=?p",p=project_id)$n
  x<-list(manuscript_id=web_id(),evidence_version=version_id,analysis_watermark=watermark,stage="PLAN",review_mode="FINAL_MANUSCRIPT_ONLY",spec=spec,source=source,sections=list(),created_at=web_now())
+ x$source$statistical_methods<-tryCatch(web_stat_draft_source(con,settings,actor,project_id,x,c$packet,c$version),
+   error=function(e)list(status="NOT_ASSESSED",gaps=list("source_verification"),records=list()))
+ x$source$facts<-c(x$source$facts,web_stat_methods_facts(x$source$statistical_methods,version_id))
  web_c2_save(con,settings,actor,project_id,version_id,root,x,new_plan=TRUE)
 }
 web_c2_plan_gate <- function(con,project_id,x) {
@@ -277,7 +338,9 @@ web_c2_plan_gate <- function(con,project_id,x) {
 }
 web_c2_begin <- function(con,settings,actor,project_id,version_id) {
  c<-web_c2_context(con,settings,actor,project_id,version_id,TRUE,TRUE);x<-c$packet;web_assert(x$stage=="PLAN","Select a manuscript plan.");x$plan_version<-version_id;web_c2_plan_gate(con,project_id,x)
+ methods<-web_stat_methods_editor_text(x)
  x$stage<-"DRAFT";x$sections<-setNames(lapply(web_c2_sections(),function(k)list(id=k,source_sha256=x$source_sha256,source="SYSTEM",original="[AUTHOR REQUIRED]",text="[AUTHOR REQUIRED]",status="REVIEW_REQUIRED",actor=actor,at=web_now(),history=list())),web_c2_sections())
+ if(nzchar(methods))x$sections$Methods$text<-x$sections$Methods$original<-methods
  web_c2_mutate(con,settings,actor,project_id,version_id,c,x)
 }
 web_c2_mutate <- function(con,settings,actor,project_id,version_id,c,x,job=NULL) {
@@ -285,7 +348,22 @@ web_c2_mutate <- function(con,settings,actor,project_id,version_id,c,x,job=NULL)
  web_c2_save(con,settings,actor,project_id,version_id,root,x,job)
 }
 web_c2_edit <- function(con,settings,actor,project_id,version_id,section,text,decision,rationale) {
- c<-web_c2_context(con,settings,actor,project_id,version_id,TRUE,TRUE);x<-c$packet;web_c2_plan_gate(con,project_id,x)
+ c<-web_c2_context(con,settings,actor,project_id,version_id,TRUE,TRUE);x<-c$packet
+ web_assert(!is.list(x$revision),"Use the versioned Statistical Analysis revision editor for this manuscript.","USER_ACTION_REQUIRED")
+ if(identical(x$stage,"PLAN") && identical(section,"Methods") &&
+    identical(x$review_mode,"FINAL_MANUSCRIPT_ONLY")) {
+  web_assert(identical(decision,"SAVE") && identical(x$source$statistical_methods$status,"PASS"),
+    "Save a Methods draft after its statistical evidence is verified. Final approval follows R/40.","USER_ACTION_REQUIRED")
+  text<-web_c2_text(text,settings$engine_root)
+  rationale<-web_c2_text(rationale,settings$engine_root)
+  web_assert(nzchar(trimws(text)) && nzchar(trimws(rationale)),"Enter revised prose and a rationale.")
+  sec<-x$sections$Methods
+  x$sections$Methods<-list(id=section,source_sha256=x$source_sha256,source="HUMAN",status="REVIEW_REQUIRED",
+    original=sec$original %||b2% web_stat_methods_editor_text(x),text=text,actor=actor,at=web_now(),rationale=rationale,
+    history=if(is.list(sec))c(sec$history,list(sec[setdiff(names(sec),"history")])) else list())
+  return(web_c2_mutate(con,settings,actor,project_id,version_id,c,x))
+ }
+ web_c2_plan_gate(con,project_id,x)
  web_assert(x$stage %in% c("DRAFT","HUMAN_EDITED","REVIEW_REQUIRED")&&section %in% web_c2_sections()&&decision %in% c("SAVE","APPROVE","REJECT"),"Select an editable section and explicit action.")
  text<-web_c2_text(text,settings$engine_root);web_assert(nzchar(trimws(web_c2_text(rationale,settings$engine_root))),"Record a Human editing/review rationale.")
  sec<-x$sections[[section]];sec$history<-c(sec$history,list(sec[setdiff(names(sec),"history")]));sec$text<-text;sec$source<-"HUMAN";sec$status<-if(decision=="SAVE")"REVIEW_REQUIRED" else if(decision=="APPROVE")"APPROVED" else "REJECTED";sec$actor<-actor;sec$at<-web_now();sec$rationale<-rationale;x$sections[[section]]<-sec
@@ -293,15 +371,22 @@ web_c2_edit <- function(con,settings,actor,project_id,version_id,section,text,de
  web_c2_mutate(con,settings,actor,project_id,version_id,c,x)
 }
 web_c2_prepare_ai <- function(con,settings,actor,project_id,version_id,section) {
- c<-web_c2_context(con,settings,actor,project_id,version_id,TRUE,TRUE);x<-c$packet;web_c2_plan_gate(con,project_id,x)
- web_assert(section %in% web_c2_sections()&&x$stage %in% c("DRAFT","HUMAN_EDITED","REVIEW_REQUIRED"),"Select an editable section.")
+ c<-web_c2_context(con,settings,actor,project_id,version_id,TRUE,TRUE);x<-c$packet
+ methods_plan<-identical(x$stage,"PLAN") && identical(section,"Methods") &&
+   identical(x$review_mode,"FINAL_MANUSCRIPT_ONLY") && identical(x$source$statistical_methods$status,"PASS")
+ if(!methods_plan)web_c2_plan_gate(con,project_id,x)
+ web_assert(methods_plan || (section %in% web_c2_sections() && x$stage %in% c("DRAFT","HUMAN_EDITED","REVIEW_REQUIRED")),"Select an editable section.")
  web_assert(nzchar(Sys.getenv("OPENAI_API_KEY")),"AI drafting is unavailable; enter Human-authored sections or ask the operator to configure credentials.","PROVIDER_UNAVAILABLE")
  x$generation<-list(section=section,source_sha256=x$source_sha256,model=Sys.getenv("SRMA_MANUSCRIPT_MODEL","gpt-5.6"),provider="OpenAI",template="web-manuscript-section-v1");x$stage<-"DRAFT";x$docx<-NULL
+ if(methods_plan)x$generation$return_stage<-"PLAN"
  web_c2_mutate(con,settings,actor,project_id,version_id,c,x)
 }
 web_c2_guard <- function(con,settings,actor,project_id,version_id,operation) {
  if(!operation %in% names(web_c2_operations()))return(invisible(TRUE))
  c<-web_c2_context(con,settings,actor,project_id,version_id,TRUE,TRUE);x<-c$packet
+ if(identical(operation,"generate_manuscript_docx") && identical(x$stage,"HUMAN_EDITED") && is.list(x$revision)) {
+   web_science_settings(settings);return(invisible(TRUE))
+ }
  if(identical(operation,"generate_final_manuscript")) {
    # This is a machine-generated AUTHOR-REVIEW DRAFT from finalized scientific
    # evidence. The editorial manuscript_plan gate is not falsely APPROVED;
@@ -318,7 +403,10 @@ web_c2_guard <- function(con,settings,actor,project_id,version_id,operation) {
    web_science_settings(settings)
    return(invisible(TRUE))
  }
- web_c2_plan_gate(con,project_id,x)
+ methods_plan<-identical(operation,"generate_manuscript_section") && identical(x$generation$return_stage,"PLAN") &&
+   identical(x$review_mode,"FINAL_MANUSCRIPT_ONLY") && identical(x$generation$section,"Methods") &&
+   identical(x$generation$source_sha256,x$source_sha256) && identical(x$source$statistical_methods$status,"PASS")
+ if(!methods_plan)web_c2_plan_gate(con,project_id,x)
  if(operation=="generate_manuscript_docx") {
     if(identical(x$source$route,"NARRATIVE"))
       web_assert(x$stage %in% c("DRAFT","HUMAN_EDITED","REVIEW_REQUIRED") &&
@@ -333,7 +421,13 @@ web_c2_guard <- function(con,settings,actor,project_id,version_id,operation) {
  web_science_settings(settings);invisible(TRUE)
 }
 web_c2_accept <- function(con,settings,actor,project_id,version_id,job_id) {
- c<-web_c2_context(con,settings,actor,project_id,version_id,TRUE,TRUE);x<-c$packet;j<-web_scoped_job(con,actor,project_id,version_id,job_id,names(web_c2_operations()));web_assert(j$state=="COMPLETE","Only a completed job for this exact manuscript can be accepted.")
+ c<-web_c2_context(con,settings,actor,project_id,version_id);x<-c$packet
+ j<-web_scoped_job(con,actor,project_id,version_id,job_id,names(web_c2_operations()));web_assert(j$state=="COMPLETE","Only a completed job for this exact manuscript can be accepted.")
+ if(is.list(x$revision)) {
+   prior<-web_revision_registered(con,project_id,version_id,job_id)
+   if(is.list(prior))return(prior)
+ }
+ web_c2_current(con,project_id,x,version_id,TRUE)
  root<-tempfile("manuscript-result-",settings$data_root);dir.create(root);on.exit(unlink(root,recursive=TRUE));web_copy_version(con,settings,actor,project_id,version_id,root);web_overlay_job(con,settings,actor,project_id,version_id,job_id,root)
  result<-jsonlite::read_json(file.path(root,"results/web_manuscript/result.json"),simplifyVector=FALSE)
  web_assert(result$version_id==version_id&&result$source_sha256==x$source_sha256&&result$job_id==job_id&&result$content_sha256==web_c2_hash(x$sections),"Manuscript result/version binding failed.")
@@ -341,11 +435,27 @@ web_c2_accept <- function(con,settings,actor,project_id,version_id,job_id) {
   a<-web_query(con,"SELECT id,checksum FROM artifacts WHERE project_id=?p AND job_id=?j AND logical_name='manuscript.docx' AND status='AVAILABLE'",p=project_id,j=job_id)
   web_assert(nrow(a)==1&&a$checksum==result$docx_sha256,"DOCX checksum binding failed.");web_store(settings)$get(web_query(con,"SELECT storage_locator FROM artifacts WHERE id=?i",i=a$id)$storage_locator,a$checksum)
   x$docx<-c(result,list(artifact_id=a$id));x$stage<-"REVIEW_REQUIRED"
+  if(srma_qc_link_sha(result$canonical_source_sha256))
+    web_revision_archive(con,settings,actor,project_id,x)
+  if(is.list(x$revision)) {
+    web_assert(identical(result$reference_sha256,x$reference_sha256) && identical(result$evidence_version,x$evidence_version) &&
+      identical(result$revision$fingerprint,x$revision$fingerprint) &&
+      identical(result$revision$section_sha256,x$revision$section_sha256) &&
+      identical(web_sha(file.path(root,"results/web_manuscript/manuscript.md")),result$revision$markdown_sha256),
+      "The revised Word job does not match the saved revision.","ARTIFACT_INTEGRITY_FAILED")
+  }
   if(identical(j$operation,"generate_final_manuscript"))
     x$production<-list(origin="RC28.25.8B_WEB_COMPATIBILITY_ADAPTER",
       qc=result$production_qc,author_review="REQUIRED",at=web_now())
  } else {
-  k<-x$generation$section;web_assert(result$section==k,"Wrong generated section.");sec<-x$sections[[k]];sec$history<-c(sec$history,list(sec[setdiff(names(sec),"history")]));sec$original<-web_c2_text(result$text,settings$engine_root);sec$text<-sec$original;sec$source<-"AI";sec$provenance<-result$generation;sec$status<-"REVIEW_REQUIRED";sec$actor<-actor;sec$at<-web_now();x$sections[[k]]<-sec;x$generation<-NULL;x$stage<-"DRAFT"
+  k<-x$generation$section;web_assert(result$section==k,"Wrong generated section.")
+  method_plan<-identical(x$generation$return_stage,"PLAN") && identical(k,"Methods")
+  sec<-x$sections[[k]]
+  if(is.list(sec))sec$history<-c(sec$history,list(sec[setdiff(names(sec),"history")]))
+  sec$id<-k;sec$source_sha256<-x$source_sha256
+  sec$original<-web_c2_text(result$text,settings$engine_root);sec$text<-sec$original;sec$source<-"AI";sec$provenance<-result$generation
+  sec$status<-"REVIEW_REQUIRED";sec$actor<-actor;sec$at<-web_now();x$sections[[k]]<-sec
+  x$generation<-NULL;x$stage<-if(method_plan)"PLAN" else "DRAFT"
  }
  web_c2_save(con,settings,actor,project_id,version_id,root,x,job_id)
 }
@@ -353,7 +463,14 @@ web_c2_approve <- function(con,settings,actor,project_id,version_id,confirmed,ra
  c<-web_c2_context(con,settings,actor,project_id,version_id,TRUE,TRUE);x<-c$packet
  web_assert(isTRUE(confirmed)&&nzchar(trimws(web_c2_text(rationale,settings$engine_root))),"Explicitly confirm text, analyses, references, warnings and matching Word document.")
  web_assert(x$stage=="REVIEW_REQUIRED"&&!is.null(x$docx),"Complete Word generation before author review.")
- if(identical(x$source$route,"NARRATIVE") && is.list(x$production)) {
+ web_assert(web_qc_author_review_ready(con,settings,actor,project_id,version_id,x),
+   "Complete the required scientific validation before approving the manuscript.","USER_ACTION_REQUIRED")
+ if(is.list(x$revision)) {
+   derived<-web_revision_archive(con,settings,actor,project_id,x)
+   web_assert(identical(x$docx$revision$fingerprint,x$revision$fingerprint) &&
+     identical(derived[["manuscript.md"]]$sha256,x$docx$revision$markdown_sha256),
+     "The revised archive cannot be verified.","ARTIFACT_INTEGRITY_FAILED")
+ } else if(identical(x$source$route,"NARRATIVE") && is.list(x$production)) {
   # Automatic production drafts contain a completed Word artifact instead of
   # editable section packets. This remains the existing draft author decision.
   j<-web_scoped_job(con,actor,project_id,x$docx$version_id,x$docx$job_id,"generate_final_manuscript")
@@ -377,13 +494,17 @@ web_c2_approve <- function(con,settings,actor,project_id,version_id,confirmed,ra
  }
  web_assert(x$docx$content_sha256==web_c2_hash(x$sections),"Word document no longer matches reviewed text.")
  a<-web_query(con,"SELECT * FROM artifacts WHERE id=?a AND project_id=?p AND status='AVAILABLE'",a=x$docx$artifact_id,p=project_id);web_assert(nrow(a)==1&&a$checksum==x$docx$docx_sha256,"Word artifact mismatch.");web_store(settings)$get(a$storage_locator,a$checksum)
- g<-web_query(con,"SELECT id,status FROM gates WHERE project_id=?p AND version_id=?v AND gate_type='manuscript_review'",p=project_id,v=version_id);web_assert(nrow(g)==1&&g$status %in% c("PENDING","APPROVED"),"Review gate unavailable.")
- if(g$status=="PENDING")web_decide_gate(con,actor,project_id,g$id,"APPROVED",rationale)
- x$stage<-"APPROVED";x$review<-list(actor=actor,at=web_now(),rationale=rationale,gate=g$id,meaning="Author-reviewed draft; NOT final release")
+ g<-web_query(con,"SELECT id,status,reviewer_id,decided_at,rationale FROM gates WHERE project_id=?p AND version_id=?v AND gate_type='manuscript_review'",p=project_id,v=version_id)
+ prior<-nrow(g)==1L && identical(g$status,"APPROVED") && identical(g$reviewer_id,actor) &&
+   identical(g$rationale,rationale) && !is.na(g$decided_at)
+ web_assert(nrow(g)==1L && (identical(g$status,"PENDING") || prior),"Review gate unavailable.")
+ x$stage<-"APPROVED";x$review<-list(actor=actor,at=if(prior)g$decided_at else web_now(),
+   rationale=rationale,gate=g$id,meaning="Author-reviewed draft; NOT final release")
  web_c2_mutate(con,settings,actor,project_id,version_id,c,x,x$docx$job_id)
 }
 web_c2_view <- function(con,settings,actor,project_id,version_id) {
  c<-web_c2_context(con,settings,actor,project_id,version_id);x<-c$packet;x$current<-tryCatch({web_c2_current(con,project_id,x);TRUE},error=function(e)FALSE)
+ if(!is.null(x$docx$artifact_id))x$revision_editor<-tryCatch(web_revision_view(con,settings,actor,project_id,x),error=function(e)NULL)
  if(!is.null(x$production) && !is.null(x$docx$artifact_id)) {
    x$precheck<-list(status=if(isTRUE(x$current))"AUTHOR_REVIEW_REQUIRED" else "STALE_UPSTREAM_VERSION",
      label="Automated source/citation preflight; standalone R/40 PASS not claimed",
@@ -721,7 +842,7 @@ web_c2_narrative_plan <- function(con,settings,actor,project_id,version_id,spec)
     queries=list())
   if (length(refs$records) < as.integer(limits$total)) {
     source_records <- refs$records
-    d <- web_c2_ref_discover(cfg,refs$records,settings$engine_root,
+    d <- web_c2_ref_discover(web_c2_ref_with_concepts(cfg,root),refs$records,settings$engine_root,
       minimum=as.integer(limits$total),settings=settings)
     refs$records <- c(refs$records,d$records)
     refs <- web_c2_normalize_refs(refs,settings$engine_root)
@@ -751,6 +872,11 @@ web_c2_narrative_plan <- function(con,settings,actor,project_id,version_id,spec)
     registration=cfg$registration,search=cfg$search,screening=cfg$screening,
     analyses=list(),artifacts=list(),narrative=frozen,
     references=refs,reference_policy=limits,reference_discovery=discovery)
+  source$registration_record <- web_c2_registration_record(con,project_id)
+  eff <- web_protocol_effective(con,settings,actor,project_id,version_id)
+  source$protocol <- eff$protocol
+  source$protocol_amendment <- eff$amendment
+  source$certainty <- web_certainty_latest(con,project_id,version_id)
   source$facts <- web_c2_facts(source,settings$engine_root)
   watermark <- web_query(con,"SELECT MAX(v.version) AS n FROM analysis_versions a JOIN project_versions v ON v.id=a.version_id WHERE a.project_id=?p",p=project_id)$n
   if(!length(watermark) || is.na(watermark[[1L]])) watermark <- 0L
@@ -758,6 +884,9 @@ web_c2_narrative_plan <- function(con,settings,actor,project_id,version_id,spec)
     analysis_watermark=watermark[[1L]],stage="PLAN",
     review_mode="FINAL_MANUSCRIPT_ONLY",spec=spec,
     source=source,sections=list(),created_at=web_now())
+  x$source$statistical_methods<-tryCatch(web_stat_draft_source(con,settings,actor,project_id,x,a$context$packet,a$context$version),
+    error=function(e)list(status="NOT_ASSESSED",gaps=list("source_verification"),records=list()))
+  x$source$facts<-c(x$source$facts,web_stat_methods_facts(x$source$statistical_methods,version_id))
   web_c2_save(con,settings,actor,project_id,version_id,root,x,new_plan=TRUE)
 }
 
@@ -789,7 +918,26 @@ web_c2_catalog <- function(con,settings,actor,project_id,version_id) {
   c <- web_b2_context(con,settings,actor,project_id,version_id)
   if(web_c2_handoff_narrative(c$packet))
     return(web_c2_narrative_catalog(con,settings,actor,project_id,version_id))
-  web_c2_catalog_canonical(con,settings,actor,project_id,version_id)
+  out <- web_c2_catalog_canonical(con,settings,actor,project_id,version_id)
+  # The one-click Generate flow needs the included-study PubMed IDs, a title
+  # and a language. Only the narrative catalog supplied them, so reviews with
+  # a quantitative (meta-analysis) route could never start a manuscript. Use
+  # the same source-bound PMID candidates as the narrative route; they are
+  # still verified against PubMed when the manuscript plan is saved.
+  ids <- web_b2_final_active_reports(c$packet,TRUE)
+  cand <- web_c2_handoff_pmid_candidates(c$packet,
+    lapply(ids,function(id)list(screening_id=id)))
+  out$pmids <- unique(vapply(cand$records,function(r)web_c2_handoff_one(r$pmid),character(1)))
+  out$candidate_provenance <- cand$records
+  out$conflicting_source_pmids <- cand$conflicts
+  cfg_path <- file.path(c$version$root,"config/project_config.yml")
+  cfg <- if(file.exists(cfg_path)) yaml::read_yaml(cfg_path) else list()
+  title <- web_c2_handoff_one(cfg$project$title)
+  if(!nzchar(title)) title <- web_c2_handoff_one(web_query(con,"SELECT title FROM projects WHERE id=?p",p=project_id)$title)
+  out$title <- title
+  out$language <- "English"
+  out$route <- "QUANTITATIVE"
+  out
 }
 # RC28.25.9BCD.2: an already generated manuscript may be rebuilt under the
 # current publication engine, but NEVER overwrite the original source or DOCX.
@@ -838,6 +986,8 @@ web_c2_reissue_plan <- function(con,settings,actor,project_id,version_id,spec) {
   y$created_at<-web_now()
   y$sections<-list()
   y$docx<-NULL
+  # A regenerated manuscript is a new draft, not a revision of its parent.
+  y$revision<-NULL
   # Keep an exact NULL entry: $review otherwise partially matches review_mode.
   y["review"]<-list(NULL)
   y$production<-NULL
@@ -970,6 +1120,25 @@ web_c2_ref_queries <- function(cfg,year=as.integer(format(Sys.Date(),"%Y"))) {
     return(data.frame(query_id=paste0("Q",seq_along(q)),query=q,
       purpose=rep("PROJECT_CONFIG",length(q)),stringsAsFactors=FALSE))
   }
+  # Approved search concepts (synonyms, abbreviations, MeSH) are a far better
+  # anchor than exact phrases assembled from PICO words, which rarely occur
+  # verbatim in titles/abstracts. Used only when no project queries are set.
+  concepts <- if(is.list(policy)) policy$.approved_search_concepts else NULL
+  blocks <- web_c2_ref_concept_blocks(concepts)
+  if(length(blocks)>=2L) {
+    and <- function(b)paste0("(",paste(b,collapse=") AND ("),")")
+    pairs <- utils::combn(seq_along(blocks),2L,simplify=FALSE)
+    q <- c(and(blocks),
+      vapply(pairs,function(i)and(blocks[i]),character(1)),
+      paste0(and(blocks[-1L]),' AND (systematic review[Publication Type] OR meta-analysis[Publication Type])'),
+      paste0(and(blocks[-2L]),' AND (guideline[Publication Type] OR consensus[Title/Abstract])'))
+    q <- unique(q[nzchar(q) & nchar(q)<=800L])
+    if(length(q)) {
+      q <- head(q,8L)
+      return(data.frame(query_id=paste0("Q",seq_along(q)),query=q,
+        purpose=rep("APPROVED_SEARCH_CONCEPTS",length(q)),stringsAsFactors=FALSE))
+    }
+  }
   dim <- web_c2_ref_dimensions(cfg)
   web_assert(length(web_c2_ref_words(dim$primary))>=2L,
     "A topic-specific literature search requires a population/condition/construct anchor; configure reference_discovery_queries if necessary.",
@@ -994,6 +1163,32 @@ web_c2_ref_queries <- function(cfg,year=as.integer(format(Sys.Date(),"%Y"))) {
   data.frame(query_id=paste0("Q",seq_along(q)),query=q,
     purpose=c("CORE","REVIEWS","GUIDELINES","RECENT","PRIMARY","LANDMARK")[seq_along(q)],
     stringsAsFactors=FALSE)
+}
+web_c2_ref_with_concepts <- function(cfg,root) {
+  path <- file.path(root,web_c2_handoff_one(cfg$paths$search_terms_file))
+  if(!nzchar(web_c2_handoff_one(cfg$paths$search_terms_file)))path <- file.path(root,"config/search_terms.yml")
+  if(!file.exists(path))return(cfg)
+  st <- tryCatch(yaml::read_yaml(path),error=function(e)NULL)
+  if(!is.list(cfg$analysis))cfg$analysis <- list()
+  if(!is.list(cfg$analysis$manuscript))cfg$analysis$manuscript <- list()
+  cfg$analysis$manuscript$.approved_search_concepts <- st$search$concepts
+  cfg
+}
+web_c2_ref_concept_blocks <- function(concepts,max_terms=6L,max_chars=230L) {
+  if(!is.list(concepts)||!length(concepts))return(character())
+  out <- character()
+  for(cn in concepts) {
+    if(!is.list(cn))next
+    terms <- unique(trimws(c(unlist(cn$free_text_terms),unlist(cn$abbreviations))))
+    terms <- terms[nzchar(terms) & !grepl('"',terms,fixed=TRUE)]
+    mesh <- unique(trimws(unlist(cn$controlled_vocabulary$pubmed_mesh_candidates)))
+    mesh <- mesh[nzchar(mesh) & !grepl('"',mesh,fixed=TRUE)]
+    parts <- c(paste0('"',head(mesh,2L),'"[MeSH Terms]'),paste0('"',head(terms,max_terms),'"[Title/Abstract]'))
+    block <- character()
+    for(x in parts){if(nchar(paste(c(block,x),collapse=" OR "))>max_chars)break;block <- c(block,x)}
+    if(length(block))out <- c(out,paste(block,collapse=" OR "))
+  }
+  out
 }
 web_c2_ref_valid <- function(r) {
   is.list(r) && isTRUE(r$metadata_verified) &&
@@ -1444,6 +1639,89 @@ web_c2_9b_plain <- function(x) {
   y<-gsub("[[:cntrl:]]+"," ",y,perl=TRUE)
   trimws(gsub("[[:space:]]+"," ",y,perl=TRUE))
 }
+# Protocol registration as recorded by the Human gate (Review Setup), so the
+# manuscript reports the actual status (PRISMA 2020 item 24a) instead of
+# "not verifiable" when no PROSPERO ID exists in the configuration.
+web_c2_registration_record <- function(con,project_id) {
+  g <- web_query(con,"SELECT rationale,decided_at FROM gates WHERE project_id=?p AND gate_type='protocol_registration' AND status='APPROVED' ORDER BY decided_at DESC, created_at DESC LIMIT 1",p=project_id)
+  if(!nrow(g)) return(list(status=""))
+  lines <- strsplit(as.character(g$rationale[[1L]]),"\n",fixed=TRUE)[[1L]]
+  field <- function(label){v <- sub(paste0("^",label,":[[:space:]]*"),"",lines[startsWith(lines,paste0(label,":"))]);if(length(v))trimws(v[[1L]]) else ""}
+  list(status=field("Registration status"),registry=field("Registry"),
+    identifier=field("Registration ID or URL"),reason=field("Reason"),
+    decided_at=as.character(g$decided_at[[1L]]))
+}
+# PRISMA 2020 item 24b/c: report protocol amendments with date and reason.
+# Methods: RoB tools from the approved Overall_Review records; GRADE method
+# when an approved certainty assessment is bound to the manuscript source.
+web_c2_9b_rob_certainty_methods <- function(source) {
+  ov <- source$evidence$tables$Overall_Review
+  tools <- if(is.list(ov)) unique(vapply(ov,function(r)web_c2_9b_one(r$rob_tool),character(1))) else character()
+  tools <- tools[nzchar(tools)]
+  rob <- if(length(tools)) paste0("Risk of bias was assessed with ",paste(tools,collapse=" and "),
+    " (randomized and non-randomized studies, respectively, where applicable); domain-level and overall judgements were recorded with rationales and approved by the review team.")
+    else "Risk-of-bias tools, judgments and adjudication are described only when their source-verified records are available; author verification remains required."
+  g <- source$certainty
+  if(!is.list(g) || !length(g$entries)) return(rob)
+  paste(rob,"Certainty of evidence was rated with GRADE for each approved pooled analysis: evidence from randomized trials started at high and evidence from non-randomized studies at low certainty, and was downgraded for risk of bias, inconsistency, indirectness, imprecision and publication bias, with a recorded reason for each downgrade.")
+}
+web_c2_9b_certainty_results <- function(source) {
+  g <- source$certainty
+  if(!is.list(g) || !length(g$entries)) return("")
+  lab <- c(risk_of_bias="risk of bias",inconsistency="inconsistency",indirectness="indirectness",imprecision="imprecision",publication_bias="publication bias")
+  lines <- vapply(g$entries,function(e){
+    dn <- Filter(function(k)suppressWarnings(as.integer(e$domains[[k]]$downgrade))>0L,names(lab))
+    why <- if(length(dn)) paste0(" (downgraded for ",paste(vapply(dn,function(k)paste0(lab[[k]],if(as.integer(e$domains[[k]]$downgrade)>1L)" by two levels" else ""),character(1)),collapse=", "),")") else ""
+    paste0("- ",web_c2_9b_one(e$outcome),": ",tolower(web_c2_9b_one(e$certainty))," certainty",why,".")
+  },character(1))
+  paste0("\n\n### Certainty of evidence (GRADE)\n",paste(lines,collapse="\n"))
+}
+web_c2_9b_amendment_text <- function(source) {
+  a <- source$protocol_amendment
+  if(!is.list(a) || !nzchar(web_c2_9b_one(a$id))) return("")
+  when <- substr(web_c2_9b_one(a$approved_at),1L,10L)
+  paste0("The protocol, including the statistical-methods and certainty-of-evidence plans, was ",
+    if(isTRUE(a$retrospective)) "documented retrospectively, after the analyses had been completed, " else "amended ",
+    "and approved on ",when," (reason: ",sub("[.]+$","",web_c2_9b_one(a$reason)),").")
+}
+web_c2_9b_registration_text <- function(source,abstract=FALSE) {
+  r <- source$registration_record
+  id <- web_c2_9b_registration(source)
+  st <- tolower(web_c2_9b_one(r$status))
+  reg <- web_c2_9b_one(r$registry); ref <- web_c2_9b_one(r$identifier)
+  if(nzchar(id)) return(if(abstract) paste0("Registration: PROSPERO ",id,".") else paste0("The protocol was registered in PROSPERO (",id,")."))
+  if(identical(st,"registered") && nzchar(ref)) return(if(abstract) paste0("Registration: ",if(nzchar(reg))paste0(reg," ") else "",ref,".") else
+    paste0("The protocol was registered",if(nzchar(reg))paste0(" in ",reg) else ""," (",ref,")."))
+  if(identical(st,"not registered")) return(if(abstract) "Registration: The review protocol was not registered." else
+    paste0("The review protocol was not prospectively registered",
+      if(nzchar(web_c2_9b_one(r$reason)))paste0(" (reason recorded by the review team: ",sub("[.]+$","",web_c2_9b_one(r$reason)),")") else "",      ". This is reported as a limitation (PRISMA 2020 item 24a)."))
+  if(identical(st,"in progress")) return(if(abstract) paste0("Registration: submitted",if(nzchar(reg))paste0(" to ",reg) else "",", identifier pending.") else
+    paste0("Registration of the protocol",if(nzchar(reg))paste0(" in ",reg) else ""," was submitted; the final identifier was pending at the time of writing and must be added before submission."))
+  if(abstract) "Registration: status not recorded; author review required." else
+    "The registration status was not recorded in the review workflow; the author must state it before submission."
+}
+web_c2_9b_quant_abstract <- function(x) {
+  an <- x$source$analyses
+  if(!is.list(an) || !length(an)) return("")
+  num <- function(v,d=2L){v<-suppressWarnings(as.numeric(v));if(length(v)!=1L||is.na(v))return("NR");formatC(v,format="f",digits=d)}
+  pv <- function(v){v<-suppressWarnings(as.numeric(v));if(length(v)!=1L||is.na(v))return("NR");if(v<0.001)"<0.001" else formatC(v,format="f",digits=3L)}
+  one <- function(a,full) {
+    s <- a$result$summary; if(!is.list(s)) return("")
+    k <- suppressWarnings(as.integer(s$studies)); m <- web_c2_9b_one(s$effect_measure %||b2% a$plan$effect_measure)
+    out <- web_c2_9b_one(a$plan$outcome); tp <- web_c2_9b_one(a$plan$timepoint)
+    est <- paste0(m," ",num(s$pooled_effect)," (95% CI ",num(s$lower_ci),intToUtf8(8211L),num(s$upper_ci),")")
+    het <- paste0("I",intToUtf8(178L)," ",num(s$i2,0L),"%")
+    # Parenthetical, so the caution cannot be read as applying to the next analysis.
+    few <- if(!is.na(k) && k<3L) " (fewer than three studies)" else ""
+    if(full) paste0("For ",out," (",tp,"; ",k," studies), the pooled ",sub(" "," was ",est,fixed=TRUE),"; P=",pv(s$p_value),"; ",het,few,".")
+    else paste0(out," (",k," studies): ",est,", ",het,few)
+  }
+  roles <- vapply(an,function(a)toupper(web_c2_9b_one(a$plan$role)),character(1))
+  prim <- an[roles=="PRIMARY"]; sec <- an[roles!="PRIMARY"]
+  p <- paste(vapply(prim,one,character(1),full=TRUE),collapse=" ")
+  s2 <- vapply(sec,one,character(1),full=FALSE); s2 <- s2[nzchar(s2)]
+  trimws(paste0(p,if(length(s2))paste0(" Secondary analyses: ",paste(s2,collapse="; "),".") else ""))
+}
 web_c2_9b_registration <- function(source) {
   if(is.null(source$registration))return("")
   raw<-paste(as.character(unlist(source$registration,use.names=FALSE)),collapse=" ")
@@ -1456,6 +1734,157 @@ web_c2_9b_databases <- function(source) {
   if(!is.list(ds) || !length(ds) || is.null(names(ds)))return(character())
   names(ds)[vapply(ds,function(z)identical(z,TRUE) ||
     identical(tolower(web_c2_9b_one(z)),"true"),logical(1))]
+}
+# Generated sentences state recorded facts. Where a fact was not recorded, the
+# text carries a marked author field (blocked by Final QC), never advice text.
+web_c2_author_field <- function(what) paste0("[AUTHOR REQUIRED: ",what,".]")
+web_c2_join <- function(v) {
+  v<-as.character(v)
+  if(length(v)<=2L)return(paste(v,collapse=" and "))
+  paste0(paste(head(v,-1L),collapse=", "),", and ",tail(v,1L))
+}
+web_c2_count_word <- function(n) {
+  w<-c("one","two","three","four","five","six","seven","eight","nine","ten")
+  if(n>=1L && n<=10L)w[[n]] else as.character(n)
+}
+web_c2_month_year <- function(d) {
+  m<-c("January","February","March","April","May","June","July","August",
+    "September","October","November","December")
+  paste(m[[as.integer(format(d,"%m"))]],format(d,"%Y"))
+}
+web_c2_lcfirst <- function(s) {
+  # Lower-case the first letter of ordinary words only; acronyms stay as written.
+  if(grepl("^[A-Z][a-z]",s))paste0(tolower(substr(s,1L,1L)),substr(s,2L,nchar(s))) else s
+}
+web_c2_db_key <- function(x) gsub("[^a-z0-9]","",tolower(x))
+# Databases enabled in the protocol configuration. Accepts both `pubmed: true`
+# and `pubmed: {enabled: yes, display_name: PubMed/MEDLINE}`.
+web_c2_9b_configured_databases <- function(source) {
+  ds<-source$search$databases
+  if(!is.list(ds) || !length(ds) || is.null(names(ds)))return(character())
+  on<-vapply(ds,function(z) {
+    e<-if(is.list(z))z$enabled else z
+    isTRUE(e) || tolower(web_c2_9b_one(e)) %in% c("true","yes")
+  },logical(1))
+  labels<-vapply(names(ds),function(k) {
+    l<-if(is.list(ds[[k]]))web_c2_9b_plain(ds[[k]]$display_name) else ""
+    if(nzchar(l))l else k
+  },character(1))
+  stats::setNames(labels[on],names(ds)[on])
+}
+# The search sentence comes from the executed search record (databases present in
+# the canonical pre-deduplication records; date of the latest database export).
+web_c2_9b_search_sentence <- function(source,record,body=FALSE) {
+  dbs<-as.character(unlist(record$databases,use.names=FALSE))
+  # The Abstract is revisable, so a gap there is a marked author field. The body
+  # Methods cannot be revised in the app, so a gap there is stated as a fact.
+  if(!length(dbs))return(if(body)"The canonical search record does not name the databases searched."
+    else web_c2_author_field("databases searched and the date of the last search"))
+  when<-web_c2_9b_one(record$last_searched)
+  text<-paste0(web_c2_join(dbs),if(length(dbs)==1L)" was" else " were"," searched",
+    if(nzchar(when))paste0("; the last search was run in ",when) else "",".")
+  if(!nzchar(when) && body)text<-paste(text,"The database exports do not record the search date.")
+  if(body) {
+    conf<-web_c2_9b_configured_databases(source)
+    done<-web_c2_db_key(dbs)
+    planned<-conf[!vapply(seq_along(conf),function(i) {
+      keys<-c(web_c2_db_key(names(conf)[[i]]),web_c2_db_key(conf[[i]]))
+      any(keys %in% done) || any(vapply(done,function(d)nzchar(d) && any(startsWith(keys,d)),logical(1)))
+    },logical(1))]
+    if(length(planned))text<-paste0(text," ",web_c2_join(unname(planned)),
+      if(length(planned)==1L)" was" else " were"," specified in the protocol but not searched.")
+  }
+  text
+}
+# Participants by design, from the frozen per-arm totals of the approved
+# analyses: for each design, the analysis with the most studies (primary first
+# on ties). Returned only when the designs account for every included study.
+web_c2_9b_participants <- function(x,included) {
+  an<-x$source$analyses
+  included<-suppressWarnings(as.integer(included))
+  if(!is.list(an) || !length(an) || length(included)!=1L || is.na(included))return("")
+  num<-function(v){v<-suppressWarnings(as.numeric(web_c2_9b_one(v)));if(length(v)!=1L)NA_real_ else v}
+  arm<-function(r,s){t<-num(r[[paste0("final_",s,"_total")]]);if(is.na(t))t<-num(r[[paste0("final_",s,"_n")]]);t}
+  best<-list();seen<-list()
+  for(a in an) {
+    rows<-a$result$study_effects
+    if(!is.list(rows) || !length(rows))next
+    cls<-unique(vapply(rows,function(r)web_c2_9b_one(r$design_class),character(1)))
+    ids<-vapply(rows,function(r)web_c2_9b_one(r$study_id),character(1))
+    for(k in seq_along(rows)) {
+      ck<-web_c2_9b_one(rows[[k]]$design_class)
+      seen[[ck]]<-unique(c(seen[[ck]],ids[[k]]))
+    }
+    ti<-vapply(rows,arm,numeric(1),s="intervention");tc<-vapply(rows,arm,numeric(1),s="comparator")
+    # One row per study with both arm totals; otherwise the analysis is not used.
+    if(length(cls)!=1L || !nzchar(cls) || any(!nzchar(ids)) || anyDuplicated(ids) || anyNA(c(ti,tc)))next
+    cand<-list(k=length(ids),ids=ids,ni=sum(ti),nc=sum(tc),primary=identical(toupper(web_c2_9b_one(a$plan$role)),"PRIMARY"))
+    cur<-best[[cls]]
+    if(is.null(cur) || cand$k>cur$k || (cand$k==cur$k && cand$primary && !cur$primary))best[[cls]]<-cand
+  }
+  # Each design's analysis must hold every study of that design in any analysis.
+  covered<-length(best)>0L && setequal(names(best),names(seen)) &&
+    all(vapply(names(best),function(cls)all(seen[[cls]] %in% best[[cls]]$ids),logical(1)))
+  if(!covered || sum(vapply(best,function(b)b$k,numeric(1)))!=included)return("")
+  label<-function(cls,k) {
+    one<-k==1L
+    switch(toupper(cls),
+      RCT=if(one)"randomized trial" else "randomized trials",
+      OBSERVATIONAL=if(one)"observational study" else "observational studies",
+      paste0(if(one)"study" else "studies"," of ",cls," design"))
+  }
+  # The totals are the analyzed arm totals of the chosen analysis, not the numbers
+  # randomized or enrolled, so say "analyzed" (R/40 flags "assigned" wording).
+  parts<-vapply(names(best),function(cls) {
+    b<-best[[cls]]
+    paste0(web_c2_count_word(b$k)," ",if(b$k==1L)"was a " else "were ",label(cls,b$k)," (",
+      format(b$ni,scientific=FALSE)," participants analyzed in the intervention arms and ",
+      format(b$nc,scientific=FALSE)," in the comparator arms)")
+  },character(1))
+  paste0("Of these, ",web_c2_join(parts),".")
+}
+web_c2_9b_quant_methods_sentence <- function(x) {
+  an<-x$source$analyses
+  if(!is.list(an) || !length(an))return(web_c2_author_field("synthesis methods"))
+  pick<-function(f)unique(Filter(nzchar,vapply(an,function(a)web_c2_9b_one(f(a$result$summary)),character(1))))
+  m<-pick(function(s)s$effect_measure);model<-pick(function(s)s$model_name)
+  tau<-pick(function(s)s$tau2_method);ci<-pick(function(s)s$inference_test)
+  if(!length(m) || !length(model))return(web_c2_author_field("synthesis methods"))
+  detail<-c(if(length(tau))paste0(web_c2_join(tau)," estimator"),
+    if(length(ci))paste0(web_c2_join(ci)," confidence intervals"))
+  paste0("Effect estimates (",web_c2_join(m),") were pooled using ",
+    web_c2_lcfirst(web_c2_join(model))," models",
+    if(length(detail))paste0(" (",paste(detail,collapse="; "),")") else "",".")
+}
+# A factual conclusion from the primary analysis: direction and statistical
+# significance of the pooled estimate and, when recorded, its GRADE certainty.
+web_c2_9b_quant_conclusion <- function(x) {
+  an<-x$source$analyses
+  if(!is.list(an) || !length(an))return(web_c2_author_field("conclusion"))
+  roles<-vapply(an,function(a)toupper(web_c2_9b_one(a$plan$role)),character(1))
+  a<-an[[if(any(roles=="PRIMARY"))which(roles=="PRIMARY")[[1L]] else 1L]]
+  s<-a$result$summary
+  v<-function(z){z<-suppressWarnings(as.numeric(web_c2_9b_one(z)));if(length(z)!=1L)NA_real_ else z}
+  est<-v(s$pooled_effect);lo<-v(s$lower_ci);hi<-v(s$upper_ci)
+  m<-toupper(web_c2_9b_one(s$effect_measure %||b2% a$plan$effect_measure))
+  out<-web_c2_9b_plain(a$plan$outcome)
+  q<-x$source$research_question
+  i<-web_c2_9b_plain(q$intervention %||b2% q$I);comp<-web_c2_9b_plain(q$comparator %||b2% q$comparison %||b2% q$C)
+  if(anyNA(c(est,lo,hi)) || !nzchar(out) || !nzchar(i) || !nzchar(comp))return(web_c2_author_field("conclusion"))
+  ratio<-m %in% c("RR","OR","HR","IRR","PETO OR","ROM")
+  null<-if(ratio)1 else 0
+  types<-unique(vapply(a$result$study_effects %||b2% list(),function(r)web_c2_9b_one(r$meta_input_type),character(1)))
+  # Direction words only when the engine computed intervention-versus-comparator effects.
+  directed<-length(types)>0L && all(types %in% c("raw_dichotomous","raw_continuous"))
+  finding<-if(lo<=null && hi>=null) paste0("was not associated with a statistically significant difference in ",out)
+    else if(directed) paste0("was associated with ",if(est<null)"a lower" else "a higher",if(ratio)" risk of " else " ",out)
+    else paste0("was associated with a statistically significant difference in ",out)
+  cert<-""
+  for(e in x$source$certainty$entries %||b2% list())
+    if(identical(web_c2_db_key(web_c2_9b_one(e$outcome)),web_c2_db_key(web_c2_9b_one(a$plan$outcome))) &&
+       nzchar(web_c2_9b_one(e$certainty)))cert<-paste0(" (",tolower(web_c2_9b_one(e$certainty))," certainty of evidence)")
+  paste0("Conclusions: In the primary analysis, ",web_c2_lcfirst(i)," ",finding,
+    " compared with ",web_c2_lcfirst(comp),cert,".")
 }
 web_c2_9b_rationale <- function(x) {
   question<-x$source$research_question
@@ -1483,39 +1912,36 @@ web_c2_9b_title <- function(x) {
     title<-paste0(title," and meta-analysis")
   title
 }
-web_c2_9b_methods <- function(x,narrative=TRUE,original="") {
+web_c2_9b_methods <- function(x,narrative=TRUE,original="",extraction_plan=NULL,search_record=NULL) {
   source<-x$source
-  reg<-web_c2_9b_registration(source)
-  reg_text<-if(nzchar(reg))paste0("The protocol carries verified PROSPERO identifier ",reg,".")
-    else "The PROSPERO identifier was not verifiable from the frozen manuscript source; the author must confirm the registration status before submission."
-  db<-web_c2_9b_databases(source)
-  db_text<-if(length(db))paste0("Configured database sources were ",
-      paste(toupper(db),collapse=", "),". Their final executed search dates and search strings require confirmation from the same-review canonical search record.")
-    else "The database names, dates and exact search strings were not transferred in verified form to this manuscript package and require same-review source binding."
+  reg_text<-web_c2_9b_registration_text(source)
+  amend<-web_c2_9b_amendment_text(source)
+  if(nzchar(amend))reg_text<-paste(reg_text,amend)
   protocol<-paste0("### Protocol and registration\n",web_c2_9b_rationale(x)," ",reg_text)
-  search<-paste0("### Information sources and search strategy\n",db_text,
-    " Only the actual executed searches and their dates should be stated in the submitted manuscript; the reproducible search strings belong in supplementary material.")
-  selection<-paste0("### Eligibility criteria and study selection\n",
-    "Eligibility and final inclusion are governed by the approved review protocol and the saved final study-selection decisions. ",
-    "The review population, comparator eligibility, and permitted designs must be confirmed against those immutable records. ",
+  search<-paste0("### Information sources and search strategy\n",
+    web_c2_9b_search_sentence(source,search_record,body=TRUE))
+  q<-source$research_question
+  p<-web_c2_9b_plain(q$population %||b2% q$P);i<-web_c2_9b_plain(q$intervention %||b2% q$I)
+  comp<-web_c2_9b_plain(q$comparator %||b2% q$comparison %||b2% q$C)
+  eligible<-if(all(nzchar(c(p,i,comp))))paste0("Eligible studies enrolled ",web_c2_lcfirst(p),
+      " and compared ",web_c2_lcfirst(i)," with ",web_c2_lcfirst(comp),". ")
+    else "Eligibility followed the approved review question. "
+  selection<-paste0("### Eligibility criteria and study selection\n",eligible,
+    "Records were screened by title and abstract and then by full text against these criteria; ",
+    "final inclusion decisions and the reasons for full-text exclusion were recorded. ",
     "Literature added to support the Discussion was not treated as newly included outcome evidence.")
   extraction<-paste0("### Data extraction and synthesis\n",
     "Study-level results were taken from the saved source-PDF-bound outcome and timepoint inventory and its explicit Human verification/finalization. ",
     "The original reported outcome, analysis mapping and source-reported timepoint were preserved separately. ",
-    "This manuscript does not assume two independent Human extractors unless that workflow is recorded in the project evidence.")
+    web_c2_extraction_text(source,extraction_plan))
   rob<-if(narrative && isTRUE(source$narrative$unresolved_rob))
     "Risk-of-bias adjudication remains unresolved. No completed RoB assessment or certainty rating is claimed; scientific acceptance is pending."
-    else "Risk-of-bias tools, judgments and adjudication are described only when their source-verified records are available; author verification remains required."
+    else web_c2_9b_rob_certainty_methods(source)
   assessment<-paste0("### Risk of bias and certainty assessment\n",rob)
-  stats<-if(narrative)paste0("### Statistical analysis and synthesis method\n",
-      "The finalized outcome set was a structured narrative synthesis. No pooled effect, I-squared value, between-study variance, or publication-bias statistic was calculated in this route. ",
-      "Reported percentages, event counts, confidence intervals and adjusted estimates remain study-specific. ",
-      "Different endpoint definitions and timepoints were not assumed to be interchangeable.")
-    else paste0("### Statistical analysis and synthesis method\n",
-      "Only analyses already approved and executed in the canonical scientific pipeline were reported; the Web manuscript adapter made no new pooled estimates. ",
-      if(nzchar(trimws(original)))paste0("Prespecified analysis output: ",original) else
-        "The exact model, heterogeneity measures and any sensitivity analyses require the approved scientific results."
-    )
+  edited<-x$sections$Methods
+  stat_text<-if(isTRUE(edited$source %in% c("HUMAN","AI")) && identical(edited$source_sha256,x$source_sha256))
+    web_c2_expand(edited$text,x) else web_stat_methods_prose(source$statistical_methods)
+  stats<-paste0("### Statistical analysis and synthesis method\n",stat_text)
   paste(c(protocol,search,selection,extraction,assessment,stats),collapse="\n\n")
 }
 web_c2_9b_verified_rows <- function(x) {
@@ -1634,11 +2060,15 @@ web_c2_9e_quantitative_pmids <- function(assets,refs) {
     "Quantitative included-study reference check needs same-version Table 1.",
     "CITATION_VALIDATION_FAILED")
   tab<-tabs[[1L]]$data
-  nm<-tolower(gsub("[^a-z]","",names(tab)))
+  nm<-gsub("[^a-z]","",tolower(names(tab)))
   ai<-match(TRUE,nm %in% c("firstauthor","study","author","studyname"))
   yi<-match(TRUE,nm %in% c("year","publicationyear"))
+  # Surface why canonical R/34 was not used (its error is otherwise lost with
+  # the private staging directory), so the operator can act on it.
+  why<-paste(unique(as.character(unlist(assets$messages))),collapse=" | ")
   web_assert(!is.na(ai) && nrow(tab)>0L,
-    "Included study identifiers missing from quantitative Table 1.",
+    paste0("Included study identifiers missing from quantitative Table 1.",
+      if(nzchar(why))paste0(" Table source notes: ",substr(why,1L,600L)) else ""),
     "CITATION_VALIDATION_FAILED")
   pmids<-vapply(seq_len(nrow(tab)),function(i) {
     label<-web_c2_9b_one(tab[[ai]][[i]])
@@ -1657,22 +2087,25 @@ web_c2_9e_reference_token <- function(pmid) {
   paste0("[[PMID:",pmid,"]]")
 }
 
-web_c2_9b_results <- function(x,original="") {
+# legacy=TRUE rebuilds the wording used before 2026-12 (T1), so manuscripts
+# archived earlier can still be compared with their frozen source.
+web_c2_9b_results <- function(x,original="",legacy=FALSE) {
   if(!identical(web_c2_9b_one(x$source$route),"NARRATIVE")) {
     if(!nzchar(trimws(original)))return("### Quantitative synthesis\nThe approved quantitative result block is not bound to this plan.")
-    return(paste0("### Approved quantitative syntheses\n",original))
+    return(paste0("### Approved quantitative syntheses\n",original,web_c2_9b_certainty_results(x$source)))
   }
   rows<-web_c2_9b_verified_rows(x)
   n_studies<-web_c2_9b_study_count(x)
   headline<-paste0("### Study selection and synthesis scope\n",
     "The finalized Human-confirmed narrative evidence contains ",n_studies,
     " distinct included study records and ",length(rows),
-    " source-verified, reportable endpoint records. ",
-    "The exact identification, screening and exclusion counts, together with Figure 1 (PRISMA), require the same-review R/35 source binding; no PRISMA counts are inferred here. ",
-    "Study and patient characteristics require the corresponding source-backed Tables before publication.")
+    " source-verified, reportable endpoint records.",
+    if(legacy)paste0(" The exact identification, screening and exclusion counts, together with Figure 1 (PRISMA), require the same-review R/35 source binding; no PRISMA counts are inferred here. ",
+      "Study and patient characteristics require the corresponding source-backed Tables before publication.") else "")
   rb<-if(isTRUE(x$source$narrative$unresolved_rob))
     "### Risk of bias\nRisk-of-bias assessment was not finalized; no study-level judgments are fabricated in this draft."
-    else "### Risk of bias\nThe author must verify the saved source-bound risk-of-bias assessments before scientific acceptance."
+    else if(legacy) "### Risk of bias\nThe author must verify the saved source-bound risk-of-bias assessments before scientific acceptance."
+    else "### Risk of bias\nRisk-of-bias assessment was recorded as complete for the included studies."
   if(!length(rows))return(paste(headline,rb,
     "### Study-reported outcomes\nNo confirmed numeric endpoint is bound to this manuscript.",sep="\n\n"))
   groups<-unique(vapply(rows,web_c2_9b_group_title,character(1)))
@@ -1694,23 +2127,18 @@ web_c2_9b_results <- function(x,original="") {
     },character(1))
     results<-c(results,paste0("### ",g,"\n",paste(lines,collapse="\n\n")))
   }
-  note<-"### Interpretation of the synthesis\nThese are separate study-level findings, not pooled treatment effects. Differences in reported timepoints, outcome definitions and comparator composition must be considered before comparing results."
+  note<-if(legacy)"### Interpretation of the synthesis\nThese are separate study-level findings, not pooled treatment effects. Differences in reported timepoints, outcome definitions and comparator composition must be considered before comparing results."
+    else "### Interpretation of the synthesis\nThese are separate study-level findings, not pooled treatment effects; reported timepoints, outcome definitions and comparator composition differed between studies."
   paste(c(headline,rb,results,note),collapse="\n\n")
 }
-web_c2_9b_abstract <- function(x,methods,results) {
+web_c2_9b_abstract <- function(x,methods,results,search_record=NULL) {
   narrative<-identical(web_c2_9b_one(x$source$route),"NARRATIVE")
   background<-paste0("Background: ",web_c2_9b_rationale(x))
-  db<-web_c2_9b_databases(x$source)
-  search<-if(length(db))paste(toupper(db),collapse=", ") else
-    "database/search details pending same-review source verification"
-  search_status<-if(length(db))paste0("Configured databases were ",search,
-    "; final executed search details require the canonical search record.")
-    else "Database and search details require same-review source verification."
+  search_status<-web_c2_9b_search_sentence(x$source,search_record)
   method<-if(narrative)
     paste0("Methods: ",search_status,
-      " A finalized, PDF-source-bound, Human-verified narrative synthesis was used; no pooled effect estimate was calculated.")
-    else paste0("Methods: ",search_status,
-      " Frozen approved quantitative analyses were used; analytical model details are reported in Methods.")
+      " Human-verified study-level results from the source articles were synthesized narratively; no pooled effect estimate was calculated.")
+    else paste0("Methods: ",search_status," ",web_c2_9b_quant_methods_sentence(x))
   if(narrative) {
     rows<-web_c2_9b_verified_rows(x)
     selected<-head(rows,4L)
@@ -1727,24 +2155,24 @@ web_c2_9b_abstract <- function(x,methods,results) {
       " studies contributed ",length(rows),
       " verified reportable endpoint records. ",findings,". ",
       "All estimates were study-specific, without statistical pooling.")
-    conclusion<-"Conclusions: The available study-level evidence does not by itself establish pooled comparative effectiveness. Clinical implications remain provisional until risk of bias, study eligibility, and applicability have been confirmed."
+    conclusion<-paste0("Conclusions: The included studies were synthesized at study level without statistical pooling, so no pooled comparative effect was estimated.",
+      if(isTRUE(x$source$narrative$unresolved_rob))" Risk-of-bias assessment was not finalized." else "")
   } else {
     # The quantitative report is reproduced from the verified canonical
     # result block; no estimates or heterogeneity statistics are invented.
-    lines<-strsplit(web_c2_9b_plain(results),"[.]\\s+",perl=TRUE)[[1L]]
-    lines<-lines[grepl("[0-9]",lines)]
-    if(length(lines))lines<-head(lines,3L)
-    res<-paste0("Results: ",if(length(lines))paste(lines,collapse=". ") else
+    # Abstract sentences are built from the approved, frozen analysis summaries
+    # (primary first). Pasting the formatted result block produced headings and
+    # run-on fragments inside the abstract.
+    q<-web_c2_9b_quant_abstract(x)
+    res<-paste0("Results: ",if(nzchar(q))q else
       "Quantitative results await source-bound numerical summary.")
-    conclusion<-"Conclusions: Interpret the approved effect estimates in light of study design, heterogeneity, risk of bias and limitations; final author assessment is required."
+    conclusion<-web_c2_9b_quant_conclusion(x)
   }
-  reg<-web_c2_9b_registration(x$source)
-  prospective<-if(nzchar(reg))paste0("PROSPERO: ",reg)
-    else "PROSPERO: registration identifier not verified in frozen source; author review required."
+  prospective<-web_c2_9b_registration_text(x$source,abstract=TRUE)
   paste(background,method,res,conclusion,prospective,sep="\n\n")
 }
 web_c2_9b_publication_qc <- function(abstract,methods,results,x) {
-  labels<-c("Background:","Methods:","Results:","Conclusions:","PROSPERO:")
+  labels<-c("Background:","Methods:","Results:","Conclusions:","Registration:")
   pos<-vapply(labels,function(z)regexpr(z,abstract,fixed=TRUE)[1L],integer(1))
   stopifnot(all(pos>0L),!is.unsorted(pos,strictly=TRUE))
   if(identical(web_c2_9b_one(x$source$route),"NARRATIVE")) {
@@ -1944,7 +2372,8 @@ web_c2_auto_draft <- function(x, engine, out, job_id="", scientific_library="", 
   # 9B: the publication prose is assembled from the exact frozen evidence
   # rather than copying PDF/Human audit rows into the journal Results.
   methods <- web_c2_9b_methods(x,narrative,
-    original=web_c2_expand(blocks$Methods,x))
+    original=web_c2_expand(blocks$Methods,x),extraction_plan=publication_assets$extraction_plan,
+    search_record=publication_assets$search_record)
   results <- web_c2_9b_results(x,
     original=web_c2_expand(blocks$Results,x))
   if(!is.null(publication_assets))
@@ -2123,9 +2552,9 @@ web_c2_auto_draft <- function(x, engine, out, job_id="", scientific_library="", 
   # citation coverage does not waste an additional provider call.
   # 9B: deterministic Structured Abstract ensures the actual source-verified
   # numerical results are present; no AI may rewrite or invent numerical facts.
-  abstract <- web_c2_9b_abstract(x,methods,results)
+  abstract <- web_c2_9b_abstract(x,methods,results,search_record=publication_assets$search_record)
   if(!is.null(publication_assets))
-    abstract<-web_c2_9cd_abstract(abstract,publication_assets)
+    abstract<-web_c2_9cd_abstract(abstract,publication_assets,x)
   publication_qc <- web_c2_9b_publication_qc(abstract,methods,results,x)
   web_assert(all(nzchar(c(intro,discussion,abstract))),
     "Manuscript generation returned an empty required section.",
@@ -2179,7 +2608,8 @@ web_c2_auto_draft <- function(x, engine, out, job_id="", scientific_library="", 
       paste0("Taken together, ",sub("^[Tt]he ","the ",conclusions)),sep="\n\n")
   pieces<-c(paste0("# ",web_c2_9b_title(x)),"## Abstract",abstract,
     "## Keywords",paste("systematic review;",if(narrative)"narrative synthesis" else "meta-analysis"),
-    "## Introduction",intro,"## Methods",methods,"## Results",results,
+    "## Introduction",intro,"## Methods",methods,"## Results",
+    web_c2_coverage_results(results,x,publication_assets,narrative),
     "## Discussion",discussion_end,"## Declarations",declarations)
   body<-paste(pieces,collapse="\n\n")
   if(narrative) {
@@ -2401,7 +2831,10 @@ web_c2_9cd_signed_file <- function(root,manifest,filename) {
   matches<-names(manifest)[basename(gsub(intToUtf8(92),"/",names(manifest),fixed=TRUE))==filename]
   # Ambiguous registered outputs are not resolved by arbitrary directory order.
   if(length(matches)!=1L)return("")
-  rel<-matches[[1L]]
+  web_c2_9cd_verified_rel(root,manifest,matches[[1L]])
+}
+# A manifest entry resolved inside the snapshot root, with a matching SHA-256.
+web_c2_9cd_verified_rel <- function(root,manifest,rel) {
   if(grepl("(^/|^[A-Za-z]:|(^|[/\\\\])\\.\\.([/\\\\]|$))",rel,perl=TRUE))return("")
   abs<-normalizePath(file.path(root,rel),winslash="/",mustWork=FALSE)
   base<-normalizePath(root,winslash="/",mustWork=TRUE)
@@ -2421,7 +2854,8 @@ web_c2_9cd_copy_signed <- function(root,stage,manifest,filename) {
   dest
 }
 web_c2_9cd_run_script <- function(script,wd,tag) {
-  rscript<-file.path(R.home("bin"),if(.Platform$OS.type=="windows")"Rscript.exe" else "Rscript")
+  # A Web Worker step sets srma.science.rscript to run in the scientific runtime.
+  rscript<-getOption("srma.science.rscript",file.path(R.home("bin"),if(.Platform$OS.type=="windows")"Rscript.exe" else "Rscript"))
   if(!file.exists(rscript))return(list(ok=FALSE,error=paste0(tag," Rscript not available")))
   before<-getwd();on.exit(setwd(before),add=TRUE);setwd(wd)
   output<-tryCatch(suppressWarnings(system2(rscript,
@@ -2516,7 +2950,10 @@ web_c2_9cd_evidence_chart <- function(x,path) {
 }
 web_c2_9cd_prepare <- function(root,engine,out,x) {
   manifest<-web_c2_9cd_manifest(x)
-  stage<-tempfile("rc259cd-source-",tmpdir=dirname(out))
+  # Private staging lives in the worker's own short temporary directory: under
+  # the deep job folder, staged canonical paths exceeded the Windows 260-char
+  # limit and file.copy failed. Isolation and provenance checks are unchanged.
+  stage<-tempfile("rc259cd-",tmpdir=tempdir())
   dir.create(stage,recursive=TRUE,showWarnings=FALSE)
   manifest_sha<-if(length(manifest))web_c2_hash(manifest) else "NOT_BOUND"
   inputs<-web_c2_9cd_canonical_inputs()
@@ -2542,6 +2979,7 @@ web_c2_9cd_prepare <- function(root,engine,out,x) {
       " canonical files missing/unverified): ",paste(missing,collapse=", ")))
     return(result) # Fail before AI, never synthesize PRISMA counts.
   }
+  result$search_record<-web_c2_9cd_search_record(root,manifest,paths)
   # Human Final Study Selection is authoritative, not the number of outcome
   # rows and not a possibly stale R/24 include CSV. Resolve by exact IDs in
   # this isolated, provenance-audited staging directory before R/35 runs.
@@ -2577,6 +3015,7 @@ web_c2_9cd_prepare <- function(root,engine,out,x) {
   web_assert(isTRUE(file.copy(png,pinned_png,overwrite=TRUE)),
     "Could not stage a PRISMA image for DOCX insertion.","DOCUMENT_GENERATION_FAILED")
   file.copy(audit,file.path(out,"prisma_flow_audit.csv"),overwrite=TRUE)
+  result$prisma_counts<-web_c2_9cd_prisma_counts(audit)
   result$prisma_png<-pinned_png
   result$prisma_status<-"CANONICAL_R35_PASS"
   result$studies_included<-included
@@ -2628,20 +3067,130 @@ web_c2_9cd_prepare <- function(root,engine,out,x) {
       path=fig2,origin="Frozen Human-verified outcome inventory")
   result
 }
-web_c2_9cd_abstract <- function(abstract,assets) {
+# T1: the executed search, read from same-version canonical records only.
+web_c2_9cd_search_record <- function(root,manifest,paths) {
+  rec<-list(databases=list(),last_searched="")
+  read<-function(f)tryCatch(utils::read.csv(f,check.names=FALSE,stringsAsFactors=FALSE,
+    fileEncoding="UTF-8-BOM",colClasses="character"),error=function(e)NULL)
+  all<-paths[["all_database_records_before_deduplication.csv"]]
+  t<-if(length(all) && nzchar(all))read(all)
+  if(is.data.frame(t) && "database" %in% names(t)) {
+    d<-trimws(t$database);rec$databases<-as.list(sort(unique(d[!is.na(d) & nzchar(d)])))
+  }
+  rels<-names(manifest)[grepl("^data/raw/search/[^/]+/[^/]+[.]csv$",
+    gsub(intToUtf8(92),"/",names(manifest),fixed=TRUE),ignore.case=TRUE)]
+  dates<-as.Date(character())
+  for(rel in rels) {
+    f<-web_c2_9cd_verified_rel(root,manifest,rel)
+    r<-if(nzchar(f))read(f)
+    if(is.data.frame(r) && "downloaded_at" %in% names(r))
+      dates<-c(dates,suppressWarnings(as.Date(substr(r$downloaded_at,1L,10L),format="%Y-%m-%d")))
+  }
+  dates<-dates[!is.na(dates)]
+  if(length(dates))rec$last_searched<-web_c2_month_year(max(dates))
+  rec
+}
+web_c2_9cd_prisma_counts <- function(path) {
+  t<-tryCatch(utils::read.csv(path,check.names=FALSE,stringsAsFactors=FALSE,
+    fileEncoding="UTF-8-BOM",colClasses="character"),error=function(e)NULL)
+  if(!is.data.frame(t) || !all(c("item","count") %in% names(t)))return(list())
+  v<-suppressWarnings(as.integer(t$count));ok<-!is.na(v) & nzchar(trimws(t$item))
+  as.list(stats::setNames(v[ok],trimws(t$item[ok])))
+}
+# The selection flow in words, from the R/35 count audit. "" unless every count is
+# present and the included count equals the verified included-study count.
+web_c2_9cd_prisma_sentence <- function(counts,included,short=FALSE) {
+  n<-function(k){v<-suppressWarnings(as.integer(unlist(counts[[k]],use.names=FALSE)));if(length(v)==1L)v else NA_integer_}
+  pl<-function(v,one,many)paste(v,if(identical(v,1L))one else many)
+  id<-n("Records identified");dup<-n("Duplicate records removed");scr<-n("Records screened")
+  exta<-n("Records excluded at title/abstract");sought<-n("Reports sought for retrieval")
+  nr<-n("Reports not retrieved");ass<-n("Reports assessed for eligibility")
+  exft<-n("Reports excluded after eligibility assessment");inc<-n("Studies included in review")
+  included<-suppressWarnings(as.integer(unlist(included,use.names=FALSE)))
+  if(anyNA(c(id,dup,scr,exta,sought,nr,ass,exft,inc)) || length(included)!=1L || !identical(inc,included))return("")
+  if(short)return(paste0("Of ",pl(scr,"record","records")," screened, ",pl(inc,"study was","studies were")," included (Figure 1)."))
+  paste0("The search identified ",pl(id,"record","records"),"; after ",pl(dup,"duplicate was","duplicates were"),
+    " removed, ",scr," ",if(identical(scr,1L))"was" else "were"," screened by title and abstract and ",exta," excluded. ",
+    "Of ",pl(sought,"report","reports")," sought for retrieval",
+    if(nr>0L)paste0(", ",nr," could not be retrieved") else "",
+    "; ",pl(ass,"full-text report was","full-text reports were")," assessed for eligibility and ",exft," excluded, ",
+    "leaving ",pl(inc,"included study","included studies")," (Figure 1).")
+}
+web_c2_9cd_abstract <- function(abstract,assets,x=NULL) {
   if(!identical(assets$prisma_status,"CANONICAL_R35_PASS"))return(abstract)
-  regexpr_ <- "Results: "
-  replacement<-paste0("Results: PRISMA 2020 selection confirmed ",
-    assets$studies_included," included studies (Figure 1). ")
-  sub(regexpr_,replacement,abstract,fixed=TRUE)
+  flow<-web_c2_9cd_prisma_sentence(assets$prisma_counts,assets$studies_included,short=TRUE)
+  if(!nzchar(flow))flow<-paste0(assets$studies_included," studies were included (Figure 1).")
+  people<-if(!is.null(x) && !identical(web_c2_9b_one(x$source$route),"NARRATIVE"))
+    web_c2_9b_participants(x,assets$studies_included) else ""
+  sub("Results: ",paste0("Results: ",flow," ",if(nzchar(people))paste0(people," ") else ""),abstract,fixed=TRUE)
+}
+# R/38 coverage markers. The canonical R/38 artifact ID is derived from the
+# artifact's project-relative path; R/40 requires "<!-- ARTIFACT: id -->" after
+# the Results prose that presents each required figure or table. Markers are
+# removed from the Word document and from submission-text checks.
+web_c2_r38_artifact_id <- function(path)
+  paste0("A_",toupper(substr(digest::digest(path,algo="sha256",serialize=FALSE),1L,12L)))
+web_c2_r38_marker <- function(path) paste0("<!-- ARTIFACT: ",web_c2_r38_artifact_id(path)," -->")
+web_c2_strip_coverage <- function(text) gsub("[ \\t]*<!--\\s*ARTIFACT:\\s*[A-Za-z0-9_-]+\\s*-->","",text,perl=TRUE)
+# Single source of truth for the Word paragraph blocks of a manuscript: the
+# renderer and every Word-vs-Markdown check must parse the same marker-free text.
+web_c2_word_blocks <- function(e,text) e$parse_markdown_blocks(web_c2_strip_coverage(text))
+# The canonical R/27 group directory of an approved analysis (its forest plot).
+web_c2_r38_forest_path <- function(a) {
+  s<-grep("^results/meta_analysis/[^/]+/meta_analysis_summary[.]csv$",names(a$result$output_hashes),value=TRUE)
+  s<-s[!grepl("/tables/",s,fixed=TRUE)]
+  if(length(s)==1L)paste0(dirname(s),"/forest_plot.pdf") else ""
+}
+# "Study characteristics are presented in Tables 1 to 3 and the approved pooled
+# analyses in Tables 4 to 9." Each kind is named only with its own tables.
+web_c2_table_sentence <- function(titles) {
+  number<-suppressWarnings(as.integer(sub("^Table ([0-9]+)[.].*$","\\1",titles)))
+  web_assert(length(titles)>0L && !anyNA(number),"A manuscript table is not numbered.")
+  kind<-ifelse(grepl("quantitative synthesis",titles,ignore.case=TRUE),"the approved pooled analyses",
+    ifelse(grepl("outcome",titles,ignore.case=TRUE),"verified study-level outcome data","study characteristics"))
+  span<-function(n) {
+    n<-sort(n)
+    if(length(n)==1L)return(paste("Table",n))
+    if(all(diff(n)==1L))return(paste0("Tables ",n[[1L]]," to ",n[[length(n)]]))
+    paste0("Tables ",paste(n[-length(n)],collapse=", ")," and ",n[[length(n)]])
+  }
+  order<-unique(kind[order(number)])
+  parts<-vapply(order,function(k)paste0(k," ",if(identical(k,order[[1L]]))"are presented in " else "in ",
+    span(number[kind==k])),character(1))
+  text<-if(length(parts)==1L)parts else paste0(paste(parts[-length(parts)],collapse=", ")," and ",parts[[length(parts)]])
+  paste0(toupper(substr(text,1L,1L)),substring(text,2L),".")
+}
+web_c2_coverage_results <- function(results,x,assets,narrative) {
+  if(narrative || !is.list(assets) || !identical(assets$prisma_status,"CANONICAL_R35_PASS"))return(results)
+  lines<-paste("Figure 1 shows the PRISMA 2020 flow of records through identification, screening and",
+    "full-text eligibility assessment to the included studies.",web_c2_r38_marker("results/prisma/prisma_2020_flow_diagram.pdf"))
+  for(f in assets$figures) {
+    a<-if(nzchar(as.character(f$analysis_version %||b2% "")))x$source$analyses[[f$analysis_version]]
+    path<-if(is.list(a))web_c2_r38_forest_path(a) else ""
+    if(!nzchar(path))next
+    number<-sub("^Figure ([0-9]+)[.].*$","\\1",f$title)
+    lines<-c(lines,paste0("Figure ",number," presents the study-level estimates and the pooled estimate for ",
+      web_c2_9cd_stem(a$plan$outcome),", ",tolower(web_c2_9cd_stem(a$plan$timepoint)),". ",web_c2_r38_marker(path)))
+  }
+  if(length(assets$tables))lines<-c(lines,paste0(web_c2_table_sentence(vapply(assets$tables,
+    function(t)as.character(t$title),character(1))),
+    " ",web_c2_r38_marker("results/manuscript/tables/manuscript_tables_author_editable.xlsx")))
+  paste0(results,"\n\n### Figures and tables\n",paste(lines,collapse="\n\n"))
 }
 web_c2_9cd_results <- function(results,assets) {
   if(!identical(assets$prisma_status,"CANONICAL_R35_PASS"))return(results)
+  # Describe the evidence-coverage chart only when it is actually assembled, by
+  # its real number; quantitative layouts number forest plots from Figure 2.
+  titles<-vapply(assets$figures,function(f)as.character(f$title %||b2% ""),character(1))
+  coverage<-titles[grepl("^Figure [0-9]+[.] Study-level outcome evidence coverage",titles)]
+  flow<-web_c2_9cd_prisma_sentence(assets$prisma_counts,assets$studies_included)
+  if(!nzchar(flow))flow<-paste0("The selection flow was verified against the same-review canonical records (Figure 1). ",
+    assets$studies_included," studies were included.")
   paste0(results,"\n\n### Source-verified study selection and presentation\n",
-    "The selection flow was verified against the same-review canonical records (Figure 1). ",
-    assets$studies_included," studies were included. Study characteristics and endpoint findings ",
-    "are presented in the corresponding source-bound Tables; Figure 2 summarizes the number of studies ",
-    "reporting individual endpoints and must not be interpreted as a pooled effect.")
+    flow," Study characteristics and endpoint findings ",
+    "are presented in the corresponding source-bound Tables",
+    if(length(coverage)==1L)paste0("; ",sub("^(Figure [0-9]+)[.].*$","\\1",coverage),
+      " summarizes the number of studies reporting individual endpoints and must not be interpreted as a pooled effect.") else ".")
 }
 
 # RC28.25.9BCD.5 — journal-neutral publication end matter.
@@ -2684,7 +3233,7 @@ web_c2_9e_table_panels <- function(tab,max_columns=5L) {
   groups<-split(cols,ceiling(seq_along(cols)/(max_columns-1L)))
   lapply(groups,function(i)tab[,c(anchor,i),drop=FALSE])
 }
-web_c2_9e_word_table <- function(tab) {
+web_c2_9e_word_table <- function(tab,max_width) {
   z<-as.data.frame(tab,stringsAsFactors=FALSE,check.names=FALSE)
   z[]<-lapply(z,function(v) {v<-as.character(v);v[is.na(v)|!nzchar(trimws(v))]<-"NR";v})
   n<-ncol(z)
@@ -2693,7 +3242,7 @@ web_c2_9e_word_table <- function(tab) {
   w<-if(n==4L && grepl("numerical|result|estimate",tail(names(z),1L),ignore.case=TRUE))
     c(1.18,1.16,1.16,2.80) else if(n==5L)c(1.18,rep(1.33,4L)) else
       rep(6.45/n,n)
-  w<-6.40*w/sum(w)
+  w<-min(6.40,max_width)*w/sum(w)
   ft<-flextable::flextable(z)
   ft<-flextable::set_table_properties(ft,layout="fixed")
   ft<-flextable::width(ft,j=seq_len(n),width=w)
@@ -2711,6 +3260,9 @@ web_c2_9e_caption <- function(doc,text,e) {
 web_c2_9e_append_endmatter <- function(doc,assets,e) {
   web_assert(is.list(assets),"Publication assets are missing.",
     "DOCUMENT_GENERATION_FAILED")
+  page<-officer::docx_dim(doc)
+  width<-floor(100*(page$page[["width"]]-sum(page$margins[c("left","right")])))/100
+  web_assert(is.finite(width) && width>0,"Publication page width is unavailable.","DOCUMENT_GENERATION_FAILED")
   doc<-officer::body_add_break(doc)
   doc<-officer::body_add_par(doc,"Tables",style=e$style_map$heading1)
   for(tab in assets$tables) {
@@ -2719,7 +3271,7 @@ web_c2_9e_append_endmatter <- function(doc,assets,e) {
       title<-if(length(panels)>1L)
         paste0(tab$title," (part ",k," of ",length(panels),")") else tab$title
       doc<-web_c2_9e_caption(doc,title,e)
-      doc<-flextable::body_add_flextable(doc,web_c2_9e_word_table(panels[[k]]))
+      doc<-flextable::body_add_flextable(doc,web_c2_9e_word_table(panels[[k]],width))
       note<-web_c2_9e_abbrev_note(panels[[k]],title)
       if(nzchar(note))doc<-officer::body_add_par(doc,note,style=e$style_map$normal)
     }
@@ -2730,7 +3282,7 @@ web_c2_9e_append_endmatter <- function(doc,assets,e) {
     web_assert(file.exists(fig$path),paste("Missing publication figure:",fig$title),
       "DOCUMENT_GENERATION_FAILED")
     doc<-web_c2_9e_caption(doc,fig$title,e)
-    dims<-e$fit_word_image_dimensions(fig$path,max_width=6.25,max_height=7.0)
+    dims<-e$fit_word_image_dimensions(fig$path,max_width=min(6.25,width),max_height=7.0)
     doc<-officer::body_add_img(doc,src=fig$path,
       width=dims[["width"]],height=dims[["height"]])
     note<-web_c2_9e_abbrev_note(character(),fig$title)
@@ -2894,9 +3446,12 @@ web_c2_9cd_quant_assets <- function(assets,x,root,engine,out) {
         "Could not render checksum-verified canonical forest PDF.","DOCUMENT_GENERATION_FAILED")
     } else next
     n<-n+1L
+    a<-x$source$analyses[[as.character(art$analysis_version %||b2% "")]]
     assets$figures[[length(assets$figures)+1L]]<-list(
-      title=paste0("Figure ",n,". Approved canonical meta-analysis forest plot"),
-      path=dest,origin="Same-review approved R/26 PDF/PNG artifact (checksum matched)")
+      title=paste0("Figure ",n,". Forest plot",if(is.list(a))paste0(": ",web_c2_9cd_stem(a$plan$outcome),
+        " (",web_c2_9cd_stem(a$plan$timepoint),")") else ""),
+      path=dest,origin="Same-review approved R/26 PDF/PNG artifact (checksum matched)",
+      analysis_version=as.character(art$analysis_version %||b2% ""))
   }
   assets
 }

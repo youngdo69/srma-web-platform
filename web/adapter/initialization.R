@@ -205,7 +205,40 @@ web_initialization_action <- function(request, config = NULL, root) {
     compat_env_active <- FALSE
     sys.source(file.path(engine,"R/01_validate_project_initialization.R"),new.env(parent=globalenv()))
     draft <- yaml::read_yaml(paths[['project']]);terms <- yaml::read_yaml(paths[['search']])
+    # The project identifier is platform bookkeeping, not a scientific choice.
+    # The agent sometimes invents a topic-derived identifier instead of copying
+    # the seed's. Restore the seed identifier everywhere it was propagated
+    # (project_id, output_prefix, file basenames, search-terms id), record it
+    # in the report, and re-run the canonical validation on the result.
     if (nzchar(expected_project_id)) {
+      generated_id <- if (is.null(draft$project$project_id)) "" else as.character(draft$project$project_id)
+      if (length(generated_id) == 1L && nzchar(generated_id) &&
+          !identical(generated_id, expected_project_id) &&
+          grepl("^[A-Za-z0-9_.-]+$", generated_id)) {
+        restore_id <- function(x) {
+          if (is.list(x)) return(lapply(x, restore_id))
+          if (is.character(x)) {
+            hit <- x == generated_id
+            x[hit] <- expected_project_id
+            x[!hit] <- gsub(paste0("(^|_)", gsub(".", "\\.", generated_id, fixed = TRUE), "($|_)"),
+              paste0("\\1", expected_project_id, "\\2"), x[!hit], perl = TRUE)
+          }
+          x
+        }
+        draft$project <- restore_id(draft$project)
+        if (is.list(draft$naming)) draft$naming <- restore_id(draft$naming)
+        if (is.list(terms$project)) terms$project <- restore_id(terms$project)
+        yaml::write_yaml(draft, paths[['project']])
+        yaml::write_yaml(terms, paths[['search']])
+        report <- file.path(dirname(paths[['project']]), "initialization_report.md")
+        if (file.exists(report)) {
+          cat("\n\n## Web platform note\n\nThe agent proposed the project identifier `", generated_id,
+            "`; the platform restored the saved project identifier `", expected_project_id,
+            "` (bookkeeping only; no scientific content changed).\n", sep = "", file = report, append = TRUE)
+        }
+        sys.source(file.path(engine,"R/01_validate_project_initialization.R"),new.env(parent=globalenv()))
+        draft <- yaml::read_yaml(paths[['project']]);terms <- yaml::read_yaml(paths[['search']])
+      }
       web_assert(identical(draft$project$project_id,expected_project_id),
         "The generated draft changed the project identifier. Ask the operator to review it.")
     }

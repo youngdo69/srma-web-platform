@@ -34,7 +34,7 @@ web_c3_submission <- function(con,settings,actor,project_id,version_id,x) {
   web_assert(is.function(f),"Scientific QC accepts only read-only source requests.")
   do.call(f,c(list(con=con,settings=settings,actor=actor),args))
  }
- srma_qc_submission(request,con,settings,project_id,version_id,x)
+ srma_qc_submission(request,con,settings,project_id,version_id,x,actor)
 }
 web_c3_require_submission <- function(publication) {
  web_assert(is.list(publication) && is.list(publication$blockers) &&
@@ -46,6 +46,9 @@ web_c3_collect <- function(con,settings,actor,project_id,version_id,root=NULL) {
  c<-web_c3_source(con,settings,actor,project_id,version_id);x<-c$packet
  publication<-web_c3_submission(con,settings,actor,project_id,version_id,x)
  web_c3_require_submission(publication)
+ web_c3_collect_inputs(con,settings,actor,project_id,version_id,x,root,publication)
+}
+web_c3_collect_inputs <- function(con,settings,actor,project_id,version_id,x,root=NULL,publication=NULL) {
  narrative<-identical(x$source$route,"NARRATIVE")
  if(narrative) {
   ev<-web_b2_context(con,settings,actor,project_id,x$evidence_version)
@@ -72,13 +75,17 @@ web_c3_collect <- function(con,settings,actor,project_id,version_id,root=NULL) {
   if(!is.null(root)){dest<-web_inside(file.path(root,a$path),root,FALSE);dir.create(dirname(dest),recursive=TRUE,showWarnings=FALSE);web_assert(file.copy(ar$path,dest,overwrite=TRUE),"Cannot prepare QC inputs.")}
  }
  # C2's actual citation map, reviewed Markdown and rendered figure bytes belong to the DOCX job.
+ # Quantitative and narrative drafts are both produced by generate_final_manuscript;
+ # revisions and the older quantitative workflow use generate_manuscript_docx.
  j<-web_scoped_job(con,actor,project_id,x$docx$version_id,x$docx$job_id,
-  if(narrative)"generate_final_manuscript" else "generate_manuscript_docx")
+  if(is.list(x$revision))"generate_manuscript_docx" else if(narrative)"generate_final_manuscript" else
+   c("generate_final_manuscript","generate_manuscript_docx"))
  web_assert(j$state=="COMPLETE","Approved Word source job is unavailable.")
  proof$docx_job<-list(id=j$id,version=j$version_id,attempt=web_parse(j$result_json)$provenance$attempt,R=web_parse(j$result_json)$provenance$R)
  proof$outputs<-list()
  outputs<-c("manuscript.md","citation_map.json")
- if(narrative)outputs<-c(outputs,"verified_reference_expansion.json","result.json")
+ if(narrative || identical(j$operation,"generate_final_manuscript"))
+  outputs<-c(outputs,"verified_reference_expansion.json","result.json")
  for(a in web_parse(j$result_json)$artifacts) {
   if(!a$logical_name %in% outputs&&!grepl("^figure-[0-9]+[.]png$",a$logical_name))next
   ar<-web_c3_artifact(con,settings,actor,project_id,a$artifact_id,a$checksum,j$id)
@@ -90,6 +97,16 @@ web_c3_collect <- function(con,settings,actor,project_id,version_id,root=NULL) {
  proof
 }
 web_c3_guard <- function(con,settings,actor,project_id,version_id,operation) {
+ if(identical(operation,web_r40_full_operation())) {
+  web_qc_runtime_ensure(settings)
+  web_r40_full_preflight(con,settings,actor,project_id,version_id)
+  return(invisible(TRUE))
+ }
+ if(identical(operation,web_r40_operation())) {
+  web_qc_runtime_ensure(settings)
+  web_r40_guard(con,settings,actor,project_id,version_id)
+  return(invisible(TRUE))
+ }
  if(operation!="run_final_qc")return(invisible(TRUE))
  web_c3_collect(con,settings,actor,project_id,version_id);invisible(TRUE)
 }
@@ -158,6 +175,11 @@ web_c3_view <- function(con,settings,actor,project_id,qc_id) {
    all(vapply(x$proof$publication_qc$human,function(f)
      identical(x$resolutions[[f$id]]$decision,"CONFIRMED"),logical(1)))
  x$eligibility$RELEASE_ELIGIBLE<-all(unlist(x$eligibility))
+ x$r40_integration<-x$proof$publication_qc$r40_integration
+ if(is.list(x$r40_integration)) {
+  x$r40_integration$R40_VALIDATION_COMPLETE<-current && isTRUE(x$r40_integration$R40_VALIDATION_COMPLETE)
+  x$r40_integration$SUBMISSION_READY<-isTRUE(x$eligibility$RELEASE_ELIGIBLE)
+ }
  x$external<-list(POSTGRESQL=if(pg)"ACCEPTED" else "POSTGRESQL_EXTERNAL_ACCEPTANCE_PENDING",CANONICAL_RUNTIME=if(canonical)"ACCEPTED" else "CANONICAL_RUNTIME_ACCEPTANCE_PENDING",SCIENTIFIC_PROVIDER="CREDENTIALED_ACCEPTANCE_PENDING",AI="CREDENTIALED_AI_ACCEPTANCE_PENDING",MANUSCRIPT_PROVIDER="CREDENTIALED_MANUSCRIPT_ACCEPTANCE_PENDING")
  x$effective_status<-if(!current)"INVALIDATED" else if(x$status=="PENDING")web_query(con,"SELECT state FROM jobs WHERE id=?j",j=x$job_id)$state else x$status
  x

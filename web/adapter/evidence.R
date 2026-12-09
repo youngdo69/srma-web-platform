@@ -268,8 +268,15 @@ web_b2_canonical <- function(request,config,paths,root,input_manifest) {
  } else if(op=="register_fulltext") {
   run("22_prepare_full_text_registry.R")
  } else if(op=="finalize_included_studies") {
-  rows<-x$tables$Author_Final_Review
-  web_assert(length(rows)>0&&all(vapply(rows,function(a)!is.null(a$.actor)&&nzchar(a$author_final_decision)&&nzchar(a$study_id),logical(1))),"Record explicit eligibility decisions and report-to-study links for every report.")
+  all_rows<-x$tables$Author_Final_Review
+  # PRISMA 2020: a report sought but never obtained is "not retrieved", not
+  # "assessed and excluded". R/35 derives not-retrieved = sought - assessed,
+  # so a Human-confirmed "Not retrieved" report is withheld from the R/24
+  # assessed set. It must have no registered PDF and no Include decision.
+  not_retrieved<-vapply(all_rows,function(a)identical(as.character(a$retrieval_status %||b2% ""),"Not retrieved"),logical(1))
+  web_assert(all(vapply(all_rows[not_retrieved],function(a)!is.null(a$.actor)&&is.null(a$.pdf_sha256)&&!identical(as.character(a$author_final_decision %||b2% ""),"Include"),logical(1))),"A report marked 'Not retrieved' must be confirmed by a Human, have no uploaded PDF, and must not be marked Include.")
+  rows<-all_rows[!not_retrieved]
+  web_assert(length(rows)>0&&all(vapply(rows,function(a)!is.null(a$.actor)&&nzchar(a$author_final_decision)&&nzchar(a$study_id),logical(1))),"Record explicit eligibility decisions and report-to-study links for every retrieved report, or mark a report that could not be obtained as 'Not retrieved'.")
   for(i in seq_along(rows))if(nzchar(rows[[i]]$pdf_path))rows[[i]]$pdf_path<-web_inside(file.path(root,rows[[i]]$.pdf_relative),root)
   book<-"results/full_text/full_text_eligibility_agent.xlsx"
   web_b2_book(book,list(Instructions=list(list(note="Human-entered review; blank agent fields are not AI output")),Agent_Review=list(list(note="No AI recommendation requested")),Author_Final_Review=rows,Validation_Lists=list(list(note="Canonical configuration defines exclusion reasons"))))

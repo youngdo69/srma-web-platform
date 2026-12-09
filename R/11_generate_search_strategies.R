@@ -370,6 +370,20 @@ normalize_new_concept_schema <- function(search_terms) {
     return(list())
   }
 
+  # Which concepts enter the primary (AND-combined) search:
+  # 1. an explicit include_in_primary flag on a concept is honoured;
+  # 2. otherwise, when at least two concepts are marked required, only the
+  #    required concepts are combined, so approved choices such as
+  #    "outcome terms not required in the search" are respected;
+  # 3. otherwise (fewer than two required concepts) every concept is included,
+  #    preserving the previous behaviour so a search is never left with <2 blocks.
+  required_flags <- vapply(concepts, function(x) isTRUE(x$required), logical(1))
+  primary_flags <- lapply(seq_along(concepts), function(i) {
+    explicit <- concepts[[i]]$include_in_primary
+    if (is.logical(explicit) && length(explicit) == 1L && !is.na(explicit)) return(explicit)
+    if (sum(required_flags) >= 2L) required_flags[[i]] else TRUE
+  })
+
   normalized <- lapply(
     seq_along(concepts),
     function(i) {
@@ -401,7 +415,7 @@ normalize_new_concept_schema <- function(search_terms) {
         label = label,
         role = role,
         required = isTRUE(concept$required),
-        include_in_primary = TRUE,
+        include_in_primary = primary_flags[[i]],
         free_text_terms = collect_concept_terms(concept),
         pubmed_mesh = remove_empty(
           concept$controlled_vocabulary$pubmed_mesh_candidates

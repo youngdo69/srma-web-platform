@@ -34,20 +34,8 @@ srma_qc_one <- function(x,default="") {
   if(!length(v)||is.na(v[[1L]])) default else trimws(v[[1L]])
 }
 srma_qc_profiles <- function(x) {
-  route<-toupper(srma_qc_one(x$source$route))
-  p<-"CORE"
-  if(route=="NARRATIVE")p<-c(p,"NARRATIVE_SWIM")
-  if(route %in% c("QUANTITATIVE","META_ANALYSIS","PAIRWISE") ||
-     length(x$source$analyses)>0L)p<-c(p,"PAIRWISE_META")
-  # IPD / NMA activation requires affirmative executed analysis metadata,
-  # not mentions in a title or Discussion.
-  meta<-x$source$analysis_profiles
-  if(!is.null(meta)){
-    flags<-toupper(as.character(unlist(meta,use.names=FALSE)))
-    if(any(flags %in% c("IPD_SURVIVAL","RECONSTRUCTED_IPD","IPD")))p<-c(p,"IPD_SURVIVAL")
-    if(any(flags %in% c("NMA","NETWORK_META")))p<-c(p,"NMA")
-  }
-  unique(p)
+  entries<-srma_qc_adaptive_methods(x)
+  unique(c("CORE",vapply(entries,function(r)r$method,character(1))))
 }
 srma_qc_issue <- function(rule,status,detail,action="",ref="")
   list(rule_id=rule,status=status,detail=detail,action=action,source_ref=ref)
@@ -56,14 +44,14 @@ srma_qc_deterministic <- function(x,policy) {
   add<-function(...)checks[[length(checks)+1L]] <<- srma_qc_issue(...)
   if(is.null(x$docx$artifact_id) || !nzchar(srma_qc_one(x$docx$artifact_id)))
     add("C07","NOT_ASSESSED","No registered editable DOCX for selected manuscript version.","Select a completed manuscript version")
-  else add("C07","PASS","Registered editable DOCX artifact is linked to this manuscript.",ref="manuscript.docx")
+  else add("C07","PASS","An editable Word file is linked to this manuscript.",ref="manuscript.docx")
   if(!is.list(x$source) || !nzchar(srma_qc_one(x$source_sha256))) {
     add("C01","BLOCKED","Frozen manuscript source or source digest missing.")
   } else {
     # Deterministic integrity of selected packet's frozen source.
     actual<-web_c2_hash(x$source)
     if(!identical(actual,srma_qc_one(x$source_sha256)))
-      add("C01","BLOCKED","Manuscript source digest does not match selected immutable version.")
+      add("C01","BLOCKED","The manuscript does not match the selected version.")
     else add("C01","PASS","Frozen source digest matches packet.",ref="manuscript.source_sha256")
   }
   if("NARRATIVE_SWIM" %in% srma_qc_profiles(x)) {
@@ -72,31 +60,31 @@ srma_qc_deterministic <- function(x,policy) {
       add("C01","BLOCKED","Human Finalized Study Selection binding or included-study IDs are inconsistent.",ref="narrative.human_final_selection")
     else add("C01","PASS",paste(length(ids),"Human Finalized included study IDs source-bound; outcome contributors are separate."),ref="narrative.human_final_selection")
   } else {
-    add("C01","NOT_ASSESSED","Quantitative final selection/analysis lineage requires verified canonical R/40 and matching source manifest.")
+    add("C01","NOT_ASSESSED","Pooled results need a verified numbers and citations check that matches the manuscript sources.")
   }
   # Full-review inclusion count and outcome-specific k must never be conflated.
   analyses<-x$source$analyses
   if("PAIRWISE_META" %in% srma_qc_profiles(x)) {
     if(!is.list(analyses)||!length(analyses))
-      add("Q01","BLOCKED","Quantitative analysis was requested without immutable approved analyses.")
-    else add("Q01","NOT_ASSESSED","Approved analyses exist, but effect direction, estimates, CIs, weights and plots require canonical R/40 comparison.",
-      "Import exact same-version R/40 QC and inspect outcome-specific study counts")
+      add("Q01","BLOCKED","A pooled analysis was requested, but no approved analysis exists.")
+    else add("Q01","NOT_ASSESSED","Approved analyses exist, but effect direction, estimates, CIs, weights and plots still need the numbers and citations check.",
+      "Import the numbers and citations check for this version and check study counts per outcome")
   }
   refs<-x$source$references$records
   if(!is.list(refs)||!length(refs))
     add("C05","BLOCKED","Verified reference library is absent.")
   else if(!all(vapply(refs,function(r)is.list(r)&&isTRUE(r$metadata_verified),logical(1))))
     add("C05","BLOCKED","At least one cited reference lacks verified metadata.")
-  else add("C05","PASS","Verified reference metadata present; body-citation coverage must be checked by R/40.",ref="source.references")
+  else add("C05","PASS","References are verified; citations in the text still need the numbers and citations check.",ref="source.references")
   if("NARRATIVE_SWIM" %in% srma_qc_profiles(x) && isTRUE(x$source$narrative$unresolved_rob))
     add("C04","NOT_ASSESSED","Risk-of-bias judgments are not finalized.","Complete study-specific RoB before final publication")
   else add("C04","NOT_ASSESSED","No independently verified RoB/CERTAINTY audit was supplied to this QC invocation.")
   q<-x$production$qc$publication_9cd
   if(is.list(q) && length(q)) {
-    add("C05","PASS","Publication source/asset preflight record is present; R/40 release acceptance remains separate.",ref="production.qc.publication_9cd")
+    add("C05","PASS","Sources, tables and figures were pre-checked; the numbers and citations check is still separate.",ref="production.qc.publication_9cd")
   } else add("C05","NOT_ASSESSED","Production publication QC record not available.")
   # Never infer R/40 PASS from earlier Web source preflight.
-  add("C05","NOT_ASSESSED","Standalone canonical R/40 scientific release result has not been imported and verified.","Run or import exact R/40 acceptance evidence")
+  add("C05","NOT_ASSESSED","The numbers and citations check result has not been imported and verified.","Run or import the numbers and citations check for this version")
   checks
 }
 # Retrieve the *same* authorized DOCX bytes as the working Manuscript Download UI.
@@ -694,18 +682,18 @@ srma_qc_recon_family <- function(rule_id,detail="") {
 }
 srma_qc_recon_action <- function(family,classification) {
   if(identical(classification,"AUTO_RESOLVED_BINDING"))return(
-    "Approved version-bound source binding found; retain original QC finding until independent revalidation.")
+    "An approved source link was found for this version; the original finding stays until it is checked again independently.")
   switch(family,
     protocol="Retrieve approved protocol/registration and verify eligibility against the frozen version.",
     prisma="Link executed selection flow and reconcile counts and exclusion reasons against Human Final Selection.",
-    search="Import executed search dates/queries from the same review's canonical search record.",
+    search="Import the search dates and queries from this review's search record.",
     selection="Verify included-study IDs against Human Final Selection; do not change the approved list.",
     outcomes="Check prespecified outcomes against PDF-bound Human Finalized extraction; flag genuinely unreported items.",
     rob="Link study-specific approved RoB assessments, or request the minimum necessary reviewer judgments.",
     certainty="Link outcome-specific certainty assessments; request author judgment only where still required.",
     pico="Inspect study-specific eligibility and comparator differences; author determines applicability.",
-    r40="Import exact-version canonical R/40 acceptance evidence; do not infer PASS from Web preflight.",
-    analysis="Compare executed effect models, outcomes, plots and estimates with approved analytic outputs/R/40.",
+    r40="Import the numbers and citations check result for this exact version; a web pre-check is not a pass.",
+    analysis="Compare the models, outcomes, plots and estimates used with the approved analysis results.",
     references="Cross-check included studies and cited references against source-verified bibliography.",
     artifacts="Bind and inspect the actual saved tables/figures; titles alone do not establish validity.",
     "Review frozen source and original AI QC finding; supply explicit source evidence or author judgment.")
@@ -850,7 +838,7 @@ srma_qc_recon_cached <- function(settings,key,qc,x,policy,pid,vid,number) {
 # Canonical evidence reuse for the selected immutable manuscript.
 # Bounded, authenticated, read-only retrieval from the SAME review. No AI,
 # scientific reruns, manuscript edits, SQLite writes, or automatic QC approval.
-srma_qc_link_schema <- "SRMA_QC_CANONICAL_AUTOLINK_V4"
+srma_qc_link_schema <- "SRMA_QC_CANONICAL_AUTOLINK_V5"
 srma_qc_link_one <- function(x, default="") srma_qc_one(x, default)
 srma_qc_link_status <- function(x) toupper(srma_qc_link_one(x$status))
 srma_qc_link_list <- function(x) if(is.list(x)) x else list()
@@ -952,25 +940,48 @@ srma_qc_link_inspect_approved_json <- function(read_artifact,pid,vid,x,qualified
        !identical(srma_qc_link_one(z$source_sha256),srma_qc_link_one(x$source_sha256)) ||
        !isTRUE(z$source_verified) || !identical(z$approval_state,"APPROVED") ||
        !nzchar(srma_qc_link_one(z$source_ref)))next
-    if(fam=="r40" && (!identical(a$version,vid) || !identical(z$module,"R40") ||
-       !srma_qc_link_sha(x$docx$docx_sha256) ||
-       !identical(z$docx_sha256,x$docx$docx_sha256)))next
+    if(fam=="r40" && (!identical(a$version,vid) || !web_r40_approved_binding(z,x,pid,vid)))next
     if(fam %in% c("rob","prisma") && (!length(selected) ||
        !setequal(srma_qc_link_ids(z$study_ids),selected)))next
     if(fam=="prisma" && !identical(srma_qc_link_one(z$included_studies),as.character(length(selected))))next
     if(fam=="certainty" && !length(srma_qc_link_ids(z$outcome_ids)))next
-    out[[length(out)+1L]]<-list(family=fam,id=a$id,version=a$version,
+    verified<-list(family=fam,id=a$id,version=a$version,
       sha256=a$checksum,source_ref=z$source_ref,status=srma_qc_link_one(z$status),
       docx_sha256=srma_qc_link_one(z$docx_sha256),
       outcome_ids=srma_qc_link_ids(z$outcome_ids))
+    if(fam=="r40" && srma_qc_link_sha(z$input_contract_sha256)) {
+      verified$input_contract_sha256<-z$input_contract_sha256
+      verified$validation_fingerprint<-z$validation_fingerprint
+      verified$validation_ruleset<-z$validation_ruleset
+      verified$validation_checks<-z$validation_checks
+    }
+    out[[length(out)+1L]]<-verified
   }
   out
+}
+
+srma_qc_link_configuration_gate <- function(con,pid,version,number,sha,type) {
+  gates<-web_query(con,paste(
+    "SELECT g.id,g.version_id,g.status,g.decision,g.reviewer_id,g.decided_at",
+    "FROM gates g JOIN project_versions v ON v.id=g.version_id AND v.project_id=g.project_id",
+    "WHERE g.project_id=?p AND v.config_hash=?h AND v.version<=?n AND g.gate_type=?t",
+    "AND (v.id=?v OR g.status='REJECTED' OR EXISTS (SELECT 1 FROM version_origins o",
+    "WHERE o.version_id=v.id AND o.project_id=v.project_id AND o.kind='ACTIVATED'))",
+    "ORDER BY v.version DESC,g.id LIMIT 100"),p=pid,h=sha,n=number,t=type,v=version)
+  if(!nrow(gates) || nrow(gates)>=100L || any(gates$status=="REJECTED"))return(NULL)
+  origin<-gates$version_id[[1L]]
+  rows<-gates[gates$version_id==origin,,drop=FALSE]
+  valid<-!is.na(rows$decision) & rows$status=="APPROVED" & rows$decision=="APPROVED" &
+    !is.na(rows$reviewer_id) & nzchar(rows$reviewer_id) & !is.na(rows$decided_at) & nzchar(rows$decided_at)
+  if(all(valid))list(version=version,approval_version=origin,sha256=sha,approval_ids=as.list(rows$id),
+    approvals=lapply(seq_len(nrow(rows)),function(i)as.list(rows[i,c("id","reviewer_id","decided_at")])))
 }
 
 srma_qc_link_collect <- function(request,con,settings,pid,vid,x) {
   evidence_version<-srma_qc_link_one(x$evidence_version)
   source_version<-srma_qc_link_one(x$source$project_version)
-  versions<-unique(c(vid,evidence_version,source_version,srma_qc_link_one(x$docx$version_id)))
+  versions<-unique(c(vid,evidence_version,source_version,srma_qc_link_one(x$docx$version_id),
+    srma_qc_link_one(x$revision$origin$docx$version_id),srma_qc_link_one(x$revision$origin$version_id)))
   versions<-versions[nzchar(versions)]
   read_source<-function(expr)tryCatch(expr,error=function(e)NULL)
   # Query only the exact immutable lineage already authenticated by manuscript_view.
@@ -1000,41 +1011,48 @@ srma_qc_link_collect <- function(request,con,settings,pid,vid,x) {
     if(nrow(proof)==1L)as.list(proof[1L,])
   })
   protocol_available<-configuration<-NULL
-  protocol<-read_source({
+  decisions<-read_source({
     cfg<-request("configuration",list(project_id=pid,version_id=source_version))
     configuration<-cfg
     protocol_available<-length(cfg$protocol)>0L || length(cfg$registration)>0L
+    # A configuration without a protocol may carry an approved, immutable
+    # protocol amendment bound to its exact configuration hash
+    # (web_protocol_effective). Its approval is the protocol proof.
+    amendment<-NULL
+    if(!(is.list(cfg$protocol) && length(cfg$protocol)) && exists("web_protocol_latest_amendment",mode="function")) {
+      cfg_row<-web_query(con,"SELECT manifest_json FROM project_versions WHERE project_id=?p AND id=?v",p=pid,v=source_version)
+      cfg_sha<-if(nrow(cfg_row)==1L)web_parse(cfg_row$manifest_json[[1L]])[["config/project_config.yml"]] else ""
+      if(srma_qc_link_sha(cfg_sha))amendment<-web_protocol_latest_amendment(con,pid,cfg_sha)
+      if(!is.null(amendment)) {
+        configuration$protocol<-amendment$protocol
+        protocol_available<-TRUE
+      }
+    }
     config<-web_query(con,"SELECT manifest_json,config_hash,version FROM project_versions WHERE project_id=?p AND id=?v",
       p=pid,v=source_version)
     sha<-web_parse(config$manifest_json[[1L]])[["config/project_config.yml"]]
-    # A canonical activation can prove approval of identical config bytes.
-    # This links the historical approval, leaving the selected version's gates alone.
-    gates<-web_query(con,paste(
-      "SELECT g.id,g.version_id,g.status,g.reviewer_id,g.decided_at",
-      "FROM gates g JOIN project_versions v ON v.id=g.version_id AND v.project_id=g.project_id",
-      "LEFT JOIN version_origins o ON o.version_id=v.id AND o.project_id=v.project_id",
-      "WHERE g.project_id=?p AND v.config_hash=?h AND v.version<=?n",
-      "AND g.gate_type='protocol_registration'",
-      "AND (v.id=?v OR o.kind='ACTIVATED' OR g.status='REJECTED')",
-      "ORDER BY v.version DESC,g.id LIMIT 100"),p=pid,h=sha,n=config$version[[1L]],v=source_version)
-    origin<-if(nrow(gates))gates$version_id[[1L]] else ""
-    approval<-gates[gates$version_id==origin,,drop=FALSE]
-    if(nrow(gates)<100L && nrow(approval) && !any(gates$status=="REJECTED") &&
-       all(approval$status=="APPROVED" & !is.na(approval$reviewer_id) &
-       nzchar(approval$reviewer_id) & !is.na(approval$decided_at) & nzchar(approval$decided_at)) &&
-       srma_qc_link_sha(sha) && identical(sha,config$config_hash[[1L]]) &&
-       protocol_available &&
-       identical(web_c2_hash(cfg$protocol),web_c2_hash(x$source$protocol)) &&
-       identical(web_c2_hash(cfg$registration),web_c2_hash(x$source$registration))) {
-      historical<-if(identical(origin,source_version))cfg else
-        request("configuration",list(project_id=pid,version_id=origin))
-      origin_row<-web_query(con,"SELECT manifest_json FROM project_versions WHERE project_id=?p AND id=?v",
-        p=pid,v=origin)
-      origin_sha<-web_parse(origin_row$manifest_json[[1L]])[["config/project_config.yml"]]
-      if(identical(origin_sha,sha) && identical(web_c2_hash(historical),web_c2_hash(cfg)))
-        list(version=source_version,approval_version=origin,sha256=sha,
-          approval_ids=as.list(approval$id))
+    # The configuration and registration decisions have different scopes even
+    # when the underlying version and bytes are identical.
+    gate<-function(type) {
+      proof<-srma_qc_link_configuration_gate(con,pid,source_version,config$version[[1L]],sha,type)
+      if(is.null(proof))return(NULL)
+      historical<-request("configuration",list(project_id=pid,version_id=proof$approval_version))
+      if(identical(web_c2_hash(historical),web_c2_hash(cfg)))proof
     }
+    if(srma_qc_link_sha(sha) && identical(sha,config$config_hash[[1L]]))
+      list(protocol=if(!is.null(amendment)) {
+          if(identical(web_c2_hash(amendment$protocol),web_c2_hash(x$source$protocol)))
+            list(version=source_version,approval_version=source_version,sha256=sha,
+              approval_ids=list(amendment$id),origin="PROTOCOL_AMENDMENT",
+              retrospective=amendment$retrospective,approved_at=amendment$approved_at,
+              approvals=list(list(id=amendment$id,reviewer_id=amendment$actor,decided_at=amendment$approved_at)))
+        } else if(is.list(cfg$protocol) && length(cfg$protocol) &&
+        identical(web_c2_hash(cfg$protocol),web_c2_hash(x$source$protocol)))gate("configuration_human_review"),
+        registration=if(length(cfg$registration)>0L &&
+          identical(web_c2_hash(cfg$registration),web_c2_hash(x$source$registration))) {
+          proof<-gate("protocol_registration")
+          if(web_qc_registered_protocol(con,pid,proof,cfg$registration))proof
+        })
   })
   read_artifact<-function(a) {
     if(!dir.exists(file.path(settings$data_root,"objects")))return(NULL)
@@ -1043,10 +1061,12 @@ srma_qc_link_collect <- function(request,con,settings,pid,vid,x) {
   }
   upstream<-if(is.list(ev))read_source(srma_qc_link_upstream(
     con,settings,pid,evidence_version,ev$version$manifest))
-  list(evidence=ev,ready=ready,protocol=protocol,artifacts=artifacts,
-    upstream=upstream,configuration=configuration,
+  analyses<-read_source(srma_qc_adaptive_analysis_ids(con,pid,x))
+  list(evidence=ev,ready=ready,protocol=decisions$protocol,registration=decisions$registration,artifacts=artifacts,
+    upstream=upstream,configuration=configuration,verified_analysis_ids=analyses,
     reference_approval=read_source(srma_qc_link_reference_approval(request,con,pid,vid,x)),
     protocol_material_available=protocol_available,
+    read_evidence=function(id)request("evidence_view",list(project_id=pid,version_id=id)),
     read_artifact=read_artifact,registry_available=is.data.frame(rows),
     registry_limited=is.data.frame(rows) && nrow(rows)>1000L)
 }
@@ -1275,7 +1295,8 @@ srma_qc_link_snapshot <- function(payload,x,pid,vid) {
      setequal(vapply(srma_qc_link_list(rob_assessment$rob),function(r)
        srma_qc_link_one(r$study_id),character(1)),selected))
     verified("rob","finalized_narrative_rob",c(ev_proof,list(source_digest=source_digest)))
-  if(!is.null(payload$protocol))verified("protocol","protocol_registration_gate",payload$protocol)
+  if(!is.null(payload$protocol))verified("protocol","configuration_human_review_gate",payload$protocol)
+  if(!is.null(payload$registration))verified("registration","protocol_registration_gate",payload$registration)
   if(!is.null(payload$ready) && same_manifest) {
     rob_path<-"results/risk_of_bias/rob_final_combined.csv"
     rob_sha<-manifest[[rob_path]]
@@ -1322,6 +1343,15 @@ srma_qc_link_snapshot <- function(payload,x,pid,vid) {
   if(analysis_verified)
     verified("analysis","frozen_approved_analyses",
       list(versions=names(s$analyses),sha256=x$source_sha256))
+  # An approved, immutable GRADE assessment (certainty_assessments) frozen into
+  # the manuscript source certifies certainty when it rates every approved
+  # analysis of the manuscript; partial coverage stays unreviewed.
+  cert<-s$certainty
+  if(analysis_verified && is.list(cert) && identical(srma_qc_one(cert$status),"APPROVED") &&
+     identical(srma_qc_one(cert$framework),"GRADE") && length(cert$entries) &&
+     setequal(vapply(cert$entries,function(e)srma_qc_one(e$analysis_version),character(1)),names(s$analyses)))
+    verified("certainty","approved_certainty_assessment",
+      list(id=srma_qc_one(cert$id),sha256=srma_qc_one(cert$sha256),approved_at=srma_qc_one(cert$approved_at)))
   assets<-s$artifacts
   if(analysis_verified && length(assets) && all(vapply(assets,function(a)
     nzchar(srma_qc_link_one(a$id)) && srma_qc_link_one(a$analysis_version) %in% names(s$analyses) &&
@@ -1357,14 +1387,24 @@ srma_qc_link_snapshot <- function(payload,x,pid,vid) {
     protocol_material_available=payload$protocol_material_available,
     primary_outcome_inventory=primary,upstream=upstream,
     registry_limited=isTRUE(payload$registry_limited) || length(qualified)>12L || isTRUE(upstream$limited))
-  list(links=links,meta=state,snapshot_sha256=web_c2_hash(state))
+  adaptive<-srma_qc_adaptive_context(x,e,payload$configuration,manifest,same_manifest,
+    srma_qc_link_sha(payload$protocol$sha256) &&
+      identical(payload$protocol$version,s$project_version),
+    identical(links$protocol_definition$approval,"APPROVED"),links,final_selected,narrative_final,
+    if(analysis_verified)payload$verified_analysis_ids else character(),inspected,primary)
+  list(links=links,meta=state,snapshot_sha256=web_c2_hash(state),
+    adaptive=adaptive,adaptive_sha256=web_c2_hash(adaptive))
 }
 
 # Applicability is derived from frozen methods and the pinned policy's CORE and
 # analysis-specific rules. A source link and a saved finding remain separate.
 srma_qc_submission_evaluate <- function(x,qc,snapshot) {
-  profiles<-srma_qc_profiles(x)
-  quantitative<-any(profiles %in% c("PAIRWISE_META","IPD_SURVIVAL","NMA"))
+  adaptive<-snapshot$adaptive
+  if(!identical(adaptive$source_sha256,x$source_sha256) ||
+     !identical(adaptive$evidence_version,x$evidence_version) ||
+     !identical(x$source_sha256,web_c2_hash(x$source)))adaptive<-NULL
+  profiles<-if(is.list(adaptive))unlist(adaptive$profiles,use.names=FALSE) else srma_qc_profiles(x)
+  quantitative<-any(profiles %in% c("PAIRWISE_META","IPD_SURVIVAL","NMA","DTA","ADVANCED"))
   production<-length(x$production$qc$publication_9cd)>0L
   protocol<-x$source$protocol
   links<-snapshot$links
@@ -1374,16 +1414,18 @@ srma_qc_submission_evaluate <- function(x,qc,snapshot) {
   r40_pass<-length(r40)>0L && all(vapply(r40,function(a)identical(a$status,"PASS"),logical(1)))
   valid_rob<-approved("rob")
   assessment<-if(is.list(protocol))protocol$certainty else NULL
-  certainty_required<-isTRUE(assessment) || (is.list(assessment) &&
+  certainty_required<-isTRUE(adaptive$certainty_required) || isTRUE(assessment) || (is.list(assessment) &&
     (isTRUE(assessment$required) || nzchar(srma_qc_one(assessment$method))))
   registration_required<-length(x$source$registration)>0L ||
+    identical(links$registration_draft$stage,"VERIFIED_SOURCE") ||
     (is.list(protocol) && is.list(protocol$registration) && isTRUE(protocol$registration$required))
-  r40_required<-quantitative || production ||
-    (is.list(protocol) && isTRUE(protocol$r40_required))
+  r40_protocol_approved<-if(is.list(adaptive))isTRUE(adaptive$protocol_requirements_approved) else approved("protocol")
+  r40_required<-isTRUE(adaptive$r40_required) || quantitative || production ||
+    (r40_protocol_approved && is.list(protocol) && isTRUE(protocol$r40_required))
   rob_config<-if(is.list(protocol))protocol$risk_of_bias else NULL
   rob_required<-!(approved("protocol") && is.list(rob_config) &&
     identical(rob_config$applicable,FALSE) && nzchar(srma_qc_one(rob_config$rationale)))
-  blockers<-character()
+  blockers<-as.character(unlist(adaptive$blockers,use.names=FALSE))
   human<-list()
   add<-function(code)blockers<<-unique(c(blockers,code))
   if(!length(qc$ai$checks))add("SCIENTIFIC_QC_REPORT_MISSING")
@@ -1398,8 +1440,10 @@ srma_qc_submission_evaluate <- function(x,qc,snapshot) {
   if(isTRUE(snapshot$meta$prisma_conflict) || isTRUE(snapshot$meta$selection_conflict))
     add("HUMAN_FINAL_SOURCE_CONFLICT")
   if(rob_required && !valid_rob) add("ROB_APPROVAL_PENDING")
-  if(registration_required && !approved("protocol"))add("PROTOCOL_REGISTRATION_PENDING")
+  if(registration_required && !approved("registration"))add("PROTOCOL_REGISTRATION_PENDING")
   if(certainty_required && !approved("certainty"))add("CERTAINTY_ASSESSMENT_PENDING")
+  if(is.list(protocol) && isTRUE(protocol$r40_required) && !r40_protocol_approved)
+    add("R40_PROTOCOL_APPROVAL_PENDING")
   if(r40_required && !r40_pass) add("R40_REQUIRED_RESULT_PENDING")
   for(a in c(srma_qc_link_list(qc$checks),srma_qc_link_list(qc$ai$checks))) {
     id<-srma_qc_one(a$rule_id,"UNIDENTIFIED_SCIENTIFIC_QC")
@@ -1431,35 +1475,86 @@ srma_qc_submission_evaluate <- function(x,qc,snapshot) {
   }
   if(identical(qc$status,"BLOCKED") && !length(blockers))add("SCIENTIFIC_QC_BLOCKED")
   list(blockers=as.list(blockers),human=unname(human),r40=if(r40_pass)r40 else list(),
-    profiles=as.list(profiles),
+    profiles=as.list(profiles),adaptive=adaptive,
     finding_sha256=if(is.list(qc))srma_qc_recon_finding_digest(qc) else NULL,
     evidence_sha256=snapshot$snapshot_sha256)
 }
 
-srma_qc_submission <- function(request,con,settings,pid,vid,x) {
+srma_qc_submission <- function(request,con,settings,pid,vid,x,actor=NULL) {
   policy<-srma_qc_policy_load(settings$engine_root)
   qc<-srma_qc_restore_selected(request,settings,con,pid,vid)
-  version<-web_query(con,"SELECT version FROM project_versions WHERE project_id=?p AND id=?v",p=pid,v=vid)
+  qc_version<-vid
+  qc_source<-x
+  if(!is.list(qc) && is.list(x$revision) && !is.null(actor)) {
+    origin<-tryCatch({
+      bound<-web_revision_binding(con,settings,actor,pid,x)
+      web_c2_context(con,settings,actor,pid,bound$origin_version)$packet
+    },error=function(e)NULL)
+    if(is.list(origin)) {
+      base_version<-x$revision$origin$version_id
+      ancestor<-tryCatch(web_r40_approval_parent(con,request,pid,base_version,origin),error=function(e)NULL)
+      for(candidate in c(list(list(version=base_version,packet=origin)),if(is.list(ancestor))list(ancestor))) {
+        report<-srma_qc_restore_selected(request,settings,con,pid,candidate$version)
+        if(is.list(report)) {
+          qc<-report;qc_version<-candidate$version;qc_source<-candidate$packet
+          break
+        }
+      }
+    }
+  }
+  if(!is.list(qc)) {
+    parent<-tryCatch(web_r40_approval_parent(con,request,pid,vid,x),error=function(e)NULL)
+    if(is.list(parent)) {
+      qc<-srma_qc_restore_selected(request,settings,con,pid,parent$version)
+      qc_version<-parent$version
+      qc_source<-parent$packet
+    }
+  }
+  version<-web_query(con,"SELECT version FROM project_versions WHERE project_id=?p AND id=?v",p=pid,v=qc_version)
+  blocked<-NULL
   if(!is.list(qc) || !identical(qc$policy,policy$sha256) ||
      !identical(qc$evidence_version,x$evidence_version) || nrow(version)!=1L ||
      !identical(as.integer(qc$number),as.integer(version$version[[1L]])))
-    return(list(blockers=list("SCIENTIFIC_QC_REPORT_MISSING"),human=list()))
-  key<-srma_qc_report_key(policy,pid,vid,x)
-  wrapped<-list(cache_key=key,policy_sha256=qc$policy,evidence_version_id=qc$evidence_version,
-    manuscript_version_number=qc$number,ai=qc$ai)
-  if(!srma_qc_cached_ai_valid(wrapped,key,policy,pid,qc$number,x))
-    return(list(blockers=list("SCIENTIFIC_QC_REPORT_UNVERIFIED"),human=list()))
-  rec<-srma_qc_reconcile(qc,x,policy,pid,vid,as.integer(qc$number))
-  if(!isTRUE(rec$source_digest_verified))
-    return(list(blockers=list("SCIENTIFIC_QC_SOURCE_MISMATCH"),human=list()))
+    blocked<-"SCIENTIFIC_QC_REPORT_MISSING"
+  if(is.null(blocked)) {
+    key<-srma_qc_report_key(policy,pid,qc_version,qc_source)
+    wrapped<-list(cache_key=key,policy_sha256=qc$policy,evidence_version_id=qc$evidence_version,
+      manuscript_version_number=qc$number,ai=qc$ai)
+    if(!srma_qc_cached_ai_valid(wrapped,key,policy,pid,qc$number,qc_source))blocked<-"SCIENTIFIC_QC_REPORT_UNVERIFIED"
+    else if(!isTRUE(srma_qc_reconcile(qc,qc_source,policy,pid,qc_version,as.integer(qc$number))$source_digest_verified))
+      blocked<-"SCIENTIFIC_QC_SOURCE_MISMATCH"
+  }
   sources<-srma_qc_link_collect(request,con,settings,pid,vid,x)
-  srma_qc_submission_evaluate(x,qc,srma_qc_link_snapshot(sources,x,pid,vid))
+  snapshot<-srma_qc_link_snapshot(sources,x,pid,vid)
+  contract<-tryCatch(web_r40_input_contract(con,settings,pid,vid,x,sources,snapshot,policy,qc,actor),
+    error=function(e){message("[R40 input contract] ",conditionMessage(e)," | call: ",paste(deparse(conditionCall(e)),collapse=" "));list(ready=FALSE,binding=list(inputs=list(
+      source_binding=web_r40_item("NOT_ASSESSED","The inputs for the numbers and citations check could not be verified."),
+      statistical_methods=web_r40_item("NOT_ASSESSED","Statistical methods provenance could not be verified."))))})
+  plan<-web_r40_validation_plan(settings,contract,snapshot$adaptive,snapshot$links,snapshot$meta,
+    x$source$protocol,x$source$analyses)
+  if(is.list(x$revision)) {
+    origin<-contract$binding$inputs$revision$binding$origin_version
+    base<-if(length(origin) && !is.null(actor))web_revision_base_receipt(con,settings,actor,pid,origin)
+    plan<-web_revision_selective_plan(settings,plan,contract,base)
+  }
+  candidates<-Filter(function(a)identical(a$family,"r40"),snapshot$meta$approved_artifacts)
+  reused<-if(is.null(plan$revision))web_r40_reuse_matrix(plan,candidates,function(a)web_r40_verify_check(sources,vid,a))
+  if(is.null(reused) && !is.null(actor))reused<-web_r40_execution_proof(con,settings,actor,pid,plan,contract)
+  snapshot$meta$approved_artifacts<-c(Filter(function(a)!identical(a$family,"r40"),snapshot$meta$approved_artifacts),
+    if(is.list(reused))list(reused$receipt))
+  publication<-if(is.null(blocked))srma_qc_submission_evaluate(x,qc,snapshot) else
+    list(blockers=list(blocked),human=list(),adaptive=snapshot$adaptive)
+  if(is.null(blocked))publication$scientific_qc_source_version<-qc_version
+  web_r40_apply_input_contract(publication,contract,plan,reused)
 }
 srma_qc_link_question <- function(family,qc,snapshot) {
   if(!isTRUE(snapshot$meta$selection_final))return(NULL)
+  if(family=="rob" && any(vapply(snapshot$adaptive$rob$studies,function(r)
+    identical(r$status,"BLOCKED"),logical(1))))
+    return("Check that the risk-of-bias tool fits each included study's design.")
   if(family=="rob" && isTRUE(snapshot$meta$rob_pending) &&
      !identical(snapshot$links$rob$stage,"VERIFIED_SOURCE"))
-    return("선정된 연구의 미완료 비뚤림 위험 평가를 어떻게 판정하시겠습니까?")
+    return("How will you rate the unfinished risk-of-bias assessments?")
   if(!family %in% c("pico","outcomes"))return(NULL)
   for(z in srma_qc_link_list(qc$ai$checks)) {
     detail<-srma_qc_one(z$detail,srma_qc_one(z$observed))
@@ -1467,22 +1562,22 @@ srma_qc_link_question <- function(family,qc,snapshot) {
        srma_qc_recon_family(srma_qc_one(z$rule_id),detail)!=family)next
     if(family=="pico" && grepl("mixed ([[:alnum:]-]+ ){0,3}comparators?|partial(ly)? eligib|indirect evidence|혼합 비교|간접 근거",
        detail,ignore.case=TRUE))
-      return("혼합 비교군이나 선정 기준을 일부만 충족한 연구의 결과를 어떻게 해석하시겠습니까?")
+      return("How will you interpret studies with mixed comparators or partial eligibility?")
     if(family=="outcomes" && identical(snapshot$links$outcomes$stage,"VERIFIED_SOURCE") &&
        grepl("not poolable|incompatible (timepoints?|definitions?)|통합 불가|시점 불일치",detail,ignore.case=TRUE))
-      return("정의나 측정 시점이 다른 결과를 별도로 보고하시겠습니까?")
+      return("Report outcomes with different definitions or time points separately?")
   }
   NULL
 }
 srma_qc_link_family_label <- function(fam) {
-  switch(fam,pico="연구 선정기준과 실제 비교군",rob="연구의 비뚤림 위험 평가",
-    certainty="근거의 확실성 평가",protocol="연구계획서·등록정보",
-    r40="최종 통계 검증",prisma="논문 선정 과정",search="문헌 검색 기록",
-    outcomes="주요 결과지표",analysis="통계 분석 결과",references="참고문헌",
-    protocol_definition="승인된 연구 질문·선정 기준",search_execution="PubMed 검색 실행 기록",
-    search_imports="저장된 문헌 검색 반입 자료",
-    registration_draft="등록 신청서 초안",
-    artifacts="표와 그림",selection="최종 연구 선정",other="기타 검증 항목",fam)
+  switch(fam,pico="Eligibility and actual comparators",rob="Risk of bias",
+    certainty="Certainty of evidence",protocol="Protocol and registration",
+    r40="Final statistical check",prisma="Study selection",search="Search records",
+    outcomes="Primary outcomes",analysis="Meta-analysis results",references="References",
+    protocol_definition="Approved review question and eligibility criteria",search_execution="PubMed search log",
+    search_imports="Imported search records",
+    registration_draft="Draft registration form",
+    artifacts="Tables and figures",selection="Final study selection",other="Other checks",fam)
 }
 srma_qc_link_build <- function(rec,qc,x,policy,pid,vid,num,snapshot) {
   if(!srma_qc_recon_valid(rec,qc,x,policy,pid,vid,num) ||
@@ -1490,14 +1585,16 @@ srma_qc_link_build <- function(rec,qc,x,policy,pid,vid,num,snapshot) {
   families<-unique(vapply(srma_qc_link_list(rec$tasks),function(t)
     srma_qc_link_one(t$family),character(1)))
   families<-unique(c(families[nzchar(families)],names(snapshot$links)))
-  narrative_only<-identical(srma_qc_profiles(x),c("CORE","NARRATIVE_SWIM"))
+  narrative_only<-identical(unname(unlist(snapshot$adaptive$profiles,use.names=FALSE)),c("CORE","NARRATIVE_SWIM"))
   result<-lapply(families,function(fam) {
     link<-snapshot$links[[fam]]
     task_rows<-Filter(function(t)identical(srma_qc_link_one(t$family),fam),rec$tasks)
     count<-sum(vapply(task_rows,function(t)
       as.integer(srma_qc_link_one(t$finding_count,"0")),integer(1)))
     ids<-unlist(lapply(task_rows,function(t)t$rule_ids),use.names=FALSE)
-    not_applicable<-narrative_only && length(ids)>0L && all(grepl("^Q[0-9]",ids))
+    not_applicable<-(narrative_only && length(ids)>0L && all(grepl("^[QM][0-9]",ids))) ||
+      (fam=="rob" && identical(snapshot$adaptive$rob$overall$status,"NOT_APPLICABLE")) ||
+      (fam=="r40" && identical(snapshot$adaptive$r40$status,"NOT_APPLICABLE"))
     stage<-if(not_applicable)"NOT_APPLICABLE" else if(!is.null(link))link$stage else
       if(isTRUE(snapshot$meta$registry_available) && isTRUE(snapshot$meta$evidence_available) &&
          !isTRUE(snapshot$meta$registry_limited))"NO_BOUND_SOURCE" else "SOURCE_ACCESS_INCOMPLETE"
@@ -1506,10 +1603,13 @@ srma_qc_link_build <- function(rec,qc,x,policy,pid,vid,num,snapshot) {
     list(family=fam,status=stage,label=srma_qc_link_family_label(fam),
       present=!is.null(link),evidence_state=evidence_state,
       approval=if(is.null(link))"UNCONFIRMED" else link$approval,
-      question=if(count>0L && !not_applicable)srma_qc_link_question(fam,qc,snapshot),
-      finding_count=count,source_kind=if(is.null(link))"none" else srma_qc_link_one(link$source))
+      question=if((count>0L || fam=="rob") && !not_applicable)srma_qc_link_question(fam,qc,snapshot),
+      finding_count=count,source_kind=if(is.null(link))"none" else srma_qc_link_one(link$source),
+      applicability_reason=if(not_applicable)switch(fam,
+        rob=snapshot$adaptive$rob$overall$reason,r40=snapshot$adaptive$r40$reason,
+        "The source-bound synthesis does not use pairwise pooling."))
   })
-  list(schema=srma_qc_link_schema,linker_version="RC28.25.9BCD.6.3.12",
+  list(schema=srma_qc_link_schema,linker_version="RC28.25.9BCD.6.3.13",
     project_id=as.character(pid),manuscript_version_id=as.character(vid),
     manuscript_version_number=as.integer(num),policy_sha256=policy$sha256,
     evidence_version_id=srma_qc_link_one(x$evidence_version),
@@ -1519,7 +1619,8 @@ srma_qc_link_build <- function(rec,qc,x,policy,pid,vid,num,snapshot) {
     canonical_snapshot_sha256=snapshot$snapshot_sha256,
     selection_finalized=isTRUE(snapshot$meta$selection_final),
     narrative_source_verified=isTRUE(snapshot$meta$narrative_final),
-    findings=result,provenance=snapshot$meta,
+    findings=result,provenance=snapshot$meta,adaptive=snapshot$adaptive,
+    adaptive_sha256=snapshot$adaptive_sha256,
     original_qc_status=srma_qc_link_one(qc$status),
     scientific_qc_original_unchanged=TRUE,publication_ready_release_allowed=FALSE)
 }
@@ -1529,7 +1630,7 @@ srma_qc_link_path <- function(settings,key,snapshot_sha,finding_sha) {
   # Keep Windows paths short. The key includes project/version/policy, and
   # the derivative still validates the full snapshot and finding digests.
   name<-web_c2_hash(list(key,snapshot_sha,finding_sha))
-  file.path(settings$data_root,"scientific-publication-qc","links-v4",paste0(name,".json"))
+  file.path(settings$data_root,"scientific-publication-qc","links-v5",paste0(name,".json"))
 }
 srma_qc_link_valid <- function(z,rec,qc,x,policy,pid,vid,num,snapshot) {
   is.list(z) && identical(srma_qc_link_one(z$schema),srma_qc_link_schema) &&
@@ -1542,10 +1643,12 @@ srma_qc_link_valid <- function(z,rec,qc,x,policy,pid,vid,num,snapshot) {
     identical(srma_qc_link_one(z$docx_sha256),srma_qc_link_one(x$docx$docx_sha256)) &&
     identical(srma_qc_link_one(z$qc_finding_sha256),srma_qc_recon_finding_digest(qc)) &&
     identical(srma_qc_link_one(z$canonical_snapshot_sha256),snapshot$snapshot_sha256) &&
+    identical(srma_qc_link_one(z$adaptive_sha256),snapshot$adaptive_sha256) &&
+    identical(web_c2_hash(z$adaptive),snapshot$adaptive_sha256) &&
     identical(z$publication_ready_release_allowed,FALSE) && is.list(z$findings)
 }
 srma_qc_link_cached <- function(settings,key,rec,qc,x,policy,pid,vid,num,snapshot) {
-  f<-srma_qc_link_path(settings,key,snapshot$snapshot_sha256,
+  f<-srma_qc_link_path(settings,key,web_c2_hash(list(snapshot$snapshot_sha256,snapshot$adaptive_sha256)),
     srma_qc_recon_finding_digest(qc))
   if(file.exists(f) && !is.na(file.info(f)$size) && file.info(f)$size<2000000L) {
     z<-tryCatch(jsonlite::read_json(f,simplifyVector=FALSE),error=function(e)NULL)
@@ -1566,6 +1669,38 @@ srma_qc_link_cached <- function(settings,key,rec,qc,x,policy,pid,vid,num,snapsho
   z
 }
 
+srma_qc_decision_package_ui <- function(package) {
+  entries<-package$open
+  if(!length(entries) && !length(package$assessment_pages))return(NULL)
+  draft<-package$protocol_draft
+  fields<-c(question="Review question and PICO",eligibility="Eligibility criteria",outcomes="Planned outcomes",
+    planned_search="Search scope",synthesis="Synthesis methods used",risk_of_bias="Risk-of-bias tool",
+    certainty="Certainty-of-evidence plan",statistical_plan="Statistical and sensitivity analysis plan")
+  protocol<-if(!is.null(entries$protocol))shiny::tags$dl(lapply(names(fields),function(k) {
+    item<-draft[[k]]
+    status<-switch(item$state,VERIFIED="Verified",DRAFT="Draft",MISSING="Data needed")
+    values<-unique(unlist(item$value,use.names=FALSE))
+    values<-head(values[!is.na(values) & nzchar(values)],12L)
+    shiny::tagList(shiny::tags$dt(paste(fields[[k]],status,sep=" · ")),
+      shiny::tags$dd(if(length(values))paste(values,collapse=" · ") else "Source document needed."))
+  }))
+  pages<-c("Human Review Required"="srma_qc_go_human_review","Screening / Evidence"="srma_qc_go_evidence",
+    "Manuscript"="srma_qc_go_manuscript_review")
+  navigation<-unique(c(package$assessment_pages,unlist(lapply(entries,`[[`,"page"),use.names=FALSE)))
+  shiny::tagList(
+    lapply(names(entries),function(k) {
+      item<-entries[[k]]
+      shiny::tags$details(shiny::tags$summary(item$title),shiny::p(item$current),shiny::p(item$decision),
+        shiny::p(paste0("Approval: ",item$approval," / Remaining: ",item$blocked)),
+        if(k=="protocol")protocol)
+    }),
+    lapply(intersect(names(pages),navigation),function(page) {
+      label<-switch(page,"Human Review Required"="Open review plan",
+        "Screening / Evidence"="Open studies","Manuscript"="Open manuscript")
+      shiny::actionButton(pages[[page]],label)
+    }))
+}
+
 srma_qc_simple_ui <- function() {
   old<-web_c3_ui()
   if(!inherits(old,"shiny.tag"))stop("QC_UI_INTEGRITY_FAILED: Legacy Final QC tab is not a Shiny tabPanel")
@@ -1574,49 +1709,327 @@ srma_qc_simple_ui <- function() {
     shiny::tags$div(class="srma-qc-simple",
       shiny::tags$style(shiny::HTML(".srma-qc-simple{max-width:920px;padding:14px 0 20px}.srma-qc-simple h3{font-weight:650;font-size:23px;margin:4px 0 10px}.srma-qc-simple .btn{margin-right:8px;margin-bottom:8px}.srma-qc-legacy{max-width:970px;margin-top:22px;border-top:1px solid #e2e8f0;padding-top:14px}.srma-qc-legacy summary,.srma-qc-detail summary{cursor:pointer;color:#475569}.srma-qc-findings{margin:12px 0;padding:14px;border:1px solid #dce2e8;border-radius:6px;background:#f8fafc}.srma-qc-live{padding:9px 12px;margin:10px 0;border:1px solid #e2e8f0;border-radius:6px;color:#475569}.srma-qc-live[data-state=running]{border-color:#bfdbfe;background:#eff6ff;color:#1d4ed8}.srma-qc-live[data-state=disconnected]{border-color:#fed7aa;background:#fff7ed}.srma-qc-summary-stats{font-size:13px;color:#475569;margin:8px 0}.srma-qc-findings li{margin:7px 0}.srma-qc-detail{margin:10px 0 0}.srma-qc-detail p{margin:6px 0 10px}")),
       shiny::tags$script(shiny::HTML("(function(){\n if(window.srmaQcFeedbackBound)return;\n window.srmaQcFeedbackBound=true;\n var pending=false;\n function status(message,mode){\n   var el=document.getElementById(\"srma-qc-live\");\n   if(!el)return;\n   el.textContent=message;\n   el.setAttribute(\"data-state\",mode||\"idle\");\n }\n function buttons(enabled){\n   [\"srma_qc_run\",\"srma_qc_retry\"].forEach(function(id){\n     var el=document.getElementById(id);\n     if(el)el.disabled=!enabled;\n   });\n }\n document.addEventListener(\"click\",function(ev){\n   var button=ev.target.closest?ev.target.closest(\"#srma_qc_run, #srma_qc_retry\"):null;\n   if(!button)return;\n   if(pending){ev.preventDefault();ev.stopImmediatePropagation();return;}\n   if(button.id===\"srma_qc_retry\" && !window.confirm(\"Retry failed AI QC for this Version? This may use API tokens.\")){\n     ev.preventDefault();ev.stopImmediatePropagation();return;\n   }\n   pending=true;\n   status(\"QC request submitted. Checking saved results or running scientific QC; please do not click again.\",\"running\");\n   window.setTimeout(function(){if(pending)buttons(false);},0);\n },true);\n function initializeHandler(){\n   if(window.srmaQcHandlerBound)return true;\n   if(!window.Shiny || !window.Shiny.addCustomMessageHandler)return false;\n   window.srmaQcHandlerBound=true;\n   window.Shiny.addCustomMessageHandler(\"srma_qc_done\",function(info){\n     pending=false;\n     buttons(true);\n     var state=info && info.state?String(info.state):\"NOT_ASSESSED\";\n     var msg=info && info.cached?\"Saved QC result loaded; no new AI call.\":\n       (state===\"PASS\"||state===\"WARNING\"||state===\"BLOCKED\"?\n        \"Scientific QC finished. Review the findings below.\":\n        \"QC finished without acceptance. See the diagnostic below.\");\n     status(msg,\"done\");\n   });\n   return true;\n }\n if(!initializeHandler()){\n   var attempts=0;\n   var registration=window.setInterval(function(){\n     attempts+=1;\n     if(initializeHandler()||attempts>100)window.clearInterval(registration);\n   },100);\n }\n document.addEventListener(\"shiny:disconnected\",function(){\n   pending=false;buttons(true);\n   status(\"Connection interrupted. Reopen the selected Version; completed QC is saved when available.\",\"disconnected\");\n });\n})();")),
-      shiny::tags$h3("Scientific Publication QC"),
+      shiny::tags$h3("Final check"),
       shiny::textOutput("srma_qc_target"),
-      shiny::actionButton("srma_qc_downloads","Open Downloads"),
-      shiny::uiOutput("srma_qc_autolink_ui")),
+      srma_step(1,"Check the manuscript",hint="The toolkit compares the manuscript with your approved study data and results.",
+        shiny::uiOutput("srma_qc_autolink_ui")),
+      srma_step(2,"Review and approve",hint="Go through each item, record your decision, then approve.",
+        shiny::uiOutput("srma_qc_confirmation_ui"),
+        shiny::textOutput("srma_qc_confirmation_notice")),
+      srma_step(3,"Download your files",
+        shiny::actionButton("srma_qc_downloads","Open Downloads",class="btn-primary"))),
     shiny::tags$details(class="srma-qc-legacy",
-      shiny::tags$summary("고급 · 운영자 진단"),
+      shiny::tags$summary("Administrator tools"),
       shiny::uiOutput("srma_qc_summary"),
       shiny::uiOutput("srma_qc_link_diagnostics"),
+      shiny::uiOutput("srma_r40_inspection_ui"),
       shiny::uiOutput("srma_qc_reconciliation_ui"),
-      shiny::downloadButton("srma_qc_report_download","검증 기록 다운로드"),
-      shiny::actionButton("srma_qc_diagnose_docx","DOCX 상태 확인"),
+      shiny::checkboxInput("srma_qc_confirmation_show_recorded","Show recorded decisions again",FALSE),
+      shiny::verbatimTextOutput("srma_qc_confirmation_history"),
+      shiny::downloadButton("srma_qc_report_download","Download check record"),
+      shiny::actionButton("srma_qc_diagnose_docx","Check Word file"),
       shiny::verbatimTextOutput("srma_qc_docx_diagnostic"),
       shiny::actionButton("srma_qc_run","Run / Load Scientific QC",class="btn-primary"),
       shiny::uiOutput("srma_qc_retry_ui"),
       shiny::tags$div(id="srma-qc-live",class="srma-qc-live",role="status",`aria-live`="polite"),
       shiny::tags$details(class="srma-qc-detail",
-        shiny::tags$summary("제출 승인 및 이력 관리"),
+        shiny::tags$summary("Submission approval and history"),
         do.call(shiny::tagList,previous))))
   old
 }
-srma_qc_researcher_review <- function(q,z) {
-  if(is.null(q))return(htmltools::tags$p("이 원고에 저장된 검토 결과가 없습니다."))
-  if(!is.null(q$error))return(htmltools::tags$p("저장된 검토 결과에 접근할 수 없습니다. 운영자 진단을 확인해 주세요."))
+
+srma_qc_review_attach <- function(input,output,session,request,review,notice,read_review,r40,refresh_r40) {
+  selection<-shiny::reactiveVal("")
+  submission<-shiny::reactiveVal(NULL)
+  pdf_links<-new.env(parent=emptyenv())
+  args<-function()list(project_id=input$project,version_id=input$version)
+  reviews<-shiny::reactive({
+    state<-review()
+    Filter(function(i)i$id %in% state$dashboard_ids,state$items)
+  })
+  active<-shiny::reactive({
+    items<-reviews()
+    matching<-Filter(function(i)identical(i$id,selection()),items)
+    if(length(matching))matching[[1L]] else if(length(items))items[[1L]]
+  })
+  input_id<-function(item)web_c2_hash(list(args(),item$id,item$latest$id,item$working_draft$id))
+  busy_error<-function(e) {
+    if(identical(e$code,"STALE_UPSTREAM_VERSION")) {
+      review(tryCatch(read_review(),error=function(e)NULL))
+      "Another review was saved or the evidence changed. Check the latest item."
+    } else if(inherits(e,"srma_web_error"))conditionMessage(e) else "Could not save. Please try again."
+  }
+  choices<-c("Choose a decision"="","Agree"="CONFIRM","Request change"="MODIFY","Defer"="DEFER",
+    "Propose correction"="PROPOSE_CORRECTION","Not applicable"="NOT_APPLICABLE")
+  label<-function(value) {
+    selected<-names(choices)[match(srma_qc_one(value),unname(choices))]
+    if(is.na(selected) || !nzchar(srma_qc_one(value)))"Not reviewed" else selected
+  }
+  pages<-c("Human Review Required"="Open review plan","Screening / Evidence"="Open studies",
+    "Manuscript"="Open manuscript")
+  shiny::observeEvent(input$srma_qc_review_select,selection(input$srma_qc_review_select))
+  move<-function(amount) {
+    items<-reviews()
+    if(!length(items))return()
+    position<-match(active()$id,vapply(items,function(i)i$id,character(1)))
+    selection(items[[max(1L,min(length(items),position+amount))]]$id)
+  }
+  shiny::observeEvent(input$srma_qc_review_previous,move(-1L))
+  shiny::observeEvent(input$srma_qc_review_next,move(1L))
+  shiny::observeEvent(input$srma_qc_review_next_open,{
+    needs<-Filter(function(i)is.null(i$latest) || identical(i$latest$decision,"DEFER"),reviews())
+    if(length(needs))selection(needs[[1L]]$id)
+  })
+  shiny::observeEvent(input$srma_qc_review_open_gate,{
+    page<-active()$page
+    if(is.character(page) && page %in% names(pages))shiny::updateTabsetPanel(session,"page",selected=page)
+  })
+  form<-function(mode) {
+    i<-active()
+    web_assert(is.list(i) && identical(input$srma_qc_review_binding,input_id(i)),
+      "The selected review changed. Reopen the item.","STALE_UPSTREAM_VERSION")
+    # A new card's file input has a different binding. Shiny retains old
+    # inputs until the replacement frame arrives, so never reuse them by ID.
+    upload<-input[[paste0("srma_qc_review_file_",substr(input_id(i),1L,24L))]]
+    c(args(),list(item_id=i$id,mode=mode,expected_event=srma_qc_one(i$latest$id),
+      expected_draft=srma_qc_one(i$working_draft$id),decision=srma_qc_one(input$srma_qc_review_decision),
+      text=srma_qc_one(input$srma_qc_review_text),reason=srma_qc_one(input$srma_qc_review_reason),
+      comment=srma_qc_one(input$srma_qc_review_comment),upload=upload))
+  }
+  save_review<-function(a) {
+    result<-tryCatch(request("qc_confirmation_save",a),error=identity)
+    if(inherits(result,"error"))return(notice(busy_error(result)))
+    review(tryCatch(read_review(),error=function(e)NULL))
+    if(identical(a$mode,"SUBMIT"))refresh_r40()
+    notice(if(a$mode=="DRAFT")"Draft saved." else "Review submitted. Final approval follows the approval step for that evidence.")
+  }
+  shiny::observeEvent(input$srma_qc_review_save_draft,{
+    a<-tryCatch(form("DRAFT"),error=identity)
+    if(inherits(a,"error"))notice(busy_error(a)) else save_review(a)
+  })
+  validate_form<-function(a) {
+    if(!nzchar(a$decision))return("Choose a decision.")
+    if(a$decision=="MODIFY" && !nzchar(a$text))return("Enter the change.")
+    if(a$decision %in% c("MODIFY","DEFER","NOT_APPLICABLE") && !nzchar(a$reason))return("Enter the reason for your decision.")
+    ""
+  }
+  shiny::observeEvent(input$srma_qc_review_preview,{
+    a<-tryCatch(form("SUBMIT"),error=identity)
+    if(inherits(a,"error"))return(notice(busy_error(a)))
+    message<-validate_form(a)
+    if(nzchar(message))return(notice(message))
+    submission(a)
+    shiny::showModal(shiny::modalDialog(title="Confirm submission",
+      shiny::tags$strong(active()$title),shiny::p(label(a$decision)),
+      lapply(Filter(nzchar,c(a$text,a$reason,a$comment)),shiny::p),
+      if(!is.null(a$upload))shiny::p(a$upload$name),
+      footer=shiny::tagList(shiny::modalButton("Back"),shiny::actionButton("srma_qc_review_send","Submit",
+        class="btn-primary"))))
+  })
+  shiny::observeEvent(input$srma_qc_review_send,{
+    a<-submission()
+    submission(NULL)
+    shiny::removeModal()
+    if(is.null(a))return()
+    if(!identical(a$project_id,input$project) || !identical(a$version_id,input$version))
+      return(notice("The selected review version changed. Check the new item."))
+    save_review(a)
+  })
+  select_saved_version<-function(result) {
+    if(!nzchar(srma_qc_one(result$version_id)))return(FALSE)
+    project<-input$project
+    view<-tryCatch(request("view",list(project_id=project)),error=function(e)NULL)
+    if(!result$version_id %in% view$versions$id)return(FALSE)
+    shiny::updateSelectInput(session,"version",
+      choices=setNames(view$versions$id,paste("Version",view$versions$version)),selected=result$version_id)
+    TRUE
+  }
+  shiny::observeEvent(input$srma_qc_confirmation_apply,{
+    i<-active()
+    if(!identical(input$srma_qc_review_binding,input_id(i)))return()
+    answer<-tryCatch(request("qc_confirmation_apply",c(args(),list(item_id=i$id,
+      choice_id=srma_qc_one(input$srma_qc_confirmation_choice),expected_event=srma_qc_one(i$latest$id)))),error=identity)
+    if(inherits(answer,"error"))return(notice(busy_error(answer)))
+    if(select_saved_version(answer))shiny::updateTabsetPanel(session,"page",selected="Screening / Evidence")
+    review(tryCatch(read_review(),error=function(e)NULL))
+    refresh_r40()
+    notice("A new evidence draft was created. Verify it independently under Studies.")
+  })
+  pdf_url<-function(a,page) {
+    if(!nzchar(srma_qc_one(a$report)) || !srma_qc_link_sha(a$sha256) || !is.function(session$registerDataObj))return(NULL)
+    data<-c(args(),list(report=a$report,sha256=a$sha256))
+    key<-paste0("qc-pdf-",web_c2_hash(data))
+    if(!exists(key,pdf_links,inherits=FALSE))
+      assign(key,session$registerDataObj(key,data,function(data,req) {
+        response<-getFromNamespace("httpResponse","shiny")
+        path<-tryCatch(shiny::isolate(request("qc_review_pdf",data)),error=function(e)NULL)
+        if(is.null(path))return(response(404L,"text/plain","PDF unavailable"))
+        response(200L,"application/pdf",readBin(path,"raw",file.info(path)$size),
+          list("Cache-Control"="private, no-store","Content-Disposition"="inline",
+            "X-Content-Type-Options"="nosniff"))
+      }),pdf_links)
+    paste0(get(key,pdf_links,inherits=FALSE),"#page=",page)
+  }
+  output$srma_qc_review_metrics<-shiny::renderUI({
+    entries<-reviews()
+    approved<-length(review()$reused)
+    decisions<-vapply(entries,function(i)srma_qc_one(i$latest$decision),character(1))
+    checks<-r40()
+    rules<-checks$rule_matrix
+    required<-sum(vapply(rules,function(r)identical(r$applicability,"REQUIRED") &&
+      identical(r$result,"NOT_ASSESSED"),logical(1)))
+    counts<-c("All items"=length(entries)+approved,"Earlier approvals reused"=approved,
+      "Agreed"=sum(decisions=="CONFIRM"),"Request change"=sum(decisions %in% c("MODIFY","PROPOSE_CORRECTION","NOT_APPLICABLE")),
+      "Deferred"=sum(decisions=="DEFER"),"Not reviewed"=sum(!nzchar(decisions)),
+      "Manuscript approved"=as.integer(identical(checks$manuscript_stage,"APPROVED")),
+      "Required checks pending"=if(length(rules))as.character(required) else "Checking",
+      "Final submission"=if(isTRUE(checks$integration$SUBMISSION_READY))"Ready" else "Blocked")
+    shiny::tags$dl(class="srma-review-metrics",lapply(names(counts),function(k)
+      shiny::div(shiny::tags$dt(k),shiny::tags$dd(counts[[k]]))))
+  })
+  output$srma_qc_review_author<-shiny::renderUI({
+    checks<-r40()
+    if(!identical(checks$manuscript_stage,"REVIEW_REQUIRED"))return(NULL)
+    if(!isTRUE(checks$integration$R40_VALIDATION_COMPLETE))
+      return(shiny::p("Final manuscript approval opens when the required checks are complete."))
+    shiny::tags$details(shiny::tags$summary("Approve final manuscript"),
+      shiny::checkboxInput("srma_qc_author_confirm","I reviewed the final manuscript and its evidence."),
+      shiny::textAreaInput("srma_qc_author_reason","Reason for final approval",rows=2),
+      shiny::actionButton("srma_qc_author_approve","Approve"))
+  })
+  shiny::observeEvent(input$srma_qc_author_approve,{
+    answer<-tryCatch(request("manuscript_approve",c(args(),list(confirmed=isTRUE(input$srma_qc_author_confirm),
+      rationale=srma_qc_one(input$srma_qc_author_reason)))),error=identity)
+    if(inherits(answer,"error"))return(notice(busy_error(answer)))
+    selected<-select_saved_version(answer)
+    notice(if(selected)"Approval saved. Checking the new manuscript version." else
+      "Approval saved. Select the new manuscript version to check it.")
+  })
+  output$srma_qc_confirmation_notice<-shiny::renderText(notice())
+  output$srma_qc_confirmation_ui<-shiny::renderUI({
+    state<-review()
+    if(!is.list(state))return(NULL)
+    entries<-reviews(); item<-active()
+    reused_labels<-c(selection="Final study selection",outcomes="Outcome harmonization",protocol="Protocol",
+      registration="Registration",rob="Risk of bias",certainty="Certainty of evidence",prisma="PRISMA",references="References")
+    header<-shiny::tagList(shiny::tags$style(shiny::HTML(
+      ".srma-review-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:12px 0}.srma-review-metrics>div{background:#f1f5f9;padding:10px;border-radius:6px}.srma-review-metrics dt{font-size:12px;color:#475569}.srma-review-metrics dd{margin:4px 0 0;font-size:18px;font-weight:700}.srma-review-step{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0}.srma-review-card{border:1px solid #cbd5e1;padding:16px;border-radius:8px;margin:8px 0 12px}.srma-review-card details{margin:8px 0}.srma-review-card pre{max-height:280px;white-space:pre-wrap;overflow:auto}")),
+      shiny::tags$h3("Researcher Review & Approval"),
+      shiny::uiOutput("srma_qc_review_metrics"),shiny::uiOutput("srma_qc_review_author"),
+      if(length(state$reused))shiny::tags$details(shiny::tags$summary("Reused approvals"),
+        shiny::tags$ul(lapply(names(state$reused),function(k) {
+          a<-state$reused[[k]]
+          shiny::tags$li(paste(reused_labels[[k]],"· approved",
+            if(length(a$decision_version$version))paste("· Version",a$decision_version$version)),
+            if(length(a$source))shiny::tags$details(shiny::tags$summary("Approval details"),
+              shiny::tags$pre(as.character(jsonlite::toJSON(a[c("source","decision_version","provenance")],
+                auto_unbox=TRUE,pretty=TRUE)))))
+        }))))
+    if(!length(entries))return(shiny::tagList(header,shiny::p("No items need review.")))
+    ids<-vapply(entries,function(i)i$id,character(1))
+    saved<-item$latest
+    draft<-item$working_draft
+    working<-if(is.list(draft) && identical(draft$prior_event,srma_qc_one(saved$id)))draft$input else saved$review$input
+    if(is.null(working) && is.list(saved))working<-list(decision=saved$decision,text=saved$text)
+    study_card<-!is.null(item$study_binding)
+    notes<-c(if(!study_card)item$review_notes,lapply(item$sources,function(a)list(excerpt=a$excerpt)),
+      unlist(lapply(item$sources,function(a) {
+        sections<-c(list(a),a$supplements)
+        if(length(a$comparator_match))
+          sections[[1L]]$matches<-c(list(a$comparator_match),a$matches)
+        if(!length(sections[[1L]]$matches) && isTRUE(a$pdf_verified))
+          sections[[1L]]$matches<-list(list(page=1L))
+        if(!study_card && !length(a$matches) && !length(a$supplements) && srma_qc_link_sha(a$sha256))
+          return(list(list(report=a$report,study=a$study,sha256=a$sha256,page=1L)))
+        unlist(lapply(sections,function(s)lapply(s$matches,function(m)
+          list(report=s$report,study=a$study,sha256=s$sha256,page=m$page,excerpt=m$excerpt))),recursive=FALSE)
+      }),recursive=FALSE))
+    snippets<-lapply(head(Filter(function(a)nzchar(srma_qc_one(a$excerpt)) || length(a$page),notes),16L),function(a) {
+      url<-if(length(a$page))pdf_url(a,a$page)
+      shiny::tags$li(if(length(url))shiny::tags$a(href=url,target="_blank",rel="noopener",
+        paste(Filter(nzchar,c(srma_qc_one(a$study),paste0("Source PDF · p. ",a$page))),collapse=" · ")),
+        if(nzchar(srma_qc_one(a$excerpt)))shiny::p(a$excerpt))
+    })
+    revisable<-!isTRUE(item$review_only) && identical(saved$decision,"MODIFY") &&
+      !any(vapply(state$followup,function(f)identical(f$decision_id,saved$id),logical(1)))
+    revisions<-if(revisable)web_qc_bound_revision_choices(item)
+    shiny::tagList(header,
+      shiny::selectInput("srma_qc_review_select","Review item",setNames(ids,vapply(entries,function(i)i$title,character(1))),
+        selected=item$id,selectize=FALSE),
+      shiny::div(class="srma-review-step",shiny::actionButton("srma_qc_review_previous","Previous"),
+        shiny::span(paste(match(item$id,ids),"/",length(ids))),shiny::actionButton("srma_qc_review_next","Next"),
+        shiny::actionButton("srma_qc_review_next_open","Next open item")),
+      shiny::tags$section(class="srma-review-card",shiny::tags$h4(item$title),shiny::p(item$question),
+        shiny::p(item$proposal),
+        if(identical(item$source_ready,FALSE))shiny::p(role="status",
+          "Could not link this item to its study, outcome or PDF. You can defer your decision."),
+        if(study_card && length(item$review_notes))shiny::tags$details(shiny::tags$summary("Saved comparator notes"),
+          lapply(item$review_notes,function(n)shiny::p(n$excerpt))),
+        if(study_card)lapply(item$sources,function(a) {
+          if(length(a$unlocated_outcomes))shiny::p("Outcome wording not found in the PDF text:",
+            paste(unlist(a$unlocated_outcomes,use.names=FALSE),collapse=" · "))
+          else if(!identical(a$reader_state,"TEXT_EXTRACTED"))shiny::p("The PDF text could not be searched automatically.")
+        }),
+        if(length(item$canonical_state))shiny::tags$small(paste("Evidence approval ·",item$canonical_state)),
+        if(length(snippets))shiny::tags$details(shiny::tags$summary("Source text and pages"),shiny::tags$ul(snippets)),
+        shiny::tags$details(shiny::tags$summary("Evidence source and version"),
+          shiny::tags$pre(as.character(jsonlite::toJSON(list(binding=saved$binding %||b2% state$binding,
+            sources=item$sources),auto_unbox=TRUE,pretty=TRUE)))),
+        if(!is.null(saved))shiny::tags$details(shiny::tags$summary(paste("Previous submission ·",label(saved$decision))),
+          shiny::p(paste(saved$actor,saved$at)),shiny::p(saved$text),
+          shiny::p(saved$review$input$reason),shiny::p(saved$review$input$comment)),
+        if(!is.null(item$page) && item$page %in% names(pages))
+          shiny::actionButton("srma_qc_review_open_gate",pages[[item$page]]),
+        shiny::div(style="display:none",shiny::textInput("srma_qc_review_binding",NULL,input_id(item))),
+        shiny::selectInput("srma_qc_review_decision","Your decision",
+          if(identical(item$source_ready,FALSE))choices[choices %in% c("","DEFER")] else
+            if(isTRUE(item$allow_na))choices else choices[choices!="NOT_APPLICABLE"],
+          selected=srma_qc_one(working$decision),selectize=FALSE),
+        shiny::textAreaInput("srma_qc_review_text","Change to make",value=srma_qc_one(working$text),rows=2),
+        shiny::textAreaInput("srma_qc_review_reason","Reason for change or deferral",value=srma_qc_one(working$reason),rows=2),
+        shiny::textAreaInput("srma_qc_review_comment","Additional evidence or comments",value=srma_qc_one(working$comment),rows=2),
+        if(length(working$attachment$name))shiny::p(paste("Attached PDF ·",working$attachment$name)),
+        shiny::fileInput(paste0("srma_qc_review_file_",substr(input_id(item),1L,24L)),"Attach supporting PDF",accept=".pdf"),
+        shiny::uiOutput("srma_qc_review_hint"),
+        shiny::actionButton("srma_qc_review_save_draft","Save draft"),
+        shiny::actionButton("srma_qc_review_preview","Review and submit",class="btn-primary"),
+        if(length(revisions))shiny::tagList(
+          shiny::selectInput("srma_qc_confirmation_choice","Source text to link to a new evidence draft",
+            choices=c("Choose source location"="",setNames(names(revisions),vapply(revisions,function(r)
+              paste0(r$report," · PDF p. ",r$page," · ",substr(r$excerpt,1L,95L)),character(1))))),
+          shiny::actionButton("srma_qc_confirmation_apply","Apply to a new evidence draft"))))
+  })
+  output$srma_qc_review_hint<-shiny::renderUI({
+    decision<-srma_qc_one(input$srma_qc_review_decision)
+    if(decision %in% c("MODIFY","DEFER","NOT_APPLICABLE"))shiny::tags$small(
+      if(decision=="MODIFY")"Enter the change and the reason." else "Enter the reason for your decision.")
+  })
+}
+srma_qc_researcher_review <- function(q,z,show_questions=TRUE) {
+  if(is.null(q))return(htmltools::tags$p("No saved review for this manuscript."))
+  if(!is.null(q$error))return(htmltools::tags$p("Saved review results could not be opened. Ask your administrator."))
   issues<-c(srma_qc_link_list(q$checks),srma_qc_link_list(q$ai$checks))
   remaining<-sum(vapply(issues,function(t)
     srma_qc_one(t$status) %in% c("BLOCKED","WARNING","NOT_ASSESSED"),logical(1)))
   saved<-if(identical(q$status,"BLOCKED"))
-    htmltools::tags$p(sprintf("저장된 검토 사항 %d건 · 최종 제출 차단",remaining))
-  if(is.null(z))return(htmltools::tagList(saved,htmltools::tags$p("기존 자료를 자동으로 확인하고 있습니다.")))
+    htmltools::tags$p(sprintf("%d saved review items · final submission blocked",remaining))
+  if(is.null(z))return(htmltools::tagList(saved,htmltools::tags$p("Checking existing data automatically.")))
   if(!is.null(z$error))return(htmltools::tagList(saved,
-    htmltools::tags$p("추가 자료 확인에 문제가 있습니다. 운영자 진단을 확인해 주세요.")))
+    htmltools::tags$p("There was a problem checking additional data. Ask your administrator.")))
   questions<-unique(Filter(nzchar,vapply(z$findings,function(t)
     srma_qc_one(t$question),character(1))))
-  message<-if(length(questions))"연구자 판단 필요. 기존 검토 결과에 제출 전 확인 사항이 남아 있습니다." else
-    if(remaining>0L || !identical(q$status,"PASS"))"제출 전 확인할 사항이 남아 있습니다. 운영자 진단에서 확인할 수 있습니다." else
-      "기존 자료 자동 확인 완료. 최종 제출에는 별도 승인이 필요합니다."
+  message<-if(length(questions))"Your judgement is needed: some items remain before submission." else
+    if(remaining>0L || !identical(q$status,"PASS"))"Some items remain before submission. See Administrator tools for details." else
+      "Existing data checked automatically. Final submission needs your approval."
   htmltools::tagList(saved,htmltools::tags$p(message),
-    if(length(questions))htmltools::tags$ul(lapply(questions,htmltools::tags$li)))
+    if(show_questions && length(questions))htmltools::tags$ul(lapply(questions,htmltools::tags$li)))
 }
 srma_qc_attach <- function(input,output,session,request,settings,con) {
   report<-shiny::reactiveVal(NULL)
   reconciliation<-shiny::reactiveVal(NULL)
   autolink<-shiny::reactiveVal(NULL)
+  confirmation<-shiny::reactiveVal(NULL)
+  confirmation_notice<-shiny::reactiveVal("")
   diagnostic<-shiny::reactiveVal(NULL)
   busy<-shiny::reactiveVal(FALSE)
   # Isolate diagnostics from manuscript/AI generation. Report the failed phase
@@ -1680,7 +2093,7 @@ srma_qc_attach <- function(input,output,session,request,settings,con) {
   })
   output$srma_qc_target<-shiny::renderText({
     pid<-srma_qc_one(input$project);vid<-srma_qc_one(input$version)
-    if(!nzchar(pid)||!nzchar(vid))return("Dashboard에서 Manuscript Version을 선택하세요.")
+    if(!nzchar(pid)||!nzchar(vid))return("Select a manuscript version on the Dashboard.")
     tryCatch({
       v<-web_query(con,"SELECT version FROM project_versions WHERE id=?v AND project_id=?p",
         v=vid,p=pid)
@@ -1744,11 +2157,33 @@ srma_qc_attach <- function(input,output,session,request,settings,con) {
       snap<-srma_qc_link_snapshot(packet,x,pid,vid)
       key<-srma_qc_report_key(pol,pid,vid,x)
       srma_qc_link_cached(settings,key,rec,q,x,pol,pid,vid,num,snap)
-    },error=function(e)list(error="현재 자료를 자동으로 확인할 수 없습니다. 기존 QC 결과는 보존됩니다."))
+    },error=function(e)list(error="Current data cannot be checked automatically. Earlier check results are kept."))
     autolink(result)
   },ignoreInit=FALSE)
   shiny::observeEvent(input$srma_qc_downloads,{
     shiny::updateTabsetPanel(session,"page",selected="Download Center")
+  })
+  read_confirmation<-function()request("qc_confirmation",list(
+    project_id=input$project,version_id=input$version))
+  shiny::observeEvent(list(autolink(),input$page),{
+    confirmation(NULL)
+    confirmation_notice("")
+    z<-autolink()
+    if(!identical(input$page,"Final QC") || !is.list(z) || !is.null(z$error))return()
+    confirmation(tryCatch(read_confirmation(),error=function(e)NULL))
+  })
+  srma_qc_review_attach(input,output,session,request,confirmation,confirmation_notice,read_confirmation,
+    function()r40_state(),function()refresh_r40())
+  output$srma_qc_confirmation_history<-shiny::renderText({
+    state<-confirmation()
+    if(!is.list(state))return("")
+    technical<-lapply(state$items,function(i)list(review_notes=i$review_notes,sources=lapply(i$sources,function(s) {
+      info<-s[c("report","study","sha256","state","reader_state","pages_searched","registered_supplements","supplements")]
+      info$comparisons<-lapply(s$matches,function(m)m[c("page","section","source_comparison")])
+      info
+    })))
+    as.character(jsonlite::toJSON(c(state[c("drafts","history","followup","decision_package")],list(sources=technical)),
+      auto_unbox=TRUE,null="null",pretty=TRUE))
   })
   output$srma_qc_retry_ui<-shiny::renderUI({
     x<-report()
@@ -1809,7 +2244,7 @@ srma_qc_attach <- function(input,output,session,request,settings,con) {
         if(!isTRUE(force) && file.exists(cache)) {
           saved<-tryCatch(jsonlite::read_json(cache,simplifyVector=FALSE),error=function(e)NULL)
           if(srma_qc_cached_ai_valid(saved,key,policy,pid,number,x)) {
-            ai<-saved$ai;notice<-"Version-bound QC result reused; no new AI call."
+            ai<-saved$ai;notice<-"Saved check result for this version reused; no new AI call."
             completion$cached <<- TRUE
           }
         }
@@ -1820,7 +2255,7 @@ srma_qc_attach <- function(input,output,session,request,settings,con) {
           if(!isTRUE(force) && file.exists(cache)) {
             saved<-tryCatch(jsonlite::read_json(cache,simplifyVector=FALSE),error=function(e)NULL)
             if(srma_qc_cached_ai_valid(saved,key,policy,pid,number,x)) {
-              ai<-saved$ai;notice<-"Version-bound QC result reused; no new AI call."
+              ai<-saved$ai;notice<-"Saved check result for this version reused; no new AI call."
               completion$cached <<- TRUE
             }
           }
@@ -1837,7 +2272,7 @@ srma_qc_attach <- function(input,output,session,request,settings,con) {
               tmp<-tempfile(".qc-",tmpdir=dirname(cache),fileext=".json")
               jsonlite::write_json(record,tmp,auto_unbox=TRUE,null="null",na="null",pretty=TRUE)
               if(file.exists(cache))unlink(tmp) else if(!file.rename(tmp,cache)) {
-                unlink(tmp);notice<-"AI QC completed but its immutable cache could not be saved."
+                unlink(tmp);notice<-"AI check finished, but its result could not be saved."
               }
             }
           }
@@ -1862,8 +2297,8 @@ srma_qc_attach <- function(input,output,session,request,settings,con) {
   shiny::observeEvent(input$srma_qc_retry,{srma_qc_execute(force=TRUE)})
   output$srma_qc_summary<-shiny::renderUI({
     x<-report()
-    if(is.null(x))return(shiny::p("선택한 원고의 검토 결과가 없습니다."))
-    if(!is.null(x$error))return(shiny::p("검토 결과를 불러올 수 없습니다. ",x$error))
+    if(is.null(x))return(shiny::p("No review results for the selected manuscript."))
+    if(!is.null(x$error))return(shiny::p("Review results could not be loaded. ",x$error))
     items<-c(if(is.list(x$checks))x$checks else list(),
       if(is.list(x$ai)&&is.list(x$ai$checks))x$ai$checks else list())
     issues<-Filter(is.list,items)
@@ -1880,18 +2315,18 @@ srma_qc_attach <- function(input,output,session,request,settings,con) {
     }
     shiny::tagList(
       shiny::tags$p(shiny::tags$strong(paste0("Version ",x$number)),
-        " — ",if(status=="PASS")"자동 검토 완료" else
-          "논문 제출 전에 확인할 사항이 있습니다."),
-      shiny::tags$p(paste0("필수 확인 ",blocked,"건 · 전체 검토사항 ",remaining,"건"),
+        " — ",if(status=="PASS")"Automatic check complete" else
+          "Some items need checking before submission."),
+      shiny::tags$p(paste0("Required: ",blocked," · all items: ",remaining),
         style="font-size:13px;color:#475569;"),
       if(length(issues))shiny::tags$details(class="srma-qc-detail",
-        shiny::tags$summary("전체 과학적 검토 내역 보기"),
+        shiny::tags$summary("Show all check details"),
         shiny::tags$ul(lapply(issues,detail)),
         shiny::tags$p("Policy SHA-256: ",srma_qc_one(x$policy),
           style="font-size:11px;color:#64748b;")) else NULL)
   })
   output$srma_qc_autolink_ui<-shiny::renderUI({
-    srma_qc_researcher_review(report(),autolink())
+    srma_qc_researcher_review(report(),autolink(),show_questions=!is.list(confirmation()))
   })
   output$srma_qc_link_diagnostics<-shiny::renderUI({
     z<-autolink()
@@ -1900,8 +2335,35 @@ srma_qc_attach <- function(input,output,session,request,settings,con) {
     shiny::tagList(
       shiny::tags$ul(lapply(z$findings,function(t)
         shiny::tags$li(t$label," / ",t$evidence_state," / ",t$approval," / ",t$source_kind))),
-      shiny::tags$pre(as.character(jsonlite::toJSON(z$provenance,
+      shiny::tags$pre(as.character(jsonlite::toJSON(list(evidence=z$provenance,applicability=z$adaptive),
         auto_unbox=TRUE,null="null",pretty=TRUE))))
+  })
+  r40_state<-shiny::reactiveVal(NULL)
+  r40_args<-function()list(project_id=input$project,version_id=input$version)
+  refresh_r40<-function(action="r40_status")r40_state(tryCatch(
+    request(action,r40_args()),error=function(e)list(error="Cannot check the status of the selected version.")))
+  shiny::observeEvent(list(input$page,input$project,input$version),{
+    r40_state(NULL)
+    if(identical(input$page,"Final QC") && nzchar(srma_qc_one(input$project)) && nzchar(srma_qc_one(input$version)))
+      refresh_r40()
+  },ignoreInit=FALSE)
+  shiny::observeEvent(input$srma_r40_start,refresh_r40("r40_start"))
+  shiny::observeEvent(input$srma_r40_bound_start,refresh_r40("r40_bound_start"))
+  shiny::observeEvent(input$srma_r40_refresh,refresh_r40())
+  output$srma_r40_inspection_ui<-shiny::renderUI({
+    z<-r40_state()
+    if(!is.list(z))return(NULL)
+    if(!is.null(z$error))return(shiny::tags$p(z$error))
+    shiny::tags$details(class="srma-qc-detail",
+      shiny::tags$summary("Numbers and citations check"),
+      if(identical(z$manuscript_stage,"APPROVED") && !identical(z$registration,"REUSED"))
+        shiny::actionButton("srma_r40_start","Check numbers and citations"),
+      if(isTRUE(z$bound_ready) && !isTRUE(z$integration$R40_VALIDATION_COMPLETE) &&
+         (identical(z$bound_worker$registration,"NOT_REGISTERED") ||
+          identical(z$bound_worker$execution,"USER_ACTION_REQUIRED")))
+        shiny::actionButton("srma_r40_bound_start","Check inputs and automatic verification"),
+      shiny::actionButton("srma_r40_refresh","Refresh status"),
+      shiny::tags$pre(as.character(jsonlite::toJSON(z,auto_unbox=TRUE,null="null",pretty=TRUE))))
   })
   output$srma_qc_reconciliation_ui<-shiny::renderUI({
     rec<-reconciliation()

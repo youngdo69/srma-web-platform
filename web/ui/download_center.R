@@ -18,7 +18,7 @@ web_c4_server <- function(input, output, session, request, safe, notice, refresh
 
   gate_label <- function(name) switch(name,
     POSTGRESQL = "Production database check",
-    CANONICAL_RUNTIME = "Canonical analysis environment",
+    CANONICAL_RUNTIME = "Analysis environment",
     SCIENTIFIC_PROVIDER = "Scientific provider check",
     AI = "AI provider check",
     MANUSCRIPT_PROVIDER = "Manuscript provider check",
@@ -38,7 +38,7 @@ web_c4_server <- function(input, output, session, request, safe, notice, refresh
 
   load_packages <- function(selected = NULL) {
     x <- request("release_package_list", list(project_id = input$project)); packages(x)
-    labels <- if (nrow(x)) paste(ifelse(x$current, "Current lineage", "Historical"), substr(x$package_checksum, 1, 12), x$created_at) else character()
+    labels <- if (nrow(x)) paste(ifelse(x$current, "Current version history", "Historical"), substr(x$package_checksum, 1, 12), x$created_at) else character()
     shiny::updateSelectInput(session, "release_package", choices = if (nrow(x)) setNames(x$id, labels) else character(), selected = selected %||b2% shiny::isolate(input$release_package))
     invisible(x)
   }
@@ -99,7 +99,7 @@ web_c4_server <- function(input, output, session, request, safe, notice, refresh
     built <- request("release_build", list(project_id = input$project, qc_id = input$release_qc))
     if (!is.null(built)) {
       load_packages(built$package_id)
-      notice(if (isTRUE(built$reused)) "The identical final package already exists and has been selected." else "Final release package created from the exact approved lineage.")
+      notice(if (isTRUE(built$reused)) "The identical final package already exists and has been selected." else "Final package created from the approved versions.")
     }
   }))
 
@@ -108,7 +108,7 @@ web_c4_server <- function(input, output, session, request, safe, notice, refresh
     if (is.null(x)) return("Select a reviewed Final QC version to see its downloads.")
     if (!isTRUE(x$current)) return("This is a historical reviewed version. Its files remain available for audit, but it cannot be used for a new final package.")
     if (isTRUE(x$release_eligible)) return("All mandatory release checks are complete. The final package can be created.")
-    "Your reviewed manuscript and outputs are available below. Final-package creation is still blocked by one or more operating-environment checks."
+    "Your reviewed manuscript and files are available below. The final package is not available yet because the service setup is not finished."
   })
 
   output$release_next_step <- shiny::renderUI({
@@ -118,12 +118,12 @@ web_c4_server <- function(input, output, session, request, safe, notice, refresh
     optional <- setdiff(names(x$external)[unlist(x$external) != "ACCEPTED"], mandatory)
     blocks <- list()
     if (length(blocking)) blocks <- c(blocks, list(shiny::div(class = "alert alert-warning",
-      shiny::strong("Before a final release package can be created:"),
-      shiny::tags$ul(lapply(blocking, function(n) shiny::tags$li(gate_label(n)))))))
+      "The final package needs the service setup to be finished. Ask your administrator. You can still download each approved file below.")))
     if (!length(blocking) && isTRUE(x$release_eligible)) blocks <- c(blocks, list(shiny::div(class = "alert alert-success", "All mandatory release checks are complete.")))
-    if (length(optional)) blocks <- c(blocks, list(shiny::div(class = "alert alert-light",
-      "Additional provider checks remain pending for workflows that use those services: ",
-      paste(vapply(optional, gate_label, character(1)), collapse = ", "), ".")))
+    pending <- c(blocking, optional)
+    if (length(pending)) blocks <- c(blocks, list(srma_details(label = "Administrator information",
+      shiny::tags$ul(lapply(pending, function(n) shiny::tags$li(paste0(gate_label(n),
+        if (n %in% mandatory) " (required for the final package)" else " (only for workflows that use it)")))))))
     shiny::tagList(blocks)
   })
 
@@ -144,10 +144,10 @@ web_c4_server <- function(input, output, session, request, safe, notice, refresh
     x <- catalog()
     if (is.null(x)) return(NULL)
     if (!isTRUE(x$current)) return(shiny::div(class = "alert alert-secondary", "Historical versions cannot create a new final package."))
-    if (!isTRUE(x$release_eligible)) return(shiny::div(class = "alert alert-secondary", "Final package unavailable until the checks listed above are completed. Individual approved files can still be downloaded."))
+    if (!isTRUE(x$release_eligible)) return(shiny::div(class = "alert alert-secondary", "The final package is not available yet. Individual approved files can still be downloaded."))
     shiny::tagList(
       shiny::actionButton("release_build", "Create final release package", class = "btn-primary"),
-      shiny::p("The package contains only registered, checksum-verified files from this exact approved lineage."))
+      shiny::p("The package contains only verified files from the approved versions."))
   })
 
   output$release_item_download <- shiny::downloadHandler(

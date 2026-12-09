@@ -1,11 +1,16 @@
 # Canonical publication functions run in the existing isolated worker subprocess.
 web_c2_canonical <- function(request,config,paths,root,input_manifest) {
+ source(file.path(request$engine_root,"web/R/statistical_methods.R"),
+   local=environment(web_c2_canonical),encoding="UTF-8")
+ source(file.path(request$engine_root,"web/R/manuscript_revision.R"),local=environment(web_c2_canonical),encoding="UTF-8")
  x<-web_c2_read(root);engine<-request$engine_root
  web_assert(web_c2_hash(x$source)==x$source_sha256&&web_c2_hash(x$source$references)==x$reference_sha256,"Manuscript source checksum mismatch.")
  for(a in x$source$artifacts)web_assert(web_sha(web_inside(file.path(root,a$path),root))==a$sha256,"Selected artifact checksum mismatch.")
  out<-file.path(root,"results/web_manuscript");unlink(out,recursive=TRUE);dir.create(out,recursive=TRUE)
  result<-list(version_id=request$version_id,manuscript_id=x$manuscript_id,source_sha256=x$source_sha256,reference_sha256=x$reference_sha256,evidence_version=x$evidence_version,route=x$source$route %||b2% "QUANTITATIVE",source_digest=x$source$narrative$source_digest %||b2% "",analyses=as.list(names(x$source$analyses)),artifacts=x$source$artifacts,content_sha256=web_c2_hash(x$sections),job_id=request$job_id,engine=request$engine_version,created_at=web_now(),generator_sha256=web_sha(file.path(engine,"web/adapter/manuscript.R")))
- if(request$action=="generate_manuscript_section") {
+ if(identical(request$action,"generate_manuscript_docx") && is.list(x$revision)) {
+  result<-web_revision_render(root,out,x,result,engine)
+ } else if(request$action=="generate_manuscript_section") {
   web_assert(nzchar(Sys.getenv("OPENAI_API_KEY")),"AI unavailable; use Human entry.","PROVIDER_UNAVAILABLE")
   e<-web_c2_defs(engine,39);e$model_name<-x$generation$model;e$openai_api_key<-Sys.getenv("OPENAI_API_KEY")
   # Canonical API helper writes raw responses only to private temporary space, destroyed on exit.
@@ -41,10 +46,11 @@ web_c2_canonical <- function(request,config,paths,root,input_manifest) {
           timepoint=a$plan$timepoint,summary=a$result$summary))
     }
   }
-  if(k=="Methods")bounded$methods<-if(identical(x$source$route,"NARRATIVE"))
-    list(route="NARRATIVE",pooled_effects=FALSE,
-      human_verified_pdf_results=length(x$source$narrative$rows)) else
-    lapply(x$source$analyses,function(a)list(role=a$plan$role,methods=a$plan$methods))
+  if(k=="Methods") {
+    web_assert(identical(x$source$statistical_methods$status,"PASS"),
+      "Complete the source-bound statistical methods evidence before AI drafting.","USER_ACTION_REQUIRED")
+    bounded$methods<-web_stat_methods_facts(x$source$statistical_methods,x$evidence_version)
+  }
   web_assert(nchar(as.character(web_json(bounded)))<=100000,
     "Source package exceeds the bounded drafting budget. Use Human drafting.","USER_ACTION_REQUIRED")
   general_prompt<-paste(
@@ -75,8 +81,18 @@ web_c2_canonical <- function(request,config,paths,root,input_manifest) {
     "Write a focused scholarly Introduction covering background, key prior evidence,",
     "unresolved gap and precise research objective, with adequate unique verified citations.",
     "Do not import the current review results into the Introduction.")
+  if(k=="Methods")general_prompt<-paste(general_prompt,
+    "Write publication-ready statistical methods for every supplied outcome and design using the executed method records.",
+    "Use the {{FACT:key}} token for every supplied methods record. Write focused surrounding prose without repeating or changing the method facts.",
+    "Keep narrative and pooled methods separate. Never infer a diagnostic from its plan or supply a software version from memory.")
   budget<-if(k=="Discussion")8500L else if(k=="Introduction")6000L else 4000L
   text<-e$call_openai(general_prompt,as.character(web_json(bounded)),"section",max_output_tokens=budget)
+  if(k=="Methods") {
+    supplied<-unique(stringr::str_match_all(text,"\\{\\{FACT:([A-Za-z0-9_.]+)\\}\\}")[[1L]][,2L])
+    required<-names(bounded$methods)
+    web_assert(all(required %in% supplied) && all(supplied %in% required),
+      "The statistical methods draft omitted required facts or added unsupported facts.","USER_ACTION_REQUIRED")
+  }
   result$text<-web_c2_text(text,engine);result$section<-k;result$generation<-c(x$generation,list(at=web_now()))
  } else {
   narrative<-identical(x$source$route,"NARRATIVE")
@@ -96,6 +112,9 @@ web_c2_canonical <- function(request,config,paths,root,input_manifest) {
     web_c2_9cd_require_prisma(publication_assets)
     if(!narrative)publication_assets<-web_c2_9cd_quant_assets(
       publication_assets,x,root,engine,out)
+    # The protocol's planned extraction workflow, for the Methods statement.
+    publication_assets$extraction_plan<-tryCatch(yaml::read_yaml(
+      file.path(root,"config/project_config.yml"))$data_extraction,error=function(e)NULL)
     rendered<-web_c2_auto_draft(x,engine,out,job_id=request$job_id,
       scientific_library=request$engine_library %||b2% "",
       publication_assets=publication_assets)
@@ -105,38 +124,8 @@ web_c2_canonical <- function(request,config,paths,root,input_manifest) {
   web_no_secrets(rendered$text,engine)
   if(production)web_c2_8g_progress_write(request$job_id,"CREATING_DOCX",
     "Citation coverage and numeric checks passed. Creating editable Word document")
-  e<-web_c2_defs(engine,41)
-  needed<-c("officer","flextable");web_assert(all(vapply(needed,requireNamespace,logical(1),quietly=TRUE)),"Editable Word dependencies unavailable.","DEPENDENCY_FAILED")
-  doc<-officer::read_docx();styles<-e$available_paragraph_styles(doc);e$style_map<-list(title=e$pick_paragraph_style(styles,c("Title","graphic title","heading 1")),heading1=e$pick_paragraph_style(styles,c("heading 1")),heading2=e$pick_paragraph_style(styles,c("heading 2")),heading3=e$pick_paragraph_style(styles,c("heading 3")),normal=e$pick_paragraph_style(styles,"Normal"))
-  if(production)doc<-officer::body_add_par(doc,
-    "AUTO-GENERATED AUTHOR-EDITABLE DRAFT — source/citation preflight passed, but standalone R/40 final release QC and author review are pending.",style="Normal")
-  else if(narrative)doc<-officer::body_add_par(doc,
-    "WORKING DRAFT — NOT FOR SUBMISSION; Human final review and RoB requirements remain.",style="Normal")
-  # 9BCD.5: The body contains only cross-references to Tables/Figures.
-  # Actual assets are appended at the very end, AFTER References.
-  in_abstract<-FALSE
-  for(block in e$parse_markdown_blocks(rendered$text)) {
-    if(identical(block$type,"heading")) {
-      heading<-trimws(as.character(block$text))
-      if(identical(heading,"Abstract"))in_abstract<-TRUE
-      if(identical(heading,"Keywords"))in_abstract<-FALSE
-    }
-    value<-trimws(as.character(block$text %||b2% ""))
-    if(production && in_abstract && !identical(block$type,"heading") &&
-       grepl("^(Background|Methods|Results|Conclusions|Conclusion|PROSPERO):[[:space:]]*",value)) {
-      label<-sub("^([^:]+):.*$","\\1",value)
-      detail<-sub("^[^:]+:[[:space:]]*","",value)
-      doc<-officer::body_add_fpar(doc,officer::fpar(
-        officer::ftext(paste0(label,": "),prop=officer::fp_text(bold=TRUE)),
-        officer::ftext(detail)),style=e$style_map$normal)
-    } else doc<-e$add_manuscript_block(doc,block)
-  }
-  if(production)
-    doc<-web_c2_9e_append_endmatter(doc,publication_assets,e)
-  # Preserve frozen scientific outputs; no recalculation or image manipulation.
-  dest<-file.path(out,"manuscript.docx");print(doc,target=dest)
-  if(production)web_c2_9e_format_docx(dest)
-  web_no_file_secrets(dest,engine)
+  dest<-file.path(out,"manuscript.docx")
+  web_c2_render_word(rendered$text,engine,dest,publication_assets)
   if(production) {
     qc_doc<-web_c2_9cd_docx_integrity(dest,min_figures=1L,
       min_tables=2L)
@@ -145,14 +134,18 @@ web_c2_canonical <- function(request,config,paths,root,input_manifest) {
       r34_status=publication_assets$r34_status,
       source_manifest_sha256=publication_assets$source_manifest_sha256,
       included_studies=publication_assets$studies_included,
+      # T1: what the Results selection paragraph was built from, so R/40 can rebuild it.
+      prisma_counts=publication_assets$prisma_counts,
+      figure_titles=as.list(vapply(publication_assets$figures,function(f)as.character(f$title %||b2% ""),character(1))),
       limitations=as.list(publication_assets$messages),
       author_scientific_review="REQUIRED"))
   }
   result$docx_sha256<-web_sha(dest)
   result$canonical_generator_sha256<-web_sha(list.files(file.path(engine,"R"),pattern="^41_",full.names=TRUE))
   result$precheck<-if(production)rendered$qc else web_c2_check(x,engine)
-  writeLines(rendered$text,file.path(out,"manuscript.md"))
+  writeLines(enc2utf8(rendered$text),file.path(out,"manuscript.md"),useBytes=TRUE)
   jsonlite::write_json(rendered$citations,file.path(out,"citation_map.json"),pretty=TRUE)
+  result$canonical_source_sha256<-web_c2_source_write(out,x,web_c2_source_layout(publication_assets,out))
   if(production)jsonlite::write_json(result$production_qc,file.path(out,"production_qc.json"),
     auto_unbox=TRUE,pretty=TRUE,null="null")
   if(production) {
@@ -170,5 +163,6 @@ web_c2_canonical <- function(request,config,paths,root,input_manifest) {
  jsonlite::write_json(result,file.path(out,"result.json"),pretty=TRUE,auto_unbox=TRUE,null="null",digits=NA)
  outputs<-list.files(out,full.names=TRUE)
  web_result(request$action,request$project_id,request$job_id,"COMPLETE",
-  "Author-editable manuscript generated. Automated evidence/citation checks passed; final author review and canonical R/40 release acceptance remain separate.",request$engine_version,artifacts=lapply(outputs,function(p)list(path=p,logical_name=basename(p),type="manuscript")),provenance=list(version_id=request$version_id,source_sha256=x$source_sha256,reference_sha256=x$reference_sha256,R=R.version.string))
+  if(is.list(result$revision))"Revised Word document ready for review. Required R/40 checks remain pending." else
+    "Author-editable manuscript generated. Automated evidence/citation checks passed; final author review and canonical R/40 release acceptance remain separate.",request$engine_version,artifacts=lapply(outputs,function(p)list(path=p,logical_name=basename(p),type="manuscript")),provenance=list(version_id=request$version_id,source_sha256=x$source_sha256,reference_sha256=x$reference_sha256,R=R.version.string))
 }

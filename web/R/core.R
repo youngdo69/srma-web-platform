@@ -86,6 +86,15 @@ web_registry <- function() {
   if(exists("web_c1_operations",mode="function"))for(op in names(web_c1_operations()))registry[[op]]<-list(enabled=TRUE,replay_safe=FALSE,label="Run approved analysis and generate figures/tables",progress="Running the approved canonical analysis…")
   if(exists("web_c2_operations",mode="function"))for(op in names(web_c2_operations()))registry[[op]]<-list(enabled=TRUE,replay_safe=FALSE,label=gsub("_"," ",op),progress="Preparing author-review manuscript output…")
   registry$run_final_qc<-list(enabled=TRUE,replay_safe=TRUE,label="Inspect final scientific consistency",progress="Checking exact manuscript, sources and artifacts…")
+  if(exists("web_r40_operation",mode="function"))
+    registry[[web_r40_operation()]]<-list(enabled=TRUE,replay_safe=FALSE,
+      label="Inspect deterministic manuscript consistency",progress="Checking frozen numbers and citations…")
+  if(exists("web_dossier_operations",mode="function"))for(op in names(web_dossier_operations()))
+    registry[[op]]<-list(enabled=TRUE,replay_safe=FALSE,label="Prepare validation files",
+      progress="Preparing the validation files from approved records…")
+  if(exists("web_r40_full_operation",mode="function"))
+    registry[[web_r40_full_operation()]]<-list(enabled=TRUE,replay_safe=TRUE,
+      label="Inspect bound R/40 inputs",progress="Checking the approved R/40 inputs and available deterministic evidence")
   registry
 }
 web_result <- function(operation, project_id, job_id, status, message, engine_version,

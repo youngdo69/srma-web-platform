@@ -40,6 +40,12 @@ srma_run <- function(settings, project_id, operation, payload, job_id, project_d
   reg <- web_registry()[[operation]]
   if (is.null(reg) || !isTRUE(reg$enabled) || length(payload))
     return(web_result(operation, project_id, job_id, "FAILED", "This operation is not enabled in this release.", engine_version, "VALIDATION_FAILED"))
+  if(exists("web_r40_operation",mode="function") && identical(operation,web_r40_operation()))
+    return(web_r40_worker_execute(settings,project_id,version_id,job_id,project_dir,engine_version))
+  if(exists("web_dossier_operations",mode="function") && operation %in% names(web_dossier_operations()))
+    return(web_dossier_worker_execute(settings,project_id,version_id,job_id,project_dir,engine_version))
+  if(exists("web_r40_full_operation",mode="function") && identical(operation,web_r40_full_operation()))
+    return(web_r40_full_worker_execute(settings,project_id,version_id,job_id,project_dir,engine_version))
   if (operation %in% c("validate_database_inputs","prepare_prospero",web_pipeline_operations())) {
     if(operation %in% web_pipeline_operations() && !web_provider_ready(settings))
       return(web_result(operation,project_id,job_id,"USER_ACTION_REQUIRED",
@@ -73,7 +79,8 @@ srma_run <- function(settings, project_id, operation, payload, job_id, project_d
       settings$timeout<-max(as.integer(settings$timeout),ai_timeout)
     }
   }
-  if(operation %in% c(names(web_c1_operations()),names(web_c2_operations())))settings<-web_science_settings(settings)
+  if(operation %in% c(names(web_c1_operations()),names(web_c2_operations()),"run_final_qc"))
+    settings<-web_science_settings(settings)
   web_engine_call(settings, list(action = operation, project_id = project_id, job_id = job_id,
     project_dir = project_dir, engine_version = engine_version, version_id=version_id), diagnostic_dir)
 }

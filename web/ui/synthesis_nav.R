@@ -41,7 +41,7 @@ srma_ui_analysis_status <- function(x) {
     studies=studies,variables=variables,sets=sets,quantitative_candidates=0L,reconcile=0L))
   list(ready=TRUE,route=if(nquant==sets)"QUANTITATIVE_CANDIDATES" else "MIXED",
     message=paste0(nquant," quantitative candidate set(s) identified. ",
-      "Canonical R/26 human numeric gate and R/27 scientific analysis remain required; ",
+      "Pooled analysis still needs human verification of the numbers; ",
       "unpooled sets continue as Structured Narrative Synthesis."),
     studies=studies,variables=variables,sets=sets,quantitative_candidates=nquant,reconcile=0L)
 }
@@ -59,7 +59,7 @@ srma_ui_analysis_overview <- function(x) {
     shiny::h3("Analysis — automatic synthesis route"),
     shiny::tags$div(style="border-left:4px solid #2474a8;background:#f2f8fc;padding:15px;margin:12px 0;border-radius:6px;",
       shiny::tags$strong(if(narrative)"Structured Narrative Synthesis — selected automatically" else
-        "Quantitative candidates identified — canonical verification required"),
+        "Possible pooled analyses found — numbers need verification"),
       shiny::p(style="margin:8px 0 0;",z$message)),
     shiny::tags$p(paste(z$studies,"selected studies ·",z$variables,
       "harmonized outcome variables ·",z$sets,"timepoint-specific analysis sets ·",
@@ -73,8 +73,8 @@ srma_ui_analysis_overview <- function(x) {
     shiny::tags$hr(),
     shiny::tags$h4("Next step"),
     shiny::tags$p(if(narrative)
-      "Complete source-based result checks and risk-of-bias synthesis, then prepare a narrative-only systematic review manuscript. The existing R/26–R/27 pooled-analysis branch is skipped, not treated as failed."
-      else "Verify quantitative source values and complete the existing Human Gate before submitting eligible analysis sets to the Meta-analysis screen. Narrative-only sets remain separate."),
+      "Complete source-based result checks and risk-of-bias synthesis, then prepare a narrative-only systematic review manuscript. Pooled analysis is skipped, not counted as failed."
+      else "Verify the numbers against the source and approve them before sending eligible sets to Meta-analysis. Narrative-only sets remain separate."),
     shiny::tags$p(style="color:#64748b;font-size:.92em;",
       "This overview routes the saved analysis plan; it does not automatically claim numerical verification or manuscript readiness."))
 }
@@ -108,7 +108,7 @@ srma_ui_narrative_analysis_panel <- function(x) {
       shiny::tags$summary("Review draft / downloads"),
       shiny::downloadButton("srma_narrative_draft_md","Download structured narrative draft (MD)"),
       shiny::p(style="font-size:12px;color:#64748b;",
-        "Draft output is not the final canonical manuscript_author_editable.docx."))
+        "This draft is not the final manuscript Word file."))
   )
 }
 
@@ -121,7 +121,7 @@ srma_ui_narrative_manuscript <- function(x) {
   shiny::div(style="max-width:1120px;",
     shiny::h3("Narrative systematic review — manuscript working draft"),
     shiny::p(style="font-weight:bold;color:#92400e;",
-      "WORKING DRAFT — not a completed R/38–R/41 canonical manuscript or an approved final result."),
+      "WORKING DRAFT — not the final manuscript or an approved result."),
     shiny::p(paste0("Source integrity: ", if(as.integer(a$blocking)==0L) "PASS" else "BLOCKED",
       " · Numerical results awaiting source QA: ", a$numeric_unverified,
       " · Risk-of-bias assessments complete: ", if(isTRUE(a$rob_complete)) "Yes" else "No")),

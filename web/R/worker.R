@@ -479,7 +479,7 @@ web_worker_once <- function(con, settings) {
       web_no_file_secrets(a$path,settings$engine_root)
       id <- web_id()
       obj <- web_store(settings)$put(a$path, paste0(j$project_id, "/", id))
-      c(list(id = id, logical_name = a$logical_name, type = a$type, relative_path = substring(normalizePath(a$path),nchar(normalizePath(work))+2L)), obj)
+      c(list(id = id, logical_name = a$logical_name, type = a$type, relative_path = chartr("\\", "/", substring(normalizePath(a$path),nchar(normalizePath(work))+2L))), obj)  # OS-independent "/" paths
     }) else list()
   }, error = identity)
   if (inherits(stored, "error")) {

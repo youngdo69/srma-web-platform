@@ -88,9 +88,11 @@ web_migrate <- function(con, settings) {
     list(version=15L,files=c("015_release_immutability.sqlite.sql","015_release_immutability.postgres.sql"),delimiter="-- NEXT"),
     list(version=16L,files="016_security_audit.sql",delimiter=";"),
     list(version=17L,files=c("017_security_audit_immutability.sqlite.sql","017_security_audit_immutability.postgres.sql"),delimiter="-- NEXT"),
-    list(version=18L,files="018_review_soft_delete.sql",delimiter=";"))
+    list(version=18L,files="018_review_soft_delete.sql",delimiter=";"),
+    list(version=19L,files="019_protocol_certainty.sql",delimiter=";"),
+    list(version=20L,files=c("020_protocol_certainty_immutability.sqlite.sql","020_protocol_certainty_immutability.postgres.sql"),delimiter="-- NEXT"))
   history <- DBI::dbGetQuery(con, "SELECT * FROM schema_migrations WHERE version<>1")
-  web_assert(all(history$version %in% c(2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 11L, 12L, 13L, 14L, 15L, 16L, 17L, 18L)), "Database migration history needs operator review.", "SYSTEM_FAILED")
+  web_assert(all(history$version %in% c(2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 11L, 12L, 13L, 14L, 15L, 16L, 17L, 18L, 19L, 20L)), "Database migration history needs operator review.", "SYSTEM_FAILED")
   for (migration in migrations) {
     paths <- file.path(dir, migration$files)
     hashes <- vapply(paths, web_sha, character(1))

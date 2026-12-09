@@ -131,7 +131,24 @@ safe_file_component <- function(x) {
     ""
   )
 
-  tolower(x)
+  x <- tolower(x)
+
+  # Cap the length (Windows MAX_PATH, 260 characters): a long analysis label
+  # keeps a readable prefix plus a stable hash of the full slug, so distinct
+  # groups stay distinct. R/26, R/27 and R/28 must apply the identical rule.
+  long <- !is.na(x) & nchar(x) > 48L
+  if (any(long)) {
+    x[long] <- paste0(
+      sub("[_.-]+$", "", substr(x[long], 1L, 39L)),
+      "_",
+      substr(
+        vapply(x[long], digest::digest, character(1), algo = "md5", serialize = FALSE),
+        1L, 8L
+      )
+    )
+  }
+
+  x
 }
 
 first_existing_column <- function(data, candidates) {
@@ -886,6 +903,9 @@ make_study_labels <- function(data) {
       "citation",
       "author_year",
       "study_name",
+      # Human-assigned report-to-study ID (e.g. "Author 2026"); preferred over
+      # the internal screening record ID for publication figures.
+      "study_id",
       "screening_id"
     )
   )
@@ -1555,6 +1575,51 @@ run_one_group <- function(manifest_row) {
     file = model_text_file
   )
 
+  # The same forest plot is drawn to PDF (canonical) and PNG. The PNG lets the
+  # Word manuscript embed the figure without an external PDF renderer
+  # (pdftoppm), which is usually absent on researcher PCs.
+  draw_forest <- function() {
+    if (is_ratio_measure(measure)) {
+
+      metafor::forest(
+        model,
+        atransf = exp,
+        xlab = measure,
+        slab = analysis_data$study_label_for_meta,
+        header = c(
+          "Study",
+          measure
+        ),
+        addpred = TRUE
+      )
+
+    } else {
+
+      metafor::forest(
+        model,
+        xlab = measure,
+        slab = analysis_data$study_label_for_meta,
+        header = c(
+          "Study",
+          measure
+        ),
+        addpred = TRUE
+      )
+    }
+
+    # Readable title: the outcome part of the analysis group without the
+    # internal "role__" prefix and the "| timepoint | measure | role" suffix.
+    title_outcome <- trimws(sub(" [|].*$", "", sub("^[a-z]+__", "", group_name)))
+    if (!nzchar(title_outcome)) title_outcome <- group_name
+    graphics::title(
+      main = paste0(
+        title_outcome,
+        "\n",
+        role
+      )
+    )
+  }
+
   grDevices::pdf(
     forest_file,
     width = 8.5,
@@ -1567,42 +1632,19 @@ run_one_group <- function(manifest_row) {
     )
   )
 
-  if (is_ratio_measure(measure)) {
+  draw_forest()
+  grDevices::dev.off()
 
-    metafor::forest(
-      model,
-      atransf = exp,
-      xlab = measure,
-      slab = analysis_data$study_label_for_meta,
-      header = c(
-        "Study",
-        measure
-      ),
-      addpred = TRUE
-    )
-
-  } else {
-
-    metafor::forest(
-      model,
-      xlab = measure,
-      slab = analysis_data$study_label_for_meta,
-      header = c(
-        "Study",
-        measure
-      ),
-      addpred = TRUE
-    )
-  }
-
-  graphics::title(
-    main = paste0(
-      group_name,
-      "\n",
-      role
-    )
-  )
-
+  forest_png <- sub("[.]pdf$", ".png", forest_file)
+  forest_height <- max(
+        6,
+        2.5 +
+          0.45 * nrow(
+            analysis_data
+          )
+      )
+  grDevices::png(forest_png, width = 8.5, height = forest_height, units = "in", res = 200)
+  draw_forest()
   grDevices::dev.off()
 
   summary_row
