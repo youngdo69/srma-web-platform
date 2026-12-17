@@ -747,6 +747,19 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      b2_reconciliation (needs b2_e2e first), smoke_app (port 3839 in use by
      the running app). PM reviewed the new wording in the browser on
      2026-12-18 and accepted it ("much simpler").
+  59. Separate NMA workspace (2026-12-18, PM decision). Network
+     meta-analysis is not supported yet (pairwise only; netmeta/gemtc not
+     installed). To keep this copy stable, NMA work moves to a new folder
+     C:/Users/turej/Projects/SRMA-Web-Platform_nma: git clone of this repo
+     (branch feature/nma from ux/plain-language; remote "modify" points
+     here), own data folder local-data/nma, port 3840, launchers
+     Start-/Stop-/Test-SRMA-NMA.ps1. Tracked files copied byte-exact so the
+     pinned hashes match; package libraries and settings copied. This copy's
+     work was committed first (branch ux/plain-language, commits 0da0c22,
+     a69453a; not pushed). Check: NMA app starts at 3840 with no integrity
+     errors; plain_language.R PASS there. Next valid task: write the NMA
+     plan (roadmap addendum) in the NMA folder before any code change;
+     fixes made here should be shared through git (git pull modify).
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.
