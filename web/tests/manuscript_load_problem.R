@@ -22,7 +22,7 @@ local({
     stopifnot(grepl("could not be opened", msg), !grepl("Evidence Version|PLAN", msg))
     session$setInputs(manuscript_generate = 1); session$flushReact()
     msg <- output$manuscript_production_status
-    stopifnot(grepl("FAILED", msg), grepl("could not be opened", msg))
+    stopifnot(grepl("could not be made", msg), grepl("could not be opened", msg), !grepl("FAILED", msg))
 
     # An ordinary study-data version is not reported as broken.
     session$setInputs(version = "e1"); session$flushReact()

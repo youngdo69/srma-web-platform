@@ -296,6 +296,7 @@ value_from_candidates <- function(data, candidates) {
 
 source("R/utils/config_utils.R")
 source("R/utils/path_utils.R")
+source("R/utils/publication_forest.R")
 
 config <- load_project_config(
   "config/project_config.yml",
@@ -1620,32 +1621,53 @@ run_one_group <- function(manifest_row) {
     )
   }
 
-  grDevices::pdf(
-    forest_file,
-    width = 8.5,
-    height = max(
-      6,
-      2.5 +
-        0.45 * nrow(
-          analysis_data
-        )
-    )
+  # Manuscript figure: publication layout (R/utils/publication_forest.R),
+  # drawn from the same yi/sei and checked against the canonical model.
+  # If it cannot be drawn exactly, the plain metafor plot is kept.
+  forest_png <- sub("[.]pdf$", ".png", forest_file)
+  title_outcome_pub <- trimws(sub(" [|].*$", "", sub("^[a-z]+__", "", group_name)))
+  if (!nzchar(title_outcome_pub)) title_outcome_pub <- group_name
+
+  publication_drawn <- srma_publication_forest(
+    yi = analysis_data$yi,
+    sei = analysis_data$sei,
+    study_labels = analysis_data$study_label_for_meta,
+    measure = measure,
+    data = data,
+    model = model,
+    files = c(forest_file, forest_png),
+    title = paste0(title_outcome_pub, "\n", role),
+    arm_labels = srma_forest_arm_labels(config, data),
+    prediction = TRUE
   )
 
-  draw_forest()
-  grDevices::dev.off()
-
-  forest_png <- sub("[.]pdf$", ".png", forest_file)
-  forest_height <- max(
+  if (!publication_drawn) {
+    grDevices::pdf(
+      forest_file,
+      width = 8.5,
+      height = max(
         6,
         2.5 +
           0.45 * nrow(
             analysis_data
           )
       )
-  grDevices::png(forest_png, width = 8.5, height = forest_height, units = "in", res = 200)
-  draw_forest()
-  grDevices::dev.off()
+    )
+
+    draw_forest()
+    grDevices::dev.off()
+
+    forest_height <- max(
+          6,
+          2.5 +
+            0.45 * nrow(
+              analysis_data
+            )
+        )
+    grDevices::png(forest_png, width = 8.5, height = forest_height, units = "in", res = 200)
+    draw_forest()
+    grDevices::dev.off()
+  }
 
   summary_row
 }

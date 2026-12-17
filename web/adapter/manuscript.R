@@ -10,6 +10,8 @@ web_c2_canonical <- function(request,config,paths,root,input_manifest) {
  result<-list(version_id=request$version_id,manuscript_id=x$manuscript_id,source_sha256=x$source_sha256,reference_sha256=x$reference_sha256,evidence_version=x$evidence_version,route=x$source$route %||b2% "QUANTITATIVE",source_digest=x$source$narrative$source_digest %||b2% "",analyses=as.list(names(x$source$analyses)),artifacts=x$source$artifacts,content_sha256=web_c2_hash(x$sections),job_id=request$job_id,engine=request$engine_version,created_at=web_now(),generator_sha256=web_sha(file.path(engine,"web/adapter/manuscript.R")))
  if(identical(request$action,"generate_manuscript_docx") && is.list(x$revision)) {
   result<-web_revision_render(root,out,x,result,engine)
+ } else if(identical(request$action,"generate_manuscript_docx") && is.list(x$refresh)) {
+  result<-web_refresh_render(root,out,x,result,engine)
  } else if(request$action=="generate_manuscript_section") {
   web_assert(nzchar(Sys.getenv("OPENAI_API_KEY")),"AI unavailable; use Human entry.","PROVIDER_UNAVAILABLE")
   e<-web_c2_defs(engine,39);e$model_name<-x$generation$model;e$openai_api_key<-Sys.getenv("OPENAI_API_KEY")
@@ -164,5 +166,6 @@ web_c2_canonical <- function(request,config,paths,root,input_manifest) {
  outputs<-list.files(out,full.names=TRUE)
  web_result(request$action,request$project_id,request$job_id,"COMPLETE",
   if(is.list(result$revision))"Revised Word document ready for review. Required R/40 checks remain pending." else
+  if(is.list(result$refresh))"Word document with updated figures ready for review. Required R/40 checks remain pending." else
     "Author-editable manuscript generated. Automated evidence/citation checks passed; final author review and canonical R/40 release acceptance remain separate.",request$engine_version,artifacts=lapply(outputs,function(p)list(path=p,logical_name=basename(p),type="manuscript")),provenance=list(version_id=request$version_id,source_sha256=x$source_sha256,reference_sha256=x$reference_sha256,R=R.version.string))
 }

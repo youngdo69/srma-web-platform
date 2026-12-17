@@ -18,6 +18,11 @@ local({
     "Version 1 · Research topic · 2026-11-17", "Version 6 · Review plan · 2026-11-22")
   if (!identical(got, want)) stop("unexpected labels: ", paste(got, collapse = " | "))
   stopifnot(identical(web_version_label(v[0, ]), character()))
+  # The day is the researcher's local day (saved times are UTC).
+  old <- Sys.getenv("TZ"); Sys.setenv(TZ = "Asia/Seoul")
+  late <- web_version_label(transform(v[1, ], created_at = "2026-12-17T15:27:03.350456Z"))
+  if (nzchar(old)) Sys.setenv(TZ = old) else Sys.unsetenv("TZ")
+  stopifnot(identical(late, "Version 5 · Manuscript draft · 2026-12-18"))
   cat("Version labels PASS\n")
 })
 

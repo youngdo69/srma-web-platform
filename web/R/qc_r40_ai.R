@@ -17,6 +17,16 @@ web_r40_ai_read <- function(path,limit=2e6) {
   x$value
 }
 
+# Output allowance of one R/40 step. Reasoning models count their reasoning in
+# output tokens, so the cross-section audit of a full manuscript can need more
+# than 12000 (a GPT-5.5 run stopped there with AI_RESPONSE_INCOMPLETE,
+# 2026-12-14). The operator's model file sets it; this ceiling bounds it.
+web_r40_ai_output_ceiling <- function() 32000L
+web_r40_ai_output_tokens <- function(offer) {
+  x<-suppressWarnings(as.integer(offer$max_output_tokens %||b2% 12000L))
+  if(length(x)!=1L || is.na(x) || x<1L)12000L else min(x,web_r40_ai_output_ceiling())
+}
+
 web_r40_ai_dir <- function(settings,fingerprint) {
   web_assert(srma_qc_link_sha(fingerprint),"Invalid R/40 approval scope.")
   web_inside(file.path(settings$data_root,"r40-ai",fingerprint),settings$data_root,FALSE)
@@ -30,7 +40,7 @@ web_r40_ai_validate_grant <- function(g,scope,mode) {
     "cached_input_microusd_per_million","output_microusd_per_million")]
   web_assert(identical(g$scope,scope) && identical(g$mode,mode) && nzchar(srma_qc_one(g$operator)) &&
     length(numbers)==6L && all(vapply(numbers,web_r40_ai_uint,logical(1))) &&
-    g$max_input_tokens>0 && g$max_output_tokens>0 && g$max_output_tokens<=12000 &&
+    g$max_input_tokens>0 && g$max_output_tokens>0 && g$max_output_tokens<=web_r40_ai_output_ceiling() &&
     g$input_microusd_per_million>=g$cached_input_microusd_per_million &&
     isTRUE(g$expires_at>as.numeric(Sys.time())) && web_r40_ai_uint(g$expires_at,1e11) &&
     grepl("^[a-zA-Z0-9._-]+$",srma_qc_one(g$model)) &&
@@ -187,7 +197,7 @@ web_r40_ai_approve <- function(settings,scope,actor,model,service_tier) {
   grant<-list(operator=actor,explicit_paid_approval=TRUE,model=o$model,
     rate_source=paste0(offers$rate_source,"; approved in the app by ",actor," at ",web_now()),
     model_context_tokens=o$context_tokens,expires_at=ceiling(as.numeric(Sys.time())+86400),
-    max_input_tokens=o$context_tokens,max_output_tokens=as.integer(min(12000,o$max_output_tokens %||b2% 12000)),
+    max_input_tokens=o$context_tokens,max_output_tokens=web_r40_ai_output_tokens(o),
     input_microusd_per_million=r$input,cached_input_microusd_per_million=r$cached_input,
     output_microusd_per_million=r$output)
   if(tier=="flex")grant$service_tier<-"flex"
@@ -222,7 +232,7 @@ web_r40_ai_cost_notice <- function(settings,scope) {
     return(c(base,list(approval_required=TRUE,
       offers=lapply(offers$models,function(o)list(model=o$model,label=srma_qc_one(o$label %||b2% o$model),
         flex=is.list(o$flex),max_microusd=length(pending)*ceiling((as.double(o$context_tokens)*
-          (if(is.list(o$flex))o$flex else o$standard)$input+12000*(if(is.list(o$flex))o$flex else o$standard)$output)/1e6))),
+          (if(is.list(o$flex))o$flex else o$standard)$input+as.double(web_r40_ai_output_tokens(o))*(if(is.list(o$flex))o$flex else o$standard)$output)/1e6))),
       # Part of the check already ran: the same model and option must be kept.
       locked=if(done && is.list(g))list(model=g$model,service_tier=g$service_tier %||b2% "standard"))))
   }

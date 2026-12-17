@@ -6,7 +6,7 @@
       "model": "gpt-5.5-2026-04-23",
       "label": "GPT-5.5",
       "context_tokens": 1050000,
-      "max_output_tokens": 12000,
+      "max_output_tokens": 32000,
       "prompt_cache_retention": "24h",
       "standard": {"input": 5000000, "cached_input": 500000, "output": 30000000},
       "flex": {"input": 2500000, "cached_input": 250000, "output": 15000000}

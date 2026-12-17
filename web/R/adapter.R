@@ -15,7 +15,7 @@ web_engine_call <- function(settings, request, diagnostic_dir = tempfile("engine
      timeout = settings$timeout)), error = identity)
   if (inherits(run, "error") || !file.exists(output)) {
     return(web_result(request$action, request$project_id, request$job_id, "FAILED",
-      "Processing could not finish. The operator can safely retry this check.", request$engine_version,
+      "Processing could not finish. Try again; if it happens again, ask your administrator.", request$engine_version,
       "SYSTEM_FAILED", if (inherits(run, "error")) conditionMessage(run) else paste("Subprocess exit", run)))
   }
   result <- jsonlite::read_json(output, simplifyVector = FALSE)
@@ -52,7 +52,7 @@ srma_run <- function(settings, project_id, operation, payload, job_id, project_d
         "Ask the operator to configure the provider credential. Saved work is retained.",engine_version,"USER_ACTION_REQUIRED"))
     scientific <- tryCatch(web_science_settings(settings), error = identity)
     if (inherits(scientific, "error")) return(web_result(operation, project_id, job_id, "FAILED",
-      "The scientific processing environment needs maintenance.", engine_version, "DEPENDENCY_FAILED"))
+      "The scientific processing environment needs maintenance. Ask your administrator.", engine_version, "DEPENDENCY_FAILED"))
     settings <- scientific
   }
   if(operation %in% names(web_b2_operations())) {
@@ -89,7 +89,7 @@ web_science_settings <- function(settings, verify = TRUE) {
   script <- Sys.getenv("SRMA_SCIENTIFIC_RSCRIPT", "")
   library <- Sys.getenv("SRMA_SCIENTIFIC_LIBRARY", "")
   web_assert(nzchar(script) && file.exists(script) && nzchar(library) && dir.exists(library),
-    "The scientific processing environment needs maintenance.", "DEPENDENCY_FAILED")
+    "The scientific processing environment needs maintenance. Ask your administrator.", "DEPENDENCY_FAILED")
 
   scientific <- settings
   scientific$rscript <- script
@@ -125,7 +125,7 @@ web_science_settings <- function(settings, verify = TRUE) {
       )
       web_error(
         "DEPENDENCY_FAILED",
-        "The scientific processing environment needs maintenance.",
+        "The scientific processing environment needs maintenance. Ask your administrator.",
         diagnostic
       )
     }

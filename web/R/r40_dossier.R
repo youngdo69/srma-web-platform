@@ -10,7 +10,7 @@
 # Both outputs stay UNREVIEWED until a Human approves them (web_dossier_approve);
 # qc_r40_inputs.R accepts only approved files bound to the exact inputs.
 web_dossier_operations <- function() c(build_r38_dossier = "r38", build_r39_dossier = "r39")
-web_dossier_labels <- function() c(r38 = "Evidence package (R/38)", r39 = "Manuscript archive (R/39)")
+web_dossier_labels <- function() c(r38 = "Evidence package", r39 = "Manuscript archive")
 
 # Approved gate ids are the approval records of staged sources.
 web_dossier_gate <- function(con, pid, operation, max_version = NULL) {
@@ -28,10 +28,11 @@ web_dossier_manifest <- function(con, pid, vid) {
   list(files = web_parse(v$manifest_json), number = v$version)
 }
 
-# The manuscript archive (origin of a revision) that R/39 converts.
+# The manuscript archive that R/38 and R/39 read: the dossier origin of a derived
+# manuscript (revision or figure refresh), otherwise the manuscript's own archive.
 web_dossier_docx <- function(con, settings, actor, pid, x) {
-  revision <- if (is.list(x$revision)) tryCatch(web_revision_binding(con, settings, actor, pid, x), error = function(e) NULL)
-  if (is.list(revision)) revision$origin_docx else x$docx
+  lineage <- if (web_manuscript_derived(x)) tryCatch(web_manuscript_lineage(con, settings, actor, pid, x), error = function(e) NULL)
+  if (is.list(lineage)) lineage$dossier_docx else x$docx
 }
 
 # The producer code is part of a dossier's identity: after a producer change
@@ -241,7 +242,11 @@ web_dossier_stage_r38 <- function(con, settings, actor, pid, canonical, x, root,
   certainty <- x$source$certainty
   labels <- character()
   if (is.list(certainty) && length(certainty$entries)) {
-    labels <- vapply(certainty$entries, function(g) as.character(x$source$analyses[[g$analysis_version]]$plan$group), "")
+    labels <- vapply(certainty$entries, function(g) {
+      a <- web_manuscript_analysis(x, as.character(g$analysis_version))
+      web_assert(is.list(a), "The GRADE assessment names an analysis outside this manuscript. Re-approve GRADE.", "USER_ACTION_REQUIRED")
+      as.character(a$plan$group)
+    }, "")
     protocol$certainty <- list(required = TRUE, method = "GRADE", outcome_ids = as.list(labels))
   }
   cfg$protocol <- protocol
@@ -401,10 +406,11 @@ web_dossier_r38_execute <- function(con, settings, actor, pid, canonical, vid, j
 }
 
 # Numbered tables of the registered manuscript archive, from its frozen layout.
-# The archive's manuscript version is the revision origin (docx$version_id is
+# The archive's manuscript version is the dossier origin (docx$version_id is
 # the version its job ran on).
 web_dossier_tables <- function(con, settings, actor, pid, x, docx) {
-  origin <- if (is.list(x$revision)) web_c2_context(con, settings, actor, pid, x$revision$origin$version_id)$packet else x
+  lineage <- if (web_manuscript_derived(x)) web_manuscript_lineage(con, settings, actor, pid, x)
+  origin <- if (is.list(lineage)) web_c2_context(con, settings, actor, pid, lineage$dossier_version)$packet else x
   web_assert(identical(origin$docx$job_id, docx$job_id) && identical(origin$docx$docx_sha256, docx$docx_sha256),
     "The manuscript archive changed. Reload the page.", "STALE_UPSTREAM_VERSION")
   a <- web_revision_archive(con, settings, actor, pid, origin)

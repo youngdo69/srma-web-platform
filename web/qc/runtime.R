@@ -977,11 +977,14 @@ srma_qc_link_configuration_gate <- function(con,pid,version,number,sha,type) {
     approvals=lapply(seq_len(nrow(rows)),function(i)as.list(rows[i,c("id","reviewer_id","decided_at")])))
 }
 
-srma_qc_link_collect <- function(request,con,settings,pid,vid,x) {
+srma_qc_link_collect <- function(request,con,settings,pid,vid,x,actor=NULL) {
   evidence_version<-srma_qc_link_one(x$evidence_version)
   source_version<-srma_qc_link_one(x$source$project_version)
+  # A figure refresh's dossier origin is found through its verified lineage.
+  lineage<-if(is.list(x$refresh) && !is.null(actor))tryCatch(web_manuscript_lineage(con,settings,actor,pid,x),error=function(e)NULL)
   versions<-unique(c(vid,evidence_version,source_version,srma_qc_link_one(x$docx$version_id),
-    srma_qc_link_one(x$revision$origin$docx$version_id),srma_qc_link_one(x$revision$origin$version_id)))
+    srma_qc_link_one(x$revision$origin$docx$version_id),srma_qc_link_one(x$revision$origin$version_id),
+    vapply(as.list(lineage$versions),srma_qc_link_one,""),srma_qc_link_one(lineage$dossier_docx$version_id)))
   versions<-versions[nzchar(versions)]
   read_source<-function(expr)tryCatch(expr,error=function(e)NULL)
   # Query only the exact immutable lineage already authenticated by manuscript_view.
@@ -1485,13 +1488,15 @@ srma_qc_submission <- function(request,con,settings,pid,vid,x,actor=NULL) {
   qc<-srma_qc_restore_selected(request,settings,con,pid,vid)
   qc_version<-vid
   qc_source<-x
-  if(!is.list(qc) && is.list(x$revision) && !is.null(actor)) {
+  if(!is.list(qc) && web_manuscript_derived(x) && !is.null(actor)) {
+    # The QC report of the archive the derived text rests on.
+    base_version<-NULL
     origin<-tryCatch({
-      bound<-web_revision_binding(con,settings,actor,pid,x)
-      web_c2_context(con,settings,actor,pid,bound$origin_version)$packet
+      bound<-web_manuscript_lineage(con,settings,actor,pid,x)
+      base_version<-bound$revision$origin_version %||b2% bound$dossier_version
+      web_c2_context(con,settings,actor,pid,base_version)$packet
     },error=function(e)NULL)
     if(is.list(origin)) {
-      base_version<-x$revision$origin$version_id
       ancestor<-tryCatch(web_r40_approval_parent(con,request,pid,base_version,origin),error=function(e)NULL)
       for(candidate in c(list(list(version=base_version,packet=origin)),if(is.list(ancestor))list(ancestor))) {
         report<-srma_qc_restore_selected(request,settings,con,pid,candidate$version)
@@ -1524,7 +1529,7 @@ srma_qc_submission <- function(request,con,settings,pid,vid,x,actor=NULL) {
     else if(!isTRUE(srma_qc_reconcile(qc,qc_source,policy,pid,qc_version,as.integer(qc$number))$source_digest_verified))
       blocked<-"SCIENTIFIC_QC_SOURCE_MISMATCH"
   }
-  sources<-srma_qc_link_collect(request,con,settings,pid,vid,x)
+  sources<-srma_qc_link_collect(request,con,settings,pid,vid,x,actor)
   snapshot<-srma_qc_link_snapshot(sources,x,pid,vid)
   contract<-tryCatch(web_r40_input_contract(con,settings,pid,vid,x,sources,snapshot,policy,qc,actor),
     error=function(e){message("[R40 input contract] ",conditionMessage(e)," | call: ",paste(deparse(conditionCall(e)),collapse=" "));list(ready=FALSE,binding=list(inputs=list(
@@ -1532,7 +1537,7 @@ srma_qc_submission <- function(request,con,settings,pid,vid,x,actor=NULL) {
       statistical_methods=web_r40_item("NOT_ASSESSED","Statistical methods provenance could not be verified."))))})
   plan<-web_r40_validation_plan(settings,contract,snapshot$adaptive,snapshot$links,snapshot$meta,
     x$source$protocol,x$source$analyses)
-  if(is.list(x$revision)) {
+  if(is.list(x$revision) || is.list(contract$binding$inputs$revision)) {
     origin<-contract$binding$inputs$revision$binding$origin_version
     base<-if(length(origin) && !is.null(actor))web_revision_base_receipt(con,settings,actor,pid,origin)
     plan<-web_revision_selective_plan(settings,plan,contract,base)
@@ -1708,7 +1713,7 @@ srma_qc_simple_ui <- function() {
   old$children<-list(
     shiny::tags$div(class="srma-qc-simple",
       shiny::tags$style(shiny::HTML(".srma-qc-simple{max-width:920px;padding:14px 0 20px}.srma-qc-simple h3{font-weight:650;font-size:23px;margin:4px 0 10px}.srma-qc-simple .btn{margin-right:8px;margin-bottom:8px}.srma-qc-legacy{max-width:970px;margin-top:22px;border-top:1px solid #e2e8f0;padding-top:14px}.srma-qc-legacy summary,.srma-qc-detail summary{cursor:pointer;color:#475569}.srma-qc-findings{margin:12px 0;padding:14px;border:1px solid #dce2e8;border-radius:6px;background:#f8fafc}.srma-qc-live{padding:9px 12px;margin:10px 0;border:1px solid #e2e8f0;border-radius:6px;color:#475569}.srma-qc-live[data-state=running]{border-color:#bfdbfe;background:#eff6ff;color:#1d4ed8}.srma-qc-live[data-state=disconnected]{border-color:#fed7aa;background:#fff7ed}.srma-qc-summary-stats{font-size:13px;color:#475569;margin:8px 0}.srma-qc-findings li{margin:7px 0}.srma-qc-detail{margin:10px 0 0}.srma-qc-detail p{margin:6px 0 10px}")),
-      shiny::tags$script(shiny::HTML("(function(){\n if(window.srmaQcFeedbackBound)return;\n window.srmaQcFeedbackBound=true;\n var pending=false;\n function status(message,mode){\n   var el=document.getElementById(\"srma-qc-live\");\n   if(!el)return;\n   el.textContent=message;\n   el.setAttribute(\"data-state\",mode||\"idle\");\n }\n function buttons(enabled){\n   [\"srma_qc_run\",\"srma_qc_retry\"].forEach(function(id){\n     var el=document.getElementById(id);\n     if(el)el.disabled=!enabled;\n   });\n }\n document.addEventListener(\"click\",function(ev){\n   var button=ev.target.closest?ev.target.closest(\"#srma_qc_run, #srma_qc_retry\"):null;\n   if(!button)return;\n   if(pending){ev.preventDefault();ev.stopImmediatePropagation();return;}\n   if(button.id===\"srma_qc_retry\" && !window.confirm(\"Retry failed AI QC for this Version? This may use API tokens.\")){\n     ev.preventDefault();ev.stopImmediatePropagation();return;\n   }\n   pending=true;\n   status(\"QC request submitted. Checking saved results or running scientific QC; please do not click again.\",\"running\");\n   window.setTimeout(function(){if(pending)buttons(false);},0);\n },true);\n function initializeHandler(){\n   if(window.srmaQcHandlerBound)return true;\n   if(!window.Shiny || !window.Shiny.addCustomMessageHandler)return false;\n   window.srmaQcHandlerBound=true;\n   window.Shiny.addCustomMessageHandler(\"srma_qc_done\",function(info){\n     pending=false;\n     buttons(true);\n     var state=info && info.state?String(info.state):\"NOT_ASSESSED\";\n     var msg=info && info.cached?\"Saved QC result loaded; no new AI call.\":\n       (state===\"PASS\"||state===\"WARNING\"||state===\"BLOCKED\"?\n        \"Scientific QC finished. Review the findings below.\":\n        \"QC finished without acceptance. See the diagnostic below.\");\n     status(msg,\"done\");\n   });\n   return true;\n }\n if(!initializeHandler()){\n   var attempts=0;\n   var registration=window.setInterval(function(){\n     attempts+=1;\n     if(initializeHandler()||attempts>100)window.clearInterval(registration);\n   },100);\n }\n document.addEventListener(\"shiny:disconnected\",function(){\n   pending=false;buttons(true);\n   status(\"Connection interrupted. Reopen the selected Version; completed QC is saved when available.\",\"disconnected\");\n });\n})();")),
+      shiny::tags$script(shiny::HTML("(function(){\n if(window.srmaQcFeedbackBound)return;\n window.srmaQcFeedbackBound=true;\n var pending=false;\n function status(message,mode){\n   var el=document.getElementById(\"srma-qc-live\");\n   if(!el)return;\n   el.textContent=message;\n   el.setAttribute(\"data-state\",mode||\"idle\");\n }\n function buttons(enabled){\n   [\"srma_qc_run\",\"srma_qc_retry\"].forEach(function(id){\n     var el=document.getElementById(id);\n     if(el)el.disabled=!enabled;\n   });\n }\n document.addEventListener(\"click\",function(ev){\n   var button=ev.target.closest?ev.target.closest(\"#srma_qc_run, #srma_qc_retry\"):null;\n   if(!button)return;\n   if(pending){ev.preventDefault();ev.stopImmediatePropagation();return;}\n   if(button.id===\"srma_qc_retry\" && !window.confirm(\"Retry the AI check for this version? This uses paid AI.\")){\n     ev.preventDefault();ev.stopImmediatePropagation();return;\n   }\n   pending=true;\n   status(\"Checking. Please wait and do not click again.\",\"running\");\n   window.setTimeout(function(){if(pending)buttons(false);},0);\n },true);\n function initializeHandler(){\n   if(window.srmaQcHandlerBound)return true;\n   if(!window.Shiny || !window.Shiny.addCustomMessageHandler)return false;\n   window.srmaQcHandlerBound=true;\n   window.Shiny.addCustomMessageHandler(\"srma_qc_done\",function(info){\n     pending=false;\n     buttons(true);\n     var state=info && info.state?String(info.state):\"NOT_ASSESSED\";\n     var msg=info && info.cached?\"Saved check result loaded; no new AI call.\":\n       (state===\"PASS\"||state===\"WARNING\"||state===\"BLOCKED\"?\n        \"The check finished. Review the findings below.\":\n        \"The check could not finish. See the message below.\");\n     status(msg,\"done\");\n   });\n   return true;\n }\n if(!initializeHandler()){\n   var attempts=0;\n   var registration=window.setInterval(function(){\n     attempts+=1;\n     if(initializeHandler()||attempts>100)window.clearInterval(registration);\n   },100);\n }\n document.addEventListener(\"shiny:disconnected\",function(){\n   pending=false;buttons(true);\n   status(\"Connection lost. Reload the page; a finished check is saved.\",\"disconnected\");\n });\n})();")),
       shiny::tags$h3("Final check"),
       shiny::textOutput("srma_qc_target"),
       srma_step(1,"Check the manuscript",hint="The toolkit compares the manuscript with your approved study data and results.",
@@ -1729,7 +1734,7 @@ srma_qc_simple_ui <- function() {
       shiny::downloadButton("srma_qc_report_download","Download check record"),
       shiny::actionButton("srma_qc_diagnose_docx","Check Word file"),
       shiny::verbatimTextOutput("srma_qc_docx_diagnostic"),
-      shiny::actionButton("srma_qc_run","Run / Load Scientific QC",class="btn-primary"),
+      shiny::actionButton("srma_qc_run","Run or load the AI check",class="btn-primary"),
       shiny::uiOutput("srma_qc_retry_ui"),
       shiny::tags$div(id="srma-qc-live",class="srma-qc-live",role="status",`aria-live`="polite"),
       shiny::tags$details(class="srma-qc-detail",
@@ -2189,7 +2194,7 @@ srma_qc_attach <- function(input,output,session,request,settings,con) {
     x<-report()
     if(!is.list(x)||is.list(x$ai)||!nzchar(srma_qc_one(x$notice)))return(NULL)
     if(!grepl("^QC_(AI|CHILD|PROVIDER|INVALID_JSON|EMPTY_AI_OUTPUT)",srma_qc_one(x$notice)))return(NULL)
-    shiny::actionButton("srma_qc_retry","Retry failed AI QC (uses API)")
+    shiny::actionButton("srma_qc_retry","Retry the AI check (paid)")
   })
   srma_qc_execute <- function(force=FALSE) {
     # A synchronous provider call blocks Shiny: the browser immediately shows
@@ -2322,7 +2327,7 @@ srma_qc_attach <- function(input,output,session,request,settings,con) {
       if(length(issues))shiny::tags$details(class="srma-qc-detail",
         shiny::tags$summary("Show all check details"),
         shiny::tags$ul(lapply(issues,detail)),
-        shiny::tags$p("Policy SHA-256: ",srma_qc_one(x$policy),
+        if(srma_show_technical())shiny::tags$p("Policy SHA-256: ",srma_qc_one(x$policy),
           style="font-size:11px;color:#64748b;")) else NULL)
   })
   output$srma_qc_autolink_ui<-shiny::renderUI({
@@ -2335,8 +2340,7 @@ srma_qc_attach <- function(input,output,session,request,settings,con) {
     shiny::tagList(
       shiny::tags$ul(lapply(z$findings,function(t)
         shiny::tags$li(t$label," / ",t$evidence_state," / ",t$approval," / ",t$source_kind))),
-      shiny::tags$pre(as.character(jsonlite::toJSON(list(evidence=z$provenance,applicability=z$adaptive),
-        auto_unbox=TRUE,null="null",pretty=TRUE))))
+      srma_raw_json(list(evidence=z$provenance,applicability=z$adaptive)))
   })
   r40_state<-shiny::reactiveVal(NULL)
   r40_args<-function()list(project_id=input$project,version_id=input$version)
@@ -2363,12 +2367,12 @@ srma_qc_attach <- function(input,output,session,request,settings,con) {
           identical(z$bound_worker$execution,"USER_ACTION_REQUIRED")))
         shiny::actionButton("srma_r40_bound_start","Check inputs and automatic verification"),
       shiny::actionButton("srma_r40_refresh","Refresh status"),
-      shiny::tags$pre(as.character(jsonlite::toJSON(z,auto_unbox=TRUE,null="null",pretty=TRUE))))
+      srma_raw_json(z))
   })
   output$srma_qc_reconciliation_ui<-shiny::renderUI({
     rec<-reconciliation()
     if(is.null(rec))return(shiny::tags$p(
-      "Existing QC findings will be reconciled automatically when a saved report is loaded.",
+      "Earlier check results are updated automatically when a saved report is opened.",
       style="color:#64748b;font-size:12px;"))
     if(!is.null(rec$error))return(shiny::tags$p(rec$error))
     if(!isTRUE(rec$source_digest_verified))return(shiny::tags$p(

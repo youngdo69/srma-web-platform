@@ -437,7 +437,7 @@ Shiny.addCustomMessageHandler('srmaTargetOutcomeSaveButton', function(x) {
  shiny::uiOutput("evidence_screening_summary"),
  shiny::uiOutput("evidence_final_import_summary"),
  shiny::uiOutput("evidence_design_workflow"),
- shiny::selectInput("evidence_operation","Next processing step",character()),shiny::actionButton("evidence_run","Queue processing",onclick="this.disabled=true;this.innerText='Submitting…';"),
+ shiny::selectInput("evidence_operation","Next processing step",character()),shiny::actionButton("evidence_run","Start",onclick="this.disabled=true;this.innerText='Submitting…';"),
  shiny::uiOutput("evidence_job_status"),
  shiny::selectInput("evidence_job","Completed processing result",character()),shiny::actionButton("evidence_accept","Save result as new evidence version",onclick="this.disabled=true;this.innerText='Saving…';"),shiny::uiOutput("evidence_saved_job_note"),
  shiny::uiOutput("evidence_selective_excel_ui"),
@@ -451,7 +451,7 @@ Shiny.addCustomMessageHandler('srmaTargetOutcomeSaveButton', function(x) {
  shiny::p("Open this section only when verifying source numbers or correcting an extraction. Pooled analyses still require independent human verification of the numbers."),
  shiny::selectInput("evidence_table","Review section",character()),
  shiny::uiOutput("evidence_reviewer_summary"),shiny::textInput("evidence_filter","Find title, ID or review status"),
- shiny::selectInput("evidence_queue","Review queue",c("All records"="all","AI Include / Unclear priority"="ai_priority","Needs Human entry"="pending","Unclear / needs attention"="uncertain")),
+ shiny::selectInput("evidence_queue","Show records",c("All records"="all","AI Include / Unclear priority"="ai_priority","Needs Human entry"="pending","Unclear / needs attention"="uncertain")),
  shiny::selectInput("evidence_row","Record / result",character()),shiny::uiOutput("evidence_context"),shiny::tableOutput("evidence_details"),shiny::uiOutput("evidence_ai_study_draft_ui"),shiny::uiOutput("evidence_ai_outcome_draft_ui"),shiny::uiOutput("evidence_fields"),
  shiny::uiOutput("evidence_proposal_controls"),
  shiny::uiOutput("evidence_add_outcome_control"),
@@ -494,7 +494,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
    session$sendCustomMessage("srmaTargetOutcomeSaveButton",
      list(id=id,label=label,disabled=isTRUE(disabled)))
  }
- set_run_button<-function(disabled=FALSE,label="Queue processing") {
+ set_run_button<-function(disabled=FALSE,label="Start") {
   session$sendCustomMessage("srmaEvidenceRunButton",list(disabled=isTRUE(disabled),label=label))
  }
  set_save_button<-function(disabled=TRUE,label="Save result as new evidence version") {
@@ -589,16 +589,11 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
   if(is.null(cp))return(NULL)
   if(!isTRUE(cp$has_validation))return(shiny::p(
    style="font-size:0.9em;margin-top:4px;",
-   paste0("Checkpoint: ",cp$raw_rows,
-          " saved rows (validation metadata unavailable; counts are not verified).")))
-  parts<-c(paste0("Checkpoint CSV: ",cp$raw_rows," saved rows"),
-           paste0(cp$completed," unique valid decisions"))
-  if(cp$nonvalid_rows>0L)parts<-c(parts,paste0(cp$nonvalid_rows," non-valid rows"))
-  if(cp$duplicate_valid_rows>0L)parts<-c(parts,
-    paste0(cp$duplicate_valid_rows," duplicate valid-ID rows"))
-  shiny::p(style="font-size:0.9em;margin-top:4px;",
-           paste(parts,collapse=" · "),
-           ". Only unique valid decisions count toward completion.")
+   paste0(cp$raw_rows," decisions saved so far (not yet checked).")))
+  parts<-paste0(cp$completed," decisions saved")
+  extra<-cp$nonvalid_rows+cp$duplicate_valid_rows
+  if(extra>0L)parts<-paste0(parts,"; ",extra," repeated or unusable entries are not counted")
+  shiny::p(style="font-size:0.9em;margin-top:4px;",paste0(parts,"."))
  }
  design_summary<-shiny::reactive({web_b2_ui_design_summary(packet())})
  # One cached authorized project view per refresh cycle; avoid multiple
@@ -1121,7 +1116,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     values=list(study_ids_json=as.character(jsonlite::toJSON(selected_ids,auto_unbox=FALSE))))))
   if(is.null(v)) {
     problem<-as.character(notice() %||b2% "")
-    if(!nzchar(problem))problem<-"Save failed. Check the Terminal 2 App log."
+    if(!nzchar(problem))problem<-"Save failed. Try again; if it happens again, ask your administrator."
     final_study_feedback(list(version_id=current_version,kind="error",text=problem))
     restore()
     return()
@@ -1152,7 +1147,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
         class="btn-primary",onclick="this.disabled=true;this.innerText='Submitting…';"),
       shiny::uiOutput("evidence_pdf_discovery_feedback"),
       shiny::tags$small(style="display:block;margin-top:7px;color:#64748b;",
-        "AI processing costs apply. Save the completed job to see the results.")))
+        "AI processing costs apply. When it finishes, save the result to see it.")))
   }
   groups<-web_b2_result_inventory(x)
   old<-as.character(unlist(x$result_inventory_selection$group_ids %||b2% list(),use.names=FALSE))
@@ -1226,14 +1221,14 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     message<-switch(state,
       QUEUED="Waiting to start.",
       RUNNING="Running — analyzing the selected PDFs.",
-      COMPLETE="Completed — select this job above and save its result as a new Evidence Version.",
-      USER_ACTION_REQUIRED=paste0("Action required: ",detail),
-      FAILED=paste0("Failed: ",detail),
-      paste0("Job status: ",state))
+      COMPLETE="Finished — save the result as a new version.",
+      USER_ACTION_REQUIRED=paste0("Action required: ",srma_plain_text(detail)),
+      FAILED=paste0("Failed: ",srma_plain_text(detail)),
+      srma_plain_text(state))
     color<-if(state %in% c("USER_ACTION_REQUIRED","FAILED"))"#b91c1c" else
       if(identical(state,"COMPLETE"))"#166534" else "#334155"
     return(shiny::tags$small(style=paste0("display:block;margin-top:8px;color:",color,";"),
-      paste0(message," Job ",substr(as.character(j$id[[1L]]),1L,10L),".")))
+      message))
   }
   if(is.null(f)||!nzchar(as.character(f$text %||b2% "")))return(NULL)
   col<-if(identical(f$state,"ERROR"))"#b91c1c" else "#334155"
@@ -1250,9 +1245,9 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     operation="discover_pdf_results")))
   if(is.null(id)) {
     problem<-as.character(notice() %||b2% "")
-    if(!nzchar(problem))problem<-"No job was queued. Check the Terminal 2 App log."
+    if(!nzchar(problem))problem<-"Processing could not be started. Try again; if it happens again, ask your administrator."
     pdf_discovery_feedback(list(project_id=p,version_id=v,state="ERROR",
-      text=paste0("Not queued: ",problem),job_id=""))
+      text=paste0("Not started: ",srma_plain_text(problem)),job_id=""))
     session$sendCustomMessage("srmaPdfDiscoveryButton",
       list(disabled=FALSE,label="Find results in PDFs"))
     return()
@@ -1261,9 +1256,9 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
   pdf_discovery_feedback(list(project_id=p,version_id=v,state="QUEUED",
     text="Waiting to start.",job_id=job_id))
   session$sendCustomMessage("srmaPdfDiscoveryButton",
-    list(disabled=TRUE,label="Queued…"))
+    list(disabled=TRUE,label="Waiting to start…"))
   shiny::updateSelectInput(session,"evidence_operation",selected="discover_pdf_results")
-  notice("PDF Result Discovery queued. Step 2 shows the live job status.")
+  notice("Finding results in the PDFs has started. Step 2 shows its progress.")
  })
  # Re-enable retry after Worker errors; do not let an old failed job trap
  # the researcher on a permanently disabled "Queued..." button.
@@ -1286,7 +1281,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
   retry<-state %in% c("FAILED","USER_ACTION_REQUIRED")
   label<-if(retry)"Retry PDF discovery" else
     if(identical(state,"RUNNING"))"Processing PDFs…" else
-    if(identical(state,"COMPLETE"))"Completed — save result" else "Queued…"
+    if(identical(state,"COMPLETE"))"Finished — save result" else "Waiting to start…"
   session$sendCustomMessage("srmaPdfDiscoveryButton",list(disabled=!retry,label=label))
  })
  # Status is scoped to the exact project and evidence version so stale errors
@@ -1653,7 +1648,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
      values=list(decisions_json=as.character(jsonlite::toJSON(decisions,auto_unbox=TRUE))))))
    if(is.null(saved_version)){
      problem<-as.character(notice() %||b2% "")
-     done("error",paste0("Synthesis plan not saved: ",if(nzchar(problem))problem else "Check Terminal 2 App log."))
+     done("error",paste0("Synthesis plan not saved: ",if(nzchar(problem))srma_plain_text(problem) else "Try again; if it happens again, ask your administrator."))
      return()
    }
    synthesis_feedback(list(kind="ok",text="Synthesis plan saved. Loading Evidence Version…",version_id=v,project_id=p))
@@ -1731,7 +1726,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     values=list(mappings_json=as.character(jsonlite::toJSON(mappings,auto_unbox=TRUE))))))
   if(is.null(v)){
     problem<-as.character(notice() %||b2% "")
-    if(!nzchar(problem))problem<-"The save was rejected. Check the Terminal 2 App log."
+    if(!nzchar(problem))problem<-"The save was rejected. Try again; if it happens again, ask your administrator."
     done("error",paste0("Common outcomes not saved: ",problem))
     return()
   }
@@ -1861,8 +1856,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
   if(nrow(history)&&length(input$evidence_job)==1L&&
      input$evidence_job %in% history$id)
     return(shiny::p(style="color:#15803d;",
-      paste0("This completed Job ",substr(input$evidence_job,1,10),
-        " is already saved in this version's history. Do not save it again.")))
+      "This result is already saved in this version's history. Do not save it again."))
   NULL
  })
  latest_evidence_job<-shiny::reactive({
@@ -1890,15 +1884,17 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
   j<-latest_evidence_job()
   if(is.null(j))return(shiny::div(
     style="border-left:4px solid #6b7280;background:#f9fafb;padding:9px 12px;margin:8px 0 12px;border-radius:6px;",
-    shiny::strong("Not started"),shiny::span(" — Queue the selected processing step when ready.")
+    shiny::strong("Not started"),shiny::span(" — Start the selected step when ready.")
   ))
   state<-as.character(j$state[[1L]])
   msg<-as.character(j$message[[1L]] %||b2% "")
+  if(isTRUE(as.character(j$state[[1L]]) %in% c("FAILED","USER_ACTION_REQUIRED")))
+    msg<-srma_plain_job_failure(if("error_code" %in% names(j))j$error_code[[1L]] else "",msg)
   progress<-as.integer(j$progress[[1L]] %||b2% 0L)
   is_screening<-identical(as.character(j$operation[[1L]]),"recommend_screening")
   is_design<-identical(as.character(j$operation[[1L]]),"recommend_study_design")
   cp<-if(is_screening)screening_checkpoint_progress(j) else if(is_design)design_checkpoint_progress(j) else NULL
-  long_note<-if(is_screening)shiny::p(style="margin-top:8px;","AI title/abstract screening is usually the longest processing step. Large reviews may take several hours. You may leave this page; completed decisions are checkpointed and preserved.") else if(is_design)shiny::p(style="margin-top:8px;","Only the AI Reviewer 1 Include set is classified. Each successful eight-record batch is preserved. The original AI decisions remain unchanged.") else NULL
+  long_note<-if(is_screening)shiny::p(style="margin-top:8px;","AI title/abstract screening is usually the longest processing step. Large reviews may take several hours. You may leave this page; decisions made so far are saved.") else if(is_design)shiny::p(style="margin-top:8px;","Only the AI Reviewer 1 Include set is classified. Each successful eight-record batch is preserved. The original AI decisions remain unchanged.") else NULL
   if(state=="QUEUED")return(shiny::div(style="border-left:4px solid #2563eb;background:#eff6ff;padding:9px 12px;margin:8px 0 12px;border-radius:6px;",shiny::strong("Waiting to start"),shiny::p(msg),long_note))
   if(state=="RUNNING") {
    headline<-"Processing…"
@@ -1907,10 +1903,10 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
    checkpoint_note<-NULL
    if(is_design){
      if(is.null(cp)) {
-       headline<-"AI Include study-design classification — awaiting first completed batch"
-       detail<-"No completed classification checkpoint yet; no processed-record count is available."
+       headline<-"AI study-design classification — waiting for the first batch"
+       detail<-"Progress is not available yet."
      } else {
-       headline<-paste0("AI Include study-design classification — ",cp$completed," / ",cp$total,
+       headline<-paste0("AI study-design classification — ",cp$completed," / ",cp$total,
          " records (",format(cp$pct,nsmall=1),"%)")
        detail<-paste0("Last completed batch: ",format(cp$mtime,"%Y-%m-%d %H:%M:%S"))
        progress_bar<-shiny::tags$div(style="height:9px;background:#dbeafe;border-radius:5px;overflow:hidden;margin:7px 0;",
@@ -1919,14 +1915,14 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
    }
    if(is_screening){
     if(is.null(cp)){
-     headline<-"AI screening in progress — waiting for checkpoint data"
-     detail<-"This job's checkpoint is not yet available to the web view; this is not a processed-record count."
+     headline<-"AI screening in progress — waiting for the first results"
+     detail<-"Progress is not available yet."
     } else {
      headline<-if(is.finite(cp$total)&&cp$total>0)
        paste0("AI screening in progress — ",cp$completed," / ",cp$total,
               " records (",format(cp$pct,nsmall=1),"%)") else
-       paste0("AI screening in progress — ",cp$completed," decisions checkpointed")
-     if(!is.na(cp$mtime))detail<-paste0("Last checkpoint: ",format(cp$mtime,"%Y-%m-%d %H:%M:%S"))
+       paste0("AI screening in progress — ",cp$completed," decisions saved")
+     if(!is.na(cp$mtime))detail<-paste0("Last saved: ",format(cp$mtime,"%Y-%m-%d %H:%M"))
      checkpoint_note<-screening_checkpoint_note(cp)
      if(is.finite(cp$pct)){
       width<-max(0,min(100,cp$pct))
@@ -1941,14 +1937,14 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
                      shiny::strong(headline),progress_bar,shiny::p(detail),checkpoint_note,long_note))
   }
   if(state=="COMPLETE")return(shiny::div(style="border-left:4px solid #15803d;background:#f0fdf4;padding:9px 12px;margin:8px 0 12px;border-radius:6px;",shiny::strong("✓ Processing completed"),shiny::p("Select the completed result below and save it as a new evidence version to continue.")))
-  if(state=="USER_ACTION_REQUIRED")return(shiny::div(style="border-left:4px solid #d97706;background:#fff7ed;padding:9px 12px;margin:8px 0 12px;border-radius:6px;",shiny::strong("! Action required"),shiny::p(msg)))
+  if(state=="USER_ACTION_REQUIRED")return(shiny::div(style="border-left:4px solid #d97706;background:#fff7ed;padding:9px 12px;margin:8px 0 12px;border-radius:6px;",shiny::strong("! Action required"),shiny::p(srma_plain_text(msg))))
   if(state=="FAILED") {
    preserved<-if(!is.null(cp)&&cp$completed>0)shiny::p(paste0(
-     "This job contains ",cp$completed," checkpointed ",
+     "This run saved ",cp$completed," ",
      if(is_design)"design classifications" else "decisions",
      if(is.finite(cp$total))paste0(" out of ",cp$total) else "",
-     ". A new job can reuse them only when the resume conditions are met.")) else NULL
-   return(shiny::div(style="border-left:4px solid #b91c1c;background:#fef2f2;padding:9px 12px;margin:8px 0 12px;border-radius:6px;",shiny::strong("✕ Processing failed"),shiny::p(msg),preserved,if(is_screening)screening_checkpoint_note(cp) else NULL,shiny::p("Correct the reported problem, then queue this step again.")))
+     ". Starting the step again reuses them when possible.")) else NULL
+   return(shiny::div(style="border-left:4px solid #b91c1c;background:#fef2f2;padding:9px 12px;margin:8px 0 12px;border-radius:6px;",shiny::strong("✕ Processing failed"),shiny::p(srma_plain_text(msg)),preserved,if(is_screening)screening_checkpoint_note(cp) else NULL,shiny::p("Correct the reported problem, then start this step again.")))
   }
   shiny::div(style="border-left:4px solid #6b7280;background:#f9fafb;padding:9px 12px;margin:8px 0 12px;border-radius:6px;",shiny::strong(state),shiny::p(msg))
  })
@@ -1959,14 +1955,14 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
   op<-input$evidence_operation %||b2% ""
   if(identical(op,"recommend_study_design")&&!is.null(d))
     set_run_button(TRUE,"Completed & Saved — Step 3 next")
-  else if(is.null(j))set_run_button(FALSE,"Queue processing")
+  else if(is.null(j))set_run_button(FALSE,"Start")
   else {
     state<-as.character(j$state[[1L]])
-    if(state=="QUEUED")set_run_button(TRUE,"Queued…")
+    if(state=="QUEUED")set_run_button(TRUE,"Waiting to start…")
     else if(state=="RUNNING")set_run_button(TRUE,"Processing…")
     else if(state=="COMPLETE")set_run_button(TRUE,"Completed — save result")
     else if(state=="FAILED")set_run_button(FALSE,"Retry processing")
-    else set_run_button(FALSE,"Queue processing")
+    else set_run_button(FALSE,"Start")
   }
   selected_id<-input$evidence_job %||b2% ""
   is_prior<-length(selected_id)==1L&&nzchar(selected_id)&&selected_id %in% h$id
@@ -2344,11 +2340,11 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
   if(identical(input$evidence_operation,"recommend_study_design")&&
      !is.null(design_summary())) {
     set_run_button(TRUE,"Completed & Saved — Step 3 next")
-    notice("AI Include classification is already saved in this Evidence Version. Proceed to Step 3; no new AI processing was queued.")
+    notice("AI Include classification is already saved in this Evidence Version. Proceed to Step 3; no new AI processing was started.")
     return()
   }
   id<-safe(request("submit",list(project_id=input$project,version_id=input$version,operation=input$evidence_operation)))
-  if(is.null(id))set_run_button(FALSE,"Queue processing")
+  if(is.null(id))set_run_button(FALSE,"Start")
   else {
     if(identical(input$evidence_operation,"recommend_screening")) {
       all<-safe(request("view",list(project_id=input$project)))
@@ -2362,9 +2358,9 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
           session$onFlushed(function() shiny::updateSelectInput(session,"version",
             choices=choices,selected=target_version),once=TRUE)
           notice("A compatible Luna screening version was created automatically; existing decisions will be restored without re-screening.")
-        } else notice("AI screening queued. Valid checkpoint decisions are preserved.")
-      } else notice("AI screening queued. Valid checkpoint decisions are preserved.")
-    } else notice("Processing queued. Save the completed result as a new evidence version.")
+        } else notice("AI screening started. Decisions already made are kept.")
+      } else notice("AI screening started. Decisions already made are kept.")
+    } else notice("Processing started. When it finishes, save the result as a new version.")
   }
  })
  shiny::observeEvent(input$evidence_accept,{
@@ -2381,7 +2377,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
   hit<-j[j$id==input$evidence_job & j$version_id==input$version &
     j$state=="COMPLETE" & j$operation %in% names(web_b2_operations()),,drop=FALSE]
   if(nrow(hit)!=1L){
-    notice("This job is not an unsaved completed result of the selected Evidence Version. Reload the latest version.")
+    notice("This result does not belong to the selected version. Choose the latest version in the Version bar.")
     set_save_button(TRUE,"No unsaved completed result")
     return()
   }

@@ -1,10 +1,29 @@
+# Hash of a saved snapshot file for the manifest check. Status views open the
+# same saved versions dozens of times and re-hashing every file took most of
+# their time (Manuscript tab about 30 s, 2026-12-16). Like git's index, a hash
+# is reused while the file's size and modification time are unchanged; any
+# change re-hashes it, and the manifest comparison still runs every time.
+# SRMA_WEB_REHASH_SAVED=1 re-hashes on every check.
+web_saved_sha_memo <- new.env(parent = emptyenv())
+web_saved_sha <- function(path) {
+  if (identical(Sys.getenv("SRMA_WEB_REHASH_SAVED"), "1")) return(web_sha(path))
+  info <- file.info(path, extra_cols = FALSE)
+  if (is.na(info$size) || isTRUE(info$isdir)) return(web_sha(path))
+  stamp <- paste(info$size, format(as.numeric(info$mtime), digits = 17), sep = "|")
+  hit <- web_saved_sha_memo[[path]]
+  if (!is.null(hit) && identical(hit$stamp, stamp)) return(hit$sha)
+  sha <- web_sha(path)
+  if (length(ls(web_saved_sha_memo)) >= 20000L) rm(list = ls(web_saved_sha_memo), envir = web_saved_sha_memo)
+  assign(path, list(stamp = stamp, sha = sha), envir = web_saved_sha_memo)
+  sha
+}
 web_version_root <- function(con, settings, actor, project_id, version_id) {
   web_authorize(con, actor, project_id)
   version <- web_query(con, "SELECT * FROM project_versions WHERE id=?v AND project_id=?p", v = version_id, p = project_id)
   web_assert(nrow(version) == 1L, "This project version is not available.")
   root <- web_inside(file.path(settings$data_root, version$snapshot_locator), settings$data_root)
   manifest <- web_parse(version$manifest_json)
-  for (p in names(manifest)) web_assert(identical(web_sha(web_inside(file.path(root, p), root)), manifest[[p]]),
+  for (p in names(manifest)) web_assert(identical(web_saved_sha(web_inside(file.path(root, p), root)), manifest[[p]]),
     "Saved inputs need operator review.", "SYSTEM_FAILED")
   list(root = root, manifest = manifest)
 }

@@ -78,7 +78,7 @@ web_c3_collect_inputs <- function(con,settings,actor,project_id,version_id,x,roo
  # Quantitative and narrative drafts are both produced by generate_final_manuscript;
  # revisions and the older quantitative workflow use generate_manuscript_docx.
  j<-web_scoped_job(con,actor,project_id,x$docx$version_id,x$docx$job_id,
-  if(is.list(x$revision))"generate_manuscript_docx" else if(narrative)"generate_final_manuscript" else
+  if(web_manuscript_derived(x))"generate_manuscript_docx" else if(narrative)"generate_final_manuscript" else
    c("generate_final_manuscript","generate_manuscript_docx"))
  web_assert(j$state=="COMPLETE","Approved Word source job is unavailable.")
  proof$docx_job<-list(id=j$id,version=j$version_id,attempt=web_parse(j$result_json)$provenance$attempt,R=web_parse(j$result_json)$provenance$R)

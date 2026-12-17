@@ -199,12 +199,29 @@ web_c2_current <- function(con,project_id,x,version_id=NULL,latest=FALSE) {
  }
  invisible(TRUE)
 }
+# Integrity hashes of a saved manuscript packet. Hashing its source (tens of MB
+# as JSON) took about 1 s and status views read the same packet many times.
+# file_sha256 is the packet file's hash, already checked against the version
+# manifest by web_version_root: the same bytes give the same hashes, so they
+# are reused for that file only. Without a verified file hash, computed anew.
+web_c2_hash_memo <- new.env(parent=emptyenv())
+web_c2_packet_hashes <- function(x,file_sha256=NULL) {
+  key<-if(is.character(file_sha256) && length(file_sha256)==1L && grepl("^[0-9a-f]{64}$",file_sha256))file_sha256
+  if(!is.null(key) && !is.null(web_c2_hash_memo[[key]]))return(web_c2_hash_memo[[key]])
+  h<-list(source=web_c2_hash(x$source),spec=web_c2_hash(x$spec),references=web_c2_hash(x$source$references))
+  if(!is.null(key)) {
+    if(length(ls(web_c2_hash_memo))>=256L)rm(list=ls(web_c2_hash_memo),envir=web_c2_hash_memo)
+    assign(key,h,envir=web_c2_hash_memo)
+  }
+  h
+}
 web_c2_context <- function(con,settings,actor,project_id,version_id,current=FALSE,latest=FALSE) {
  v<-web_version_root(con,settings,actor,project_id,version_id)
  row<-web_query(con,"SELECT * FROM manuscript_versions WHERE project_id=?p AND version_id=?v",p=project_id,v=version_id)
  web_assert(nrow(row)==1,"Select a manuscript version in this project.")
  x<-web_c2_read(v$root)
- web_assert(x$manuscript_id==row$manuscript_id&&x$stage==row$stage&&web_c2_hash(x$source)==row$source_sha256&&web_c2_hash(x$spec)==row$spec_sha256&&web_c2_hash(x$source$references)==row$reference_sha256,"Manuscript source integrity failed.")
+ h<-web_c2_packet_hashes(x,v$manifest[["config/generated/web_manuscript.json"]])
+ web_assert(x$manuscript_id==row$manuscript_id&&x$stage==row$stage&&h$source==row$source_sha256&&h$spec==row$spec_sha256&&h$references==row$reference_sha256,"Manuscript source integrity failed.")
  if(current)web_c2_current(con,project_id,x,version_id,latest)
  list(version=v,row=row,packet=x)
 }
@@ -384,7 +401,8 @@ web_c2_prepare_ai <- function(con,settings,actor,project_id,version_id,section) 
 web_c2_guard <- function(con,settings,actor,project_id,version_id,operation) {
  if(!operation %in% names(web_c2_operations()))return(invisible(TRUE))
  c<-web_c2_context(con,settings,actor,project_id,version_id,TRUE,TRUE);x<-c$packet
- if(identical(operation,"generate_manuscript_docx") && identical(x$stage,"HUMAN_EDITED") && is.list(x$revision)) {
+ if(identical(operation,"generate_manuscript_docx") && identical(x$stage,"HUMAN_EDITED") &&
+    (is.list(x$revision) || is.list(x$refresh))) {
    web_science_settings(settings);return(invisible(TRUE))
  }
  if(identical(operation,"generate_final_manuscript")) {
@@ -444,6 +462,13 @@ web_c2_accept <- function(con,settings,actor,project_id,version_id,job_id) {
       identical(web_sha(file.path(root,"results/web_manuscript/manuscript.md")),result$revision$markdown_sha256),
       "The revised Word job does not match the saved revision.","ARTIFACT_INTEGRITY_FAILED")
   }
+  if(is.list(x$refresh)) {
+    web_assert(identical(result$reference_sha256,x$reference_sha256) && identical(result$evidence_version,x$evidence_version) &&
+      identical(result$refresh$fingerprint,x$refresh$fingerprint) &&
+      identical(result$refresh$markdown_sha256,x$refresh$parent_archive[["manuscript.md"]]$sha256) &&
+      identical(web_sha(file.path(root,"results/web_manuscript/manuscript.md")),result$refresh$markdown_sha256),
+      "The refreshed Word job does not match the saved figure refresh.","ARTIFACT_INTEGRITY_FAILED")
+  }
   if(identical(j$operation,"generate_final_manuscript"))
     x$production<-list(origin="RC28.25.8B_WEB_COMPATIBILITY_ADAPTER",
       qc=result$production_qc,author_review="REQUIRED",at=web_now())
@@ -501,6 +526,29 @@ web_c2_approve <- function(con,settings,actor,project_id,version_id,confirmed,ra
  x$stage<-"APPROVED";x$review<-list(actor=actor,at=if(prior)g$decided_at else web_now(),
    rationale=rationale,gate=g$id,meaning="Author-reviewed draft; NOT final release")
  web_c2_mutate(con,settings,actor,project_id,version_id,c,x,x$docx$job_id)
+}
+# Whether re-approved analyses with identical results can update only the
+# figures of this manuscript. It scans every current analysis version, so it
+# is asked only by the screen that offers the update, not by every manuscript
+# view (QC and status checks read the view many times). NULL when nothing applies.
+web_c2_figure_refresh <- function(con,settings,actor,project_id,version_id) {
+ x<-web_c2_context(con,settings,actor,project_id,version_id)$packet
+ current<-tryCatch({web_c2_current(con,project_id,x);TRUE},error=function(e)FALSE)
+ if(current || is.null(x$docx$artifact_id))return(NULL)
+ # Only analyses saved after this manuscript can replace its analyses (the same
+ # rule web_c2_current uses); without any, skip scanning every analysis version.
+ if(length(x$analysis_watermark)==1L) {
+   newer<-web_query(con,"SELECT a.version_id FROM analysis_versions a JOIN project_versions v ON v.id=a.version_id WHERE a.project_id=?p AND v.version>?n",p=project_id,n=x$analysis_watermark)
+   if(!nrow(newer))return(NULL)
+ }
+ # Offered only when re-approved analyses replace the ones in the manuscript;
+ # staleness for other reasons (references, evidence) is reported elsewhere.
+ tryCatch({
+   m<-web_refresh_mapping(con,settings,actor,project_id,x,require_change=FALSE)
+   changed<-Filter(function(z)!identical(z$old,z$new),m)
+   if(!length(changed))return(NULL)
+   list(available=TRUE,outcomes=unname(lapply(changed,`[[`,"outcome")))
+ },error=function(e)list(available=FALSE,message=conditionMessage(e)))
 }
 web_c2_view <- function(con,settings,actor,project_id,version_id) {
  c<-web_c2_context(con,settings,actor,project_id,version_id);x<-c$packet;x$current<-tryCatch({web_c2_current(con,project_id,x);TRUE},error=function(e)FALSE)
@@ -2209,6 +2257,19 @@ web_c2_9f_numeric_signature <- function(text, parser) {
     paste0(sprintf("%.12g",z),if(identical(suffix,"%"))"%" else "")
   },character(1))
 }
+# Analysis summaries also record where their files are saved (dataset_file,
+# forest_plot, summary_path). Those are locations, not results: a random job
+# folder name such as 56261428e683976403 reads as a number of overflowing
+# size and stopped every draft. Only result values become approved sources.
+web_c2_9f_summary_values <- function(summary) {
+  u<-unlist(summary)
+  if(!length(u))return(character())
+  u<-as.character(u)
+  nm<-names(u);if(is.null(nm))nm<-rep("",length(u))
+  location<-grepl("(^|_)(file|files|path|paths|plot|dir|directory|url)$",nm,ignore.case=TRUE) |
+    grepl("^([A-Za-z]:)?[\\\\/]|^[^[:space:]]*[\\\\/][^[:space:]]*\\.[A-Za-z0-9]{1,5}$",u)
+  unname(u[!location & !is.na(u)])
+}
 web_c2_9f_approved_numeric_sources <- function(x,parser) {
   narrative <- identical(web_c2_9b_one(x$source$route),"NARRATIVE")
   if(narrative) {
@@ -2233,7 +2294,7 @@ web_c2_9f_approved_numeric_sources <- function(x,parser) {
   for(a in analyses) {
     summary<-a$result$summary
     if(is.null(summary))next
-    texts<-as.character(unlist(summary,use.names=FALSE))
+    texts<-web_c2_9f_summary_values(summary)
     for(value in texts) {
       sig<-web_c2_9f_numeric_signature(value,parser)
       if(length(sig))facts[[length(facts)+1L]]<-sig

@@ -381,7 +381,7 @@ web_r40_word_runtime <- function(settings,work,word,markdown,criteria) {
     launcher<-file.path(settings$engine_root,"web/adapter/r40_bound_preflight.R")
     status<-suppressWarnings(system2(scientific$rscript,
       shQuote(c("--vanilla",launcher,"--word",settings$engine_root,wd)),
-      stdout=nullfile(),stderr=nullfile(),timeout=min(60,scientific$timeout)))
+      stdout=nullfile(),stderr=nullfile(),timeout=web_r40_native_timeout(scientific)))
     out<-file.path(wd,"inspection.json")
     if(!identical(as.integer(status),0L) || !isTRUE(file.info(out)$size<=16384L))return(NULL)
     response<-jsonlite::read_json(out,simplifyVector=FALSE)

@@ -9,7 +9,7 @@ web_r40_approval_parent <- function(con,request,pid,vid,x) {
   review<-web_r40_manuscript_review(con,pid,vid,x)
   if(!is.list(review))return(NULL)
   parent<-request("manuscript_view",list(project_id=pid,version_id=review$version_id))
-  frozen<-c("manuscript_id","evidence_version","source","sections","spec","docx","production","revision")
+  frozen<-c("manuscript_id","evidence_version","source","sections","spec","docx","production","revision","refresh")
   if(identical(parent$stage,"REVIEW_REQUIRED") && identical(web_c2_hash(parent[frozen]),web_c2_hash(x[frozen])))
     list(version=review$version_id,packet=parent)
 }
@@ -47,6 +47,16 @@ web_short_stage_root <- function(prefix,envir=parent.frame()) {
   root
 }
 
+# One canonical R/40 invocation (deterministic checks, or the re-run after an AI
+# step). It re-reads the frozen dossier and compares every mapped claim, which
+# takes tens of seconds and more on a busy worker; a fixed 60-second limit cut
+# off valid runs. Operator-configurable, never above the job limit.
+web_r40_native_timeout <- function(scientific) {
+  x<-suppressWarnings(as.numeric(Sys.getenv("SRMA_R40_NATIVE_TIMEOUT","300")))
+  if(length(x)!=1L || is.na(x) || x<60)x<-300
+  min(x,scientific$timeout)
+}
+
 web_r40_bridge_run <- function(scientific,engine,root,scope,plan,settings,policy,check_lease,
                                transport=web_r40_ai_openai,mode="LIVE") {
   bridge<-tempfile("bridge-",tmpdir=root)
@@ -71,7 +81,7 @@ web_r40_bridge_run <- function(scientific,engine,root,scope,plan,settings,policy
     unlink(c(response_file,request_file))
     status<-suppressWarnings(system2(scientific$rscript,
       shQuote(c("--vanilla",launcher,script,root,response_file,scope$engine_sha256,bridge)),
-      stdout=nullfile(),stderr=nullfile(),timeout=min(60,scientific$timeout)))
+      stdout=nullfile(),stderr=nullfile(),timeout=web_r40_native_timeout(scientific)))
     if(!identical(as.integer(status),0L) || !isTRUE(file.info(response_file)$size<=65536L))
       return(done(list(state="CANONICAL_EXECUTION_INCOMPLETE")))
     result<-jsonlite::read_json(response_file,simplifyVector=FALSE)

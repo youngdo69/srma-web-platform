@@ -417,6 +417,14 @@ web_view <- function(con, actor, project_id) {
   ), p = project_id)
   versions$label <- web_version_label(versions)
   jobs <- web_query(con, "SELECT id,version_id,operation,state,message,progress,created_at FROM jobs WHERE project_id=?p ORDER BY created_at DESC", p = project_id)
+  # The kind of failure lets the screen say what to do next.
+  jobs$error_code <- rep("", nrow(jobs))
+  failed <- web_query(con, "SELECT id,result_json FROM jobs WHERE project_id=?p AND state IN ('FAILED','USER_ACTION_REQUIRED')", p = project_id)
+  if (nrow(failed)) {
+    code <- sub('.*"error_code"[[:space:]]*:[[:space:]]*"([A-Z_]+)".*', "\\1", as.character(failed$result_json))
+    code[is.na(failed$result_json) | !grepl("^[A-Z_]+$", code)] <- ""
+    jobs$error_code[match(failed$id, jobs$id)] <- code
+  }
   prep_versions <- unique(jobs$version_id[jobs$operation == "prepare_prospero"])
   prep_versions <- prep_versions[!is.na(prep_versions) & nzchar(prep_versions)]
   prospero <- if (length(prep_versions)) setNames(
@@ -454,7 +462,10 @@ web_version_label <- function(versions) {
   what <- ifelse(nzchar(manuscript), manuscript, ifelse(nzchar(analysis), analysis,
     ifelse(nzchar(evidence), evidence, ifelse(nzchar(origin), origin,
       ifelse(col("kind") == "SEED", "Research topic", "Review plan")))))
-  date <- substr(col("created_at"), 1L, 10L)
+  # Saved times are UTC; name the day as the researcher's computer sees it.
+  created <- col("created_at")
+  stamp <- as.POSIXct(sub("Z$", "", created), format = "%Y-%m-%dT%H:%M:%OS", tz = "UTC")
+  date <- ifelse(is.na(stamp), substr(created, 1L, 10L), format(stamp, "%Y-%m-%d", tz = ""))
   paste0("Version ", col("version"), " · ", what, ifelse(nzchar(date), paste0(" · ", date), ""))
 }
 

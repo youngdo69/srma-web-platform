@@ -396,7 +396,7 @@ local({
     d<-download_source();stopifnot(d$approved,identical(d$version_id,result$approved),identical(as.character(input$version),review))
     result$docx<-d$artifact_id
     result$download<-file.path(s$data_root,"approved-download.docx")
-    stopifnot(grepl("author-approved DOCX",output$manuscript_production_download$html,fixed=TRUE),
+    stopifnot(grepl("approved Word file",output$manuscript_production_download$html,fixed=TRUE),
       file.copy(output$manuscript_download,result$download))
   })
   approved<-web_c2_context(con,s,actor,pid,result$approved)$packet

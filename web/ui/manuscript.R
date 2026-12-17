@@ -19,10 +19,10 @@ web_c2_ui <- function() shiny::tabPanel("Manuscript",
     shiny::tags$p(class="srma-production-lead",
       "From finalized evidence to a journal-neutral, editable Word manuscript."),
     shiny::tags$div(class="srma-production-steps",
-      shiny::tags$span("1  Source preflight"),
+      shiny::tags$span("1  Check your data"),
       shiny::tags$span("2  PRISMA / tables / figures"),
-      shiny::tags$span("3  Draft & citation QC"),
-      shiny::tags$span("4  Editable DOCX")),
+      shiny::tags$span("3  Write and check the text"),
+      shiny::tags$span("4  Word file")),
     shiny::tags$div(class="srma-production-status",role="status",`aria-live`="polite",
       shiny::textOutput("manuscript_production_status"),
       shiny::textOutput("manuscript_publication_qc_status")),
@@ -30,6 +30,7 @@ web_c2_ui <- function() shiny::tabPanel("Manuscript",
       shiny::actionButton("manuscript_generate","Generate manuscript draft",
         class="btn-primary"),
       shiny::uiOutput("manuscript_production_download")),
+    shiny::uiOutput("manuscript_figure_refresh"),
     shiny::uiOutput("manuscript_revision_editor"),
     shiny::uiOutput("manuscript_revision_validation"),
     shiny::uiOutput("manuscript_author_review"),
@@ -66,18 +67,20 @@ web_c2_ui <- function() shiny::tabPanel("Manuscript",
     });bound=true;
   }
   document.addEventListener('click',function(e){if(e.target&&e.target.closest&&e.target.closest('#manuscript_generate')){
-    register();show('running','Preparing verified sources and queuing manuscript production…');
+    register();show('running','Starting… This usually takes about a minute.');
   }});
   document.addEventListener('DOMContentLoaded',register);
   document.addEventListener('shiny:connected',register);
   document.addEventListener('shiny:disconnected',function(){
     var root=document.getElementById('srma-manuscript-production-progress');
-    if(root&&root.getAttribute('data-state')==='running')show('error','Connection lost. Check job status before retrying.');
+    if(root&&root.getAttribute('data-state')==='running')show('error','Connection lost. Reload the page to see whether the draft finished before trying again.');
   });
   if(document.readyState!=='loading')register();
 })();
 "))),
-  shiny::tags$details(class="srma-manuscript-advanced",id="srma-manuscript-advanced",
+  # Older step-by-step tools (developer mode only): Generate, Revise manuscript
+  # and Download cover the researcher's work.
+  if(srma_show_technical())shiny::tags$details(class="srma-manuscript-advanced",id="srma-manuscript-advanced",
     shiny::tags$summary("Advanced tools (older workflow)"),
     shiny::tags$div(class="srma-manuscript-advanced-body",
  shiny::p("Journal-neutral working draft. Sources auto-load from finalized Human-approved Evidence; final author and RoB approval remain required."),
@@ -307,33 +310,30 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
     if(is.null(x) || is.null(x$docx$artifact_id))return("")
     q<-x$production$qc$publication_9cd
     if(is.null(q))return("The current Word file has not been through the final checks yet. It is kept until a new version passes.")
-    paste0("Manuscript checks recorded. PRISMA: ",
-      as.character(q$prisma_status %||b2% "UNRECORDED"),
-      " | Tables and figures: ",as.character(q$r34_status %||b2% "UNRECORDED"),
-      ". Your final review is still needed.")
+    ok<-function(z)grepl("PASS",as.character(z %||b2% ""),fixed=TRUE)
+    paste0("Automatic checks: PRISMA diagram ",if(ok(q$prisma_status))"passed" else "needs a look",
+      "; tables and figures ",if(ok(q$r34_status))"passed" else "need a look",
+      ". Please read the draft and make your own final check.")
   })
   # Status comes only from persisted job state and the selected version.
   output$manuscript_production_status<-shiny::renderText({
    run<-production()
    if(!is.null(run) && run$state %in% c("PREPARING","QUEUED","RUNNING","ACCEPTING"))
-     return(paste0("Manuscript production: ",run$state,
-       " — ",run$message %||b2% "Preparing the manuscript from the verified results."))
+     return(paste0("Writing the manuscript — ",
+       srma_plain_text(run$message %||b2% "Preparing the manuscript from your approved results.")))
    if(!is.null(run) && identical(run$state,"FAILED"))
-     return(paste("Manuscript production FAILED:",run$message))
+     return(paste("The manuscript could not be made.",srma_plain_text(run$message)))
    if(!is.null(run) && identical(run$state,"COMPLETE"))
-     return(paste("DOCX Ready —",run$message,
-       ". Download Editable DOCX is available on this screen."))
+     return("The Word file is ready. Download it with the button below.")
    x<-packet()
    if(!is.null(x)) {
      id<-x$docx$artifact_id
      ready<-!is.null(id) && length(id)>0L && nzchar(as.character(id[[1L]]))
-     if(ready)return("Editable Word document available for this version.")
-     stage<-as.character(x$stage %||b2% "UNKNOWN")
-     return(paste0("Selected manuscript: ",stage,
-       ". Generate a draft from a verified plan."))
+     if(ready)return("The Word file for this version is ready to download.")
+     return("Click Generate manuscript draft to write the manuscript from this version.")
    }
    x<-catalog()
-   if(!is.null(x))return("Finalized Evidence identified. Generate will create a versioned plan and queue the author-editable manuscript.")
+   if(!is.null(x))return("Your approved study data are ready. Click Generate manuscript draft to write the manuscript.")
    problem<-load_problem()
    if(!is.null(problem))return(problem)
    "Choose a version with approved study data, or a saved manuscript, in the Version bar above."
@@ -342,12 +342,43 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
    d<-download_source()
    if(!is.null(d)) {
      current<-identical(as.character(input$version),as.character(d$version_id))
-     kind<-if(isTRUE(d$approved))"author-approved DOCX" else "review DOCX"
+     kind<-if(isTRUE(d$approved))"approved Word file" else "Word file"
      text<-if(current || !nzchar(as.character(d$label)))paste("Download",kind) else paste("Download",d$label,kind)
      return(shiny::downloadButton("manuscript_download",text))
    }
    shiny::tags$button(type="button",class="btn btn-default",disabled="disabled",
-     "Download Editable DOCX")
+     "Download Word file")
+ })
+ # Analyses re-run with identical results (e.g. a new figure template): keep
+ # the approved text and swap only the figures. Other changes need a new plan.
+ output$manuscript_figure_refresh<-shiny::renderUI({
+   x<-packet()
+   if(!identical(input$page,"Manuscript") || isTRUE(x$current) || is.null(x$docx$artifact_id) ||
+      !identical(packet_version(),input$version))return(NULL)
+   # Asked separately: the check scans every current analysis version.
+   f<-tryCatch(request("manuscript_figure_refresh",args()),error=function(e)NULL)
+   if(!is.list(f))return(NULL)
+   if(!isTRUE(f$available))
+     return(shiny::div(class="alert alert-warning",shiny::p("The analyses changed after this manuscript was written."),
+       shiny::p(f$message)))
+   shiny::div(class="alert alert-info",
+     shiny::p("These analyses were re-run with the same results. Update the figures in this manuscript; the text, tables and references stay the same."),
+     shiny::tags$ul(lapply(f$outcomes,function(o)shiny::tags$li(o))),
+     shiny::textAreaInput("manuscript_refresh_reason","Reason",rows=2),
+     shiny::actionButton("manuscript_refresh_figures","Update figures",class="btn-primary"))
+ })
+ shiny::observeEvent(input$manuscript_refresh_figures,{
+   shiny::req(identical(packet_version(),input$version))
+   v<-safe(request("manuscript_revision_save",c(args(),list(section="Results",expected_section_sha256="",
+     type="FIGURE_REFRESH",text="",rationale=input$manuscript_refresh_reason %||b2% ""))))
+   if(is.null(v))return()
+   job<-safe(request("submit",c(v,list(operation="generate_manuscript_docx",
+     idempotency_key=paste0("word-refresh-",v$version_id)))))
+   if(is.null(job)) {
+     saved(v);notice("Figures updated, but the Word file could not be started. Click Generate new AI draft to try again.");return()
+   }
+   production(list(state="QUEUED",project_id=v$project_id,version_id=v$version_id,job_id=job,
+     operation="generate_manuscript_docx",message="Making the Word file with the updated figures"))
  })
  output$manuscript_revision_editor<-shiny::renderUI({
    x<-packet(); source<-x$revision_editor
@@ -355,7 +386,7 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
    shiny::tags$details(shiny::tags$summary("Revise manuscript"),
      shiny::selectInput("manuscript_revision_section","Section",names(source$sections),selected=source$default),
      shiny::p(if(isTRUE(source$canonical))"Edit plain prose. You may cite other listed references as [n]; the reference list and its numbering cannot change."
-       else "This archive supports plain Statistical Analysis edits."),
+       else "In this version you can edit the Statistical Analysis text."),
      shiny::selectInput("manuscript_revision_type","Revision type",c("Wording"="EDITORIAL",
        "Methods description"="METHODS_DESCRIPTION","Change the analysis"="SCIENTIFIC_ANALYSIS")),
      shiny::conditionalPanel("input.manuscript_revision_type != 'SCIENTIFIC_ANALYSIS'",
@@ -445,7 +476,7 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
      revision_stopped(status$bound_worker$inspection$native$calls),
      if(length(open))shiny::tags$details(shiny::tags$summary("Checks that need attention"),
        shiny::tags$ul(lapply(open,function(r)shiny::tags$li(
-         paste0(if(identical(r$result,"FAIL"))"Failed: " else "Not checked yet: ",r$basis),
+         paste0(if(identical(r$result,"FAIL"))"Failed: " else "Not checked yet: ",srma_plain_check(r$id,r$basis)),
          revision_findings(r))))),
      if(identical(x$stage,"REVIEW_REQUIRED") && isTRUE(status$bound_ready) && !content_ready &&
         !isTRUE(latest_check %in% c("QUEUED","RUNNING")))shiny::tagList(
@@ -472,9 +503,9 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
      shiny::div(style="border:1px solid #e2e8f0;border-radius:6px;padding:8px;margin:6px 0;",
        shiny::strong(z$label),shiny::span(paste0(" - ",label)),
        if(nzchar(z$message %||b2% "") && z$state %in% c("USER_ACTION_REQUIRED","FAILED"))
-         shiny::p(style="color:#b45309;font-size:13px;",z$message),
+         shiny::p(style="color:#b45309;font-size:13px;",srma_plain_text(z$message)),
        if(length(z$files))shiny::tags$small(style="display:block;color:#64748b;",
-         paste("Files:",paste(unlist(z$files),collapse=", "))),
+         NULL),
        if(prev_ok && z$state %in% c("NOT_STARTED","USER_ACTION_REQUIRED","FAILED"))
          shiny::actionButton(paste0("dossier_build_",z$kind),"Prepare",class="btn-sm"),
        if(identical(z$state,"READY_FOR_REVIEW"))shiny::tagList(
@@ -614,10 +645,10 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
    job<-safe(request("submit",c(v,list(operation="generate_manuscript_docx",
      idempotency_key=paste0("word-revision-",v$version_id)))))
    if(is.null(job)) {
-     saved(v);notice("Revision saved. Word could not be queued; use Queue editable Word document to retry.");return()
+     saved(v);notice("Your change is saved, but the Word file could not be started. Click Generate new AI draft to try again.");return()
    }
    production(list(state="QUEUED",project_id=v$project_id,version_id=v$version_id,job_id=job,
-     operation="generate_manuscript_docx",message="Rendering the revised Word document"))
+     operation="generate_manuscript_docx",message="Making the revised Word file"))
  })
  # Silent on non-evidence/manuscript versions. Never call AI during prefill.
  shiny::observeEvent(list(input$project,input$version),{
@@ -692,21 +723,21 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
      production(list(state="FAILED",message=message))
      session$sendCustomMessage("srma-manuscript-production",list(state="error",message=message))
    }
-   production(list(state="PREPARING",message="Validating source and reference library"))
+   production(list(state="PREPARING",message="Checking your data and references"))
    plan_id<-NULL
    x<-packet()
    if(!is.null(x) && identical(x$stage,"PLAN")) {
-     if(!isTRUE(x$current)) {fail("The selected Plan uses stale evidence. Select a current Evidence Version.");return()}
+     if(!isTRUE(x$current)) {fail("This plan uses older study data. Choose the latest version in the Version bar.");return()}
      plan_id<-input$version
    } else if(!is.null(x) && !is.null(x$docx$artifact_id)) {
       # Versioned regeneration reuses frozen Evidence, approved analysis results,
       # verified references and provenance. No re-entry or PubMed call in PLAN.
       if(!isTRUE(x$current)) {
-        fail("This manuscript has stale upstream sources. Select a current Evidence Version; historical results remain preserved.")
+        fail("This manuscript uses older study data. Choose the latest version in the Version bar; this one stays saved.")
         return()
       }
       if(is.null(x$spec) || !is.list(x$spec)) {
-        fail("Saved manuscript specification is unavailable. Do not overwrite the existing DOCX.")
+        fail("The settings of this manuscript could not be read. The existing Word file is unchanged; ask your administrator.")
         return()
       }
       v<-safe(request("manuscript_plan",list(project_id=input$project,
@@ -727,11 +758,11 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
      pmids<-unique(as.character(unlist(c$pmids %||b2% list(),use.names=FALSE)))
      pmids<-pmids[!is.na(pmids) & grepl("^[0-9]{1,9}$",pmids)]
      if(!length(pmids)) {
-       fail("No included-study PMID candidates are available. A source-verified Manuscript PLAN is required for this Evidence Version.")
+       fail("No PubMed IDs were found for the included studies. Add them to the included studies, then try again.")
        return()
      }
      title<-trimws(as.character(c$title %||b2% input$manuscript_title %||b2% ""))
-     if(!nzchar(title)) {fail("The selected Evidence Version does not contain a manuscript title.");return()}
+     if(!nzchar(title)) {fail("This version has no review title. Add a title in Review Setup, then try again.");return()}
      spec<-list(title=title,language=c$language %||b2% "English",
        analyses=as.list(as.character(c$analyses$version_id)),
        artifacts=as.list(as.character(c$artifacts$id)),
@@ -740,7 +771,7 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
          "Report source-bound Human-approved scientific evidence. Preserve study-specific endpoints and actual timepoints."))
      v<-safe(request("manuscript_plan",c(args(),list(spec=spec))))
      if(is.null(v) || is.null(v$version_id)) {
-       fail("The source plan could not be prepared. See the App notice and Terminal 2 log.")
+       fail("The manuscript plan could not be prepared. See the message at the top of the page.")
        return()
      }
      plan_id<-v$version_id
@@ -748,14 +779,14 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
    }
    queued<-safe(request("submit",list(project_id=input$project,
      version_id=plan_id,operation="generate_final_manuscript")))
-   if(is.null(queued)) {fail("Unable to queue manuscript generation. Review the App notice.");return()}
+   if(is.null(queued)) {fail("The manuscript could not be started. See the message at the top of the page.");return()}
    jobid<-if(is.character(queued) && length(queued)==1L)queued else
      if(is.list(queued) && !is.null(queued$id))queued$id else
      if(is.list(queued) && !is.null(queued$job_id))queued$job_id else ""
    production(list(state="QUEUED",project_id=input$project,version_id=plan_id,
      job_id=as.character(jobid),message="Waiting to start"))
    session$sendCustomMessage("srma-manuscript-production",list(state="running",
-      message="New version started. The toolkit will check sources, build PRISMA, tables and figures, draft the text, check citations and create the Word file."))
+      message="Started. The toolkit checks your data, makes the PRISMA diagram, tables and figures, writes the text, checks the references and creates the Word file."))
  })
  # Complete/failed outcomes are based on actual persisted job state, not
  # guessed percentages or a browser timer. Accept once, on the exact version.
@@ -779,7 +810,9 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
      detail<-if(!is.null(phase) &&
        identical(phase$phase,"EVIDENCE_REVIEW_REQUIRED"))
          as.character(phase$message) else as.character(j$message[[1L]])
-     msg<-paste("Worker",state,":",detail)
+     code<-if("error_code" %in% names(j))as.character(j$error_code[[1L]]) else ""
+     msg<-if(!is.null(phase) && identical(phase$phase,"EVIDENCE_REVIEW_REQUIRED"))srma_plain_text(detail) else
+       srma_plain_job_failure(code,detail)
      production(list(state="FAILED",message=msg))
      session$sendCustomMessage("srma-manuscript-production",list(state="error",message=msg))
      return()
@@ -797,24 +830,23 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
      }
      loaded<-saved(v,autoload=TRUE)
      if(!isTRUE(loaded)) {
-       production(list(state="FAILED",message=paste0(
-         "Word file saved as ",v$version_id,
-         ", but could not be loaded automatically. Do not regenerate.")))
+       production(list(state="FAILED",message=
+         "The Word file was saved as a new version, but it could not be opened automatically. Choose the newest version in the Version bar; do not generate again."))
        session$sendCustomMessage("srma-manuscript-production",list(state="error",
-         message="DOCX saved; automatic version reload failed. Do not restart the AI job."))
+         message="The Word file was saved. Choose the newest version in the Version bar; do not generate again."))
        return()
      }
      production(list(state="COMPLETE",version_id=v$version_id,
-       project_id=v$project_id,message=paste("New saved Version",v$version_id)))
+       project_id=v$project_id,message="Saved as a new version."))
      session$sendCustomMessage("srma-manuscript-production",list(state="success",
-       message="Author-editable DOCX is ready. Download it here without changing versions or refreshing."))
+       message="The Word file is ready. Download it with the button above."))
    } else {
      # The Worker writes phase/count snapshots in a private status sidecar.
      # Polling does NOT start new AI requests or create extra Jobs.
      phase<-tryCatch(web_c2_8g_progress_read(as.character(j$id[[1L]])),
        error=function(e)NULL)
-     msg<-if(!is.null(phase))as.character(phase$message) else
-       as.character(j$message[[1L]])
+     msg<-srma_plain_text(if(!is.null(phase))as.character(phase$message) else
+       as.character(j$message[[1L]]))
      # Keep the operation: a revised-Word job is not generate_final_manuscript.
      production(list(state="RUNNING",project_id=run$project_id,
        version_id=run$version_id,job_id=as.character(j$id[[1L]]),
@@ -949,7 +981,9 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
  output$manuscript_precheck<-shiny::renderText({x<-packet();shiny::req(x);paste(c(x$precheck$label,x$precheck$status,unlist(x$precheck$issues)),collapse="\n")})
  output$manuscript_preview<-shiny::renderText({x<-packet();shiny::req(x);x$preview})
  shiny::observeEvent(input$manuscript_docx,safe({request("submit",c(args(),list(operation="generate_manuscript_docx")));notice("Creating the Word file from the selected version.")}))
- shiny::observe({shiny::invalidateLater(2000,session);shiny::req(packet());x<-safe(request("view",list(project_id=input$project)));shiny::req(x);j<-x$jobs[x$jobs$version_id==input$version&x$jobs$operation %in% names(web_c2_operations())&x$jobs$state=="COMPLETE",,drop=FALSE];shiny::updateSelectInput(session,"manuscript_job",choices=named_choices(j$id,paste(j$operation,j$created_at)),selected=shiny::isolate(input$manuscript_job))})
+ # Polled every 2 s; the list is sent to the browser only when it changes.
+ manuscript_job_sent<-NULL
+ shiny::observe({shiny::invalidateLater(2000,session);shiny::req(packet());x<-safe(request("view",list(project_id=input$project)));shiny::req(x);j<-x$jobs[x$jobs$version_id==input$version&x$jobs$operation %in% names(web_c2_operations())&x$jobs$state=="COMPLETE",,drop=FALSE];choices<-named_choices(j$id,paste(j$operation,j$created_at));if(identical(choices,manuscript_job_sent))return();manuscript_job_sent<<-choices;shiny::updateSelectInput(session,"manuscript_job",choices=choices,selected=shiny::isolate(input$manuscript_job))})
  shiny::observeEvent(input$manuscript_accept,saved(safe(request("manuscript_accept",c(args(),list(job_id=input$manuscript_job))))))
  output$manuscript_download<-shiny::downloadHandler(
    filename=function(){
@@ -967,7 +1001,7 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
        artifact_id=d$artifact_id,destination=file)))
      if(!file.exists(file) || is.na(file.info(file)$size) ||
         file.info(file)$size<=0L)
-       stop("Registered DOCX download did not produce a file; check App log.",
+       stop("The Word file could not be downloaded. Try again, or ask your administrator.",
          call.=FALSE)
    })
  shiny::observeEvent(input$manuscript_approve,{

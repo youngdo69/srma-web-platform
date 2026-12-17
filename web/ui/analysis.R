@@ -43,7 +43,19 @@ web_c1_server <- function(input,output,session,request,safe,notice,refresh) {
   use_catalog(quiet("analysis_catalog"));packet(quiet("analysis_view"))},priority=-10)
  output$analysis_groups<-shiny::renderTable({x<-catalog();shiny::req(x);x$groups[,intersect(c("analysis_group","meta_analysis_role","study_count","study_design","outcome","timepoint","effect_measure","next_action"),names(x$groups)),drop=FALSE]})
  shiny::observeEvent(input$analysis_group,{x<-catalog();shiny::req(x,nzchar(input$analysis_group));m<-x$groups[x$groups$analysis_group==input$analysis_group,,drop=FALSE];shiny::req(nrow(m)==1);rows<-x$rows[x$rows$outcome_row_id %in% unlist(x$group_rows[[input$analysis_group]]),,drop=FALSE];shiny::updateSelectInput(session,"analysis_rows",choices=stats::setNames(rows$outcome_row_id,paste(rows$screening_id,rows$outcome_name,rows$timepoint)),selected=character());for(k in c("outcome","timepoint"))shiny::updateTextInput(session,paste0("analysis_",k),value=m[[k]]);shiny::updateTextInput(session,"analysis_design",value=m$study_design)})
- output$analysis_methods<-shiny::renderText(paste(names(web_c1_methods()),unlist(web_c1_methods()),sep=": ",collapse="\n"))
+ # Saved method settings, described for the researcher (the stored values are unchanged).
+ output$analysis_methods<-shiny::renderText({m<-web_c1_methods()
+  plain<-c(model="Model",estimator="Between-study variance (tau\u00b2)",inference="Confidence intervals",
+   confidence="Confidence level",binary_correction="Studies with zero events",transformation="Effect scale")
+  value<-unlist(m)
+  if(identical(m$inference,"Knapp-Hartung"))value[["inference"]]<-"Knapp-Hartung adjustment"
+  if(identical(m$estimator,"REML"))value[["estimator"]]<-"restricted maximum likelihood (REML)"
+  if(identical(m$binary_correction,"0.5 only0; drop00 FALSE"))value[["binary_correction"]]<-
+   "0.5 is added to each cell when one group has zero events; studies with no events in either group are kept"
+  if(grepl("ratio measures log scale",m$transformation,fixed=TRUE))value[["transformation"]]<-
+   "ratio measures (risk ratio, odds ratio) are pooled on the log scale"
+  label<-ifelse(names(value) %in% names(plain),plain[names(value)],names(value))
+  paste(label,value,sep=": ",collapse="\n")})
  shiny::observeEvent(input$analysis_save,{
   x<-catalog();shiny::req(x)
   safe({web_assert(isTRUE(input$analysis_methods_confirm)&&input$analysis_diagnostics %in% c("yes","no")&&input$analysis_exploratory %in% c("yes","no"),"Confirm the methods and choose each diagnostic option.")
@@ -54,7 +66,7 @@ web_c1_server <- function(input,output,session,request,safe,notice,refresh) {
   })
  })
  shiny::observeEvent(input$analysis_load,{packet(safe(request("analysis_view",args())));refresh(refresh()+1L)})
- output$analysis_status<-shiny::renderText({x<-packet();if(is.null(x))return("Load a saved analysis plan/result.");paste(x$plan$role,x$stage,if(isTRUE(x$current))"— current evidence" else "— HISTORICAL: newer evidence invalidates downstream use")})
+ output$analysis_status<-shiny::renderText({x<-packet();if(is.null(x))return("Load a saved analysis plan/result.");paste(srma_plain_text(x$plan$role),"—",srma_plain_text(x$stage),if(isTRUE(x$current))"— uses the latest study data" else "— older version: the study data have changed since")})
  output$analysis_plan_summary<-shiny::renderUI({x<-packet();shiny::req(x);p<-x$plan
   basis<-c(RAW="Raw counts/measurements",ADJUSTED="Adjusted estimates",UNADJUSTED="Unadjusted estimates")
   yn<-function(v)if(isTRUE(v))"Yes" else "No"

@@ -146,6 +146,8 @@ web_revision_registered <- function(con,pid,draft,job) {
 
 web_revision_save <- function(con,settings,actor,project_id,version_id,expected_section_sha256,type,text,rationale,
                               section="Statistical Analysis") {
+  if(identical(type,"FIGURE_REFRESH"))
+    return(web_refresh_save(con,settings,actor,project_id,version_id,rationale))
   c<-web_c2_context(con,settings,actor,project_id,version_id)
   x<-c$packet
   web_assert(isTRUE(type %in% c("EDITORIAL","METHODS_DESCRIPTION","SCIENTIFIC_ANALYSIS")),"Choose the kind of revision.")
@@ -467,4 +469,285 @@ web_revision_worker_rules <- function(settings,plan,contract,policy,check_lease,
     rules[[id]]$source<-list(section_sha256=part$section_sha256,check=found[[id]])
   }
   result("COMPLETE",audit)
+}
+
+# ---- Figure refresh --------------------------------------------------------
+# A presentation-only update of a registered Word manuscript: the analyses it
+# reports were re-run from the SAME approved plans and re-approved with
+# IDENTICAL pooled results (for example after a forest-plot template change).
+# The new manuscript version keeps the approved text, references, citation
+# map and tables byte-for-byte and swaps only the frozen analysis bindings
+# and their forest figures. Any plan or numeric difference refuses the
+# refresh: changed results need a new manuscript plan.
+web_refresh_summary_equal <- function(old,new) {
+  old<-old %||b2% list();new<-new %||b2% list()
+  keys<-names(old)[vapply(old,function(v)is.numeric(v)&&length(v)==1L,logical(1))]
+  length(keys)>0L && all(vapply(keys,function(k) {
+    a<-old[[k]];b<-new[[k]]
+    is.numeric(b) && length(b)==1L && (identical(is.na(a),is.na(b))) &&
+      (is.na(a) || abs(a-b)<=1e-9*max(1,abs(a)))
+  },logical(1)))
+}
+
+web_refresh_mapping <- function(con,settings,actor,project_id,x,require_change=TRUE) {
+  catalog<-web_c2_catalog(con,settings,actor,project_id,x$evidence_version)
+  plan_sha<-function(v)web_query(con,"SELECT plan_sha256 FROM analysis_versions WHERE project_id=?p AND version_id=?v",
+    p=project_id,v=v)$plan_sha256
+  latest<-setNames(lapply(catalog$analyses$version_id,function(v)web_c1_context(con,settings,actor,project_id,v,TRUE)$packet),
+    catalog$analyses$version_id)
+  key<-function(a)paste(a$plan$group,a$plan$role,sep="\n")
+  latest_keys<-vapply(latest,key,character(1))
+  out<-list()
+  for(old_id in names(x$source$analyses)) {
+    old<-x$source$analyses[[old_id]]
+    hit<-names(latest)[latest_keys==key(old)]
+    web_assert(length(hit)==1L,paste("No current approved analysis replaces",old$plan$outcome,
+      "- create a new manuscript plan."),"USER_ACTION_REQUIRED")
+    new_id<-hit[[1L]]
+    new<-latest[[new_id]]
+    if(!identical(new_id,old_id)) {
+      web_assert(identical(plan_sha(new_id),plan_sha(old_id)),
+        paste("The analysis plan for",old$plan$outcome,"changed. Create a new manuscript plan."),"USER_ACTION_REQUIRED")
+      web_assert(web_refresh_summary_equal(old$result$summary,new$result$summary),
+        paste("The re-approved results for",old$plan$outcome,
+          "differ from the manuscript. Create a new manuscript plan."),"USER_ACTION_REQUIRED")
+    }
+    arts<-catalog$artifacts[catalog$artifacts$analysis_version==new_id,,drop=FALSE]
+    frozen<-Filter(function(a)identical(a$analysis_version,old_id),x$source$artifacts)
+    swap<-lapply(frozen,function(a) {
+      kind<-if(identical(a$type,"table"))grepl("[.]csv$",arts$logical_name) else !grepl("[.]csv$",arts$logical_name)
+      web_assert(sum(kind)==1L,paste("The re-approved",a$type,"for",old$plan$outcome,"is missing or ambiguous."),
+        "USER_ACTION_REQUIRED")
+      list(old=a$id,new=arts$id[kind],type=a$type,name=arts$logical_name[kind],sha256=arts$checksum[kind],
+        old_sha256=a$sha256)
+    })
+    out[[old_id]]<-list(old=old_id,new=new_id,outcome=old$plan$outcome,role=old$plan$role,packet=new,
+      artifacts=unname(swap))
+  }
+  if(require_change)web_assert(any(vapply(out,function(m)!identical(m$old,m$new),logical(1))),
+    "The manuscript already uses the latest approved analyses.","USER_ACTION_REQUIRED")
+  out
+}
+
+web_refresh_save <- function(con,settings,actor,project_id,version_id,rationale) {
+  c<-web_c2_context(con,settings,actor,project_id,version_id)
+  x<-c$packet
+  rationale<-trimws(web_c2_text(rationale,settings$engine_root))
+  web_assert(nzchar(rationale),"Give the reason for updating the figures.","USER_ACTION_REQUIRED")
+  web_assert(x$stage %in% c("REVIEW_REQUIRED","APPROVED") && is.list(x$docx) &&
+    srma_qc_link_sha(x$docx$canonical_source_sha256),
+    "Open a registered Word manuscript first.","USER_ACTION_REQUIRED")
+  last<-web_query(con,paste("SELECT m.version_id FROM manuscript_versions m JOIN project_versions v ON v.id=m.version_id",
+    "WHERE m.project_id=?p AND m.manuscript_id=?m ORDER BY v.version DESC LIMIT 1"),p=project_id,m=x$manuscript_id)
+  web_assert(nrow(last)==1L && identical(last$version_id,version_id),
+    "A newer manuscript edit exists. Load it first.","STALE_UPSTREAM_VERSION")
+  archive<-web_revision_archive(con,settings,actor,project_id,x)
+  mapping<-web_refresh_mapping(con,settings,actor,project_id,x)
+  proof<-lapply(archive,function(a)a[c("id","sha256")])
+  r<-list(type="FIGURE_REFRESH",parent_version=version_id,project_id=project_id,
+    parent=list(source_sha256=x$source_sha256,manuscript_id=x$manuscript_id,
+      evidence_version=x$evidence_version,reference_sha256=x$reference_sha256),
+    parent_docx=x$docx[c("job_id","version_id","artifact_id","docx_sha256","canonical_source_sha256")],
+    parent_archive=proof,
+    analyses=unname(lapply(mapping,function(m)m[c("old","new","outcome","role","artifacts")])),
+    reviewer=actor,rationale=rationale)
+  # Analyses an earlier refresh replaced, carried to their current replacement.
+  earlier<-Filter(function(m)!is.null(mapping[[m$new]]),c(x$refresh$analyses,x$refresh$earlier))
+  if(length(earlier))r$earlier<-lapply(earlier,function(m)list(old=m$old,new=mapping[[m$new]]$new))
+  r$fingerprint<-web_c2_hash(r)
+  children<-web_query(con,paste0("SELECT version_id FROM manuscript_versions ",
+    "WHERE project_id=?p AND parent_version_id=?v AND stage='HUMAN_EDITED'"),p=project_id,v=version_id)
+  for(id in children$version_id) {
+    saved<-web_c2_context(con,settings,actor,project_id,id)$packet$refresh
+    if(identical(saved$fingerprint,r$fingerprint))return(list(project_id=project_id,version_id=id))
+  }
+  r$at<-web_now()
+  root<-tempfile("manuscript-refresh-",settings$data_root);dir.create(root,mode="0700")
+  on.exit(unlink(root,recursive=TRUE))
+  web_copy_version(con,settings,actor,project_id,version_id,root)
+  y<-x
+  analyses<-list();artifacts<-list();spec_artifacts<-character()
+  swaps<-unlist(lapply(mapping,`[[`,"artifacts"),recursive=FALSE)
+  for(m in mapping)analyses[[m$new]]<-m$packet
+  for(old_art in names(x$source$artifacts)) {
+    a<-x$source$artifacts[[old_art]]
+    s<-Filter(function(z)identical(z$old,old_art),swaps)
+    web_assert(length(s)==1L,"A frozen manuscript file has no replacement.","ARTIFACT_INTEGRITY_FAILED")
+    s<-s[[1L]]
+    new_analysis<-mapping[[a$analysis_version]]$new
+    if(identical(s$new,old_art)) {
+      artifacts[[old_art]]<-a
+    } else {
+      ar<-web_query(con,"SELECT * FROM artifacts WHERE id=?i AND project_id=?p",i=s$new,p=project_id)
+      dest<-file.path("config/generated/manuscript_assets",paste0(ar$id,".",tools::file_ext(ar$logical_name)))
+      dir.create(dirname(file.path(root,dest)),recursive=TRUE,showWarnings=FALSE)
+      web_download(con,settings,actor,project_id,ar$id,file.path(root,dest))
+      web_assert(identical(web_sha(file.path(root,dest)),ar$checksum),"A re-approved file failed its checksum.",
+        "ARTIFACT_INTEGRITY_FAILED")
+      if(identical(a$type,"figure"))web_assert(grepl("[.]png$",ar$logical_name,ignore.case=TRUE),
+        "The re-approved forest plot has no PNG version; re-run the analysis.","USER_ACTION_REQUIRED")
+      unlink(file.path(root,a$path))
+      artifacts[[ar$id]]<-list(id=ar$id,analysis_version=new_analysis,name=ar$logical_name,sha256=ar$checksum,
+        path=dest,type=a$type)
+    }
+    spec_artifacts<-c(spec_artifacts,s$new)
+  }
+  y$source$analyses<-analyses
+  y$source$artifacts<-artifacts
+  y$spec$analyses<-as.list(names(analyses))
+  y$spec$artifacts<-as.list(spec_artifacts)
+  evidence<-web_c1_evidence(con,settings,actor,project_id,x$evidence_version)
+  y$source$facts<-web_c2_facts(y$source,settings$engine_root)
+  y$source$statistical_methods<-tryCatch(web_stat_draft_source(con,settings,actor,project_id,y,evidence$packet,evidence$version),
+    error=function(e)list(status="NOT_ASSESSED",gaps=list("source_verification"),records=list()))
+  web_assert(identical(y$source$statistical_methods$status,x$source$statistical_methods$status),
+    "The statistical methods record changed with the re-approved analyses. Create a new manuscript plan.",
+    "USER_ACTION_REQUIRED")
+  y$source$facts<-c(y$source$facts,web_stat_methods_facts(y$source$statistical_methods,x$evidence_version))
+  y$analysis_watermark<-web_query(con,paste("SELECT MAX(v.version) AS n FROM analysis_versions a",
+    "JOIN project_versions v ON v.id=a.version_id WHERE a.project_id=?p"),p=project_id)$n
+  y$stage<-"HUMAN_EDITED";y$docx<-NULL;y$revision<-NULL;y$generation<-NULL;y["review"]<-list(NULL)
+  y$refresh<-r
+  dir<-file.path(root,"config/generated/manuscript_refresh")
+  unlink(dir,recursive=TRUE);dir.create(dir,recursive=TRUE)
+  for(k in names(archive)) {
+    dest<-web_inside(file.path(dir,k),root,exists=FALSE)
+    web_assert(file.copy(archive[[k]]$path,dest,overwrite=TRUE) && identical(web_sha(dest),proof[[k]]$sha256),
+      "The parent manuscript could not be staged.","ARTIFACT_INTEGRITY_FAILED")
+  }
+  v<-web_c2_save(con,settings,actor,project_id,version_id,root,y)
+  web_audit(con,web_authorize(con,actor,project_id),"MANUSCRIPT_FIGURE_REFRESH",v$version_id,actor,
+    list(parent=version_id,fingerprint=r$fingerprint,rationale=rationale,
+      analyses=lapply(r$analyses,function(m)m[c("old","new","outcome")])))
+  v
+}
+
+# Worker side: the parent's Markdown and citation map are reused unchanged;
+# only layout figures whose bytes equal a replaced forest plot are swapped.
+web_refresh_render <- function(root,out,x,result,engine=NULL) {
+  r<-x$refresh
+  web_assert(identical(x$stage,"HUMAN_EDITED") && identical(r$type,"FIGURE_REFRESH"),
+    "The saved figure refresh is inconsistent.","ARTIFACT_INTEGRITY_FAILED")
+  inputs<-file.path(root,"config/generated/manuscript_refresh")
+  files<-setNames(lapply(names(r$parent_archive),function(n) {
+    path<-web_inside(file.path(inputs,n),root)
+    web_assert(identical(web_sha(path),r$parent_archive[[n]]$sha256),"Refresh input hash mismatch.","ARTIFACT_INTEGRITY_FAILED")
+    path
+  }),names(r$parent_archive))
+  web_assert(all(c("manuscript.md","citation_map.json","manuscript_source.json") %in% names(files)),
+    "The parent manuscript archive is incomplete.","ARTIFACT_INTEGRITY_FAILED")
+  source<-web_c2_source_read(files[["manuscript_source.json"]],r$parent,files[["manuscript.md"]],
+    files[["citation_map.json"]])
+  layout<-source$layout
+  dest<-normalizePath(out,mustWork=TRUE,winslash="/")
+  swaps<-Filter(function(s)identical(s$type,"figure") && !identical(s$old,s$new),
+    unlist(lapply(r$analyses,`[[`,"artifacts"),recursive=FALSE))
+  replaced<-list()
+  for(s in swaps) {
+    new<-x$source$artifacts[[s$new]]
+    web_assert(is.list(new) && identical(new$sha256,s$sha256),"Refreshed figure binding failed.","ARTIFACT_INTEGRITY_FAILED")
+    path<-web_inside(file.path(root,new$path),root)
+    web_assert(identical(web_sha(path),new$sha256),"Refreshed figure checksum mismatch.","ARTIFACT_INTEGRITY_FAILED")
+    hit<-which(vapply(layout$figures,function(f)identical(f$sha256,s$old_sha256),logical(1)))
+    web_assert(length(hit)==1L,"The replaced forest plot is not uniquely placed in the manuscript.",
+      "ARTIFACT_INTEGRITY_FAILED")
+    files[[paste0("refresh-",layout$figures[[hit]]$file)]]<-path
+    layout$figures[[hit]]$sha256<-new$sha256
+    replaced[[length(replaced)+1L]]<-list(figure=layout$figures[[hit]]$id,old_sha256=s$old_sha256,new_sha256=new$sha256)
+  }
+  web_assert(length(replaced)>0L,"No forest plot was replaced.","ARTIFACT_INTEGRITY_FAILED")
+  staged<-files
+  for(f in layout$figures) {
+    swapped<-paste0("refresh-",f$file)
+    if(swapped %in% names(files))staged[[f$file]]<-files[[swapped]]
+  }
+  web_assert(file.copy(files[["manuscript.md"]],file.path(dest,"manuscript.md")) &&
+    file.copy(files[["citation_map.json"]],file.path(dest,"citation_map.json")),
+    "Could not preserve the manuscript text.","ARTIFACT_INTEGRITY_FAILED")
+  markdown<-web_revision_read_md(file.path(dest,"manuscript.md"))
+  assets<-web_c2_source_assets(layout,staged,dest)
+  word<-file.path(dest,"manuscript.docx")
+  web_c2_render_word(markdown,engine,word,assets)
+  result$canonical_source_sha256<-web_c2_source_write(dest,x,layout)
+  result$docx_sha256<-web_sha(word)
+  result$refresh<-list(fingerprint=r$fingerprint,markdown_sha256=web_sha(file.path(dest,"manuscript.md")),
+    figures=replaced)
+  result
+}
+
+# A figure refresh's verified parent: the registered parent archive it was built
+# from, and its own archive, whose text and citations equal the parent's byte for byte.
+web_refresh_binding <- function(con,settings,actor,pid,x) {
+  r<-x$refresh
+  parent<-web_c2_context(con,settings,actor,pid,r$parent_version)$packet
+  facts<-function(z)lapply(z,function(a)a[c("id","sha256")])
+  prior<-web_revision_archive(con,settings,actor,pid,parent)
+  own<-web_revision_archive(con,settings,actor,pid,x)
+  web_assert(identical(r$type,"FIGURE_REFRESH") && identical(r$project_id,pid) &&
+    identical(x$docx$refresh$fingerprint,r$fingerprint) &&
+    identical(parent$manuscript_id,x$manuscript_id) && identical(parent$evidence_version,x$evidence_version) &&
+    identical(parent$reference_sha256,x$reference_sha256) &&
+    identical(parent$docx[names(r$parent_docx)],r$parent_docx) && identical(facts(prior),r$parent_archive) &&
+    identical(own[["manuscript.md"]]$sha256,prior[["manuscript.md"]]$sha256) &&
+    identical(own[["citation_map.json"]]$sha256,prior[["citation_map.json"]]$sha256),
+    "The figure refresh lineage differs from its parent manuscript.","STALE_UPSTREAM_VERSION")
+  list(parent=parent,archive=facts(own))
+}
+
+# The registered lineage behind a derived manuscript (a section revision or a figure
+# refresh); NULL for an original one. R/38 and R/39 are built from the dossier origin:
+# the oldest registered Word archive whose text, tables and PRISMA the manuscript keeps.
+# A revision also binds its revised text to that archive (revision); a figure refresh
+# keeps its parent's text, so it takes the parent's lineage with its own archive.
+# Lineage rests only on saved, immutable manuscript versions and hash-checked
+# archives (no approval state), so one result per manuscript is reused within
+# the process: a status view otherwise rebuilt it several times (about 8 s each).
+# Keyed by actor, project and the saved manuscript identity; failures are not kept.
+web_lineage_memo <- new.env(parent=emptyenv())
+web_manuscript_lineage <- function(con,settings,actor,pid,x) {
+  if(!web_manuscript_derived(x))return(NULL)
+  # The identity of the saved manuscript, not its 20 MB body: lineage reads only
+  # these fields (the bindings re-check the archives they name).
+  key<-web_c2_hash(list(actor=actor,pid=pid,data=settings$data_root,manuscript=x$manuscript_id,
+    source=x$source_sha256,references=x$reference_sha256,evidence=x$evidence_version,spec=web_c2_hash(x$spec),
+    docx=x$docx,revision=x$revision,refresh=x$refresh))
+  hit<-web_lineage_memo[[key]]
+  if(!is.null(hit))return(hit)
+  value<-web_manuscript_lineage_build(con,settings,actor,pid,x)
+  if(length(ls(web_lineage_memo))>=64L)rm(list=ls(web_lineage_memo),envir=web_lineage_memo)
+  assign(key,value,envir=web_lineage_memo)
+  value
+}
+web_manuscript_lineage_build <- function(con,settings,actor,pid,x) {
+  if(is.list(x$revision)) {
+    b<-web_revision_binding(con,settings,actor,pid,x)
+    origin<-web_c2_context(con,settings,actor,pid,b$origin_version)$packet
+    up<-web_manuscript_lineage(con,settings,actor,pid,origin)
+    web_assert(is.null(up$revision),"A revision cannot rest on another revised text.","STALE_UPSTREAM_VERSION")
+    return(list(dossier_version=up$dossier_version %||b2% b$origin_version,
+      dossier_docx=up$dossier_docx %||b2% b$origin_docx,revision=b,
+      versions=unique(c(up$versions,b$origin_version,b$origin_docx$version_id))))
+  }
+  if(!is.list(x$refresh))return(NULL)
+  p<-web_refresh_binding(con,settings,actor,pid,x)
+  up<-web_manuscript_lineage(con,settings,actor,pid,p$parent)
+  revision<-up$revision
+  if(is.list(revision))revision$revised_archive<-p$archive
+  list(dossier_version=up$dossier_version %||b2% x$refresh$parent_version,
+    dossier_docx=up$dossier_docx %||b2% p$parent$docx[c("job_id","version_id","artifact_id","docx_sha256")],
+    revision=revision,versions=unique(c(up$versions,x$refresh$parent_version,x$refresh$parent_docx$version_id)))
+}
+
+# TRUE when the manuscript is derived from an earlier registered archive.
+web_manuscript_derived <- function(x) is.list(x$revision) || is.list(x$refresh)
+
+# The manuscript's analysis for an analysis version named in an approved record
+# (such as GRADE). A figure refresh rebinds re-approved analyses whose plan and
+# results are identical; a record approved against the replaced version resolves
+# through the refresh mapping. NULL when the version is not part of the manuscript.
+web_manuscript_analysis <- function(x,id) {
+  a<-x$source$analyses[[id]]
+  if(is.null(a) && is.list(x$refresh))
+    for(m in c(x$refresh$analyses,x$refresh$earlier))if(identical(m$old,id))return(x$source$analyses[[m$new]])
+  a
 }

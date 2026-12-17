@@ -351,11 +351,11 @@ srma_job_progress_ui <- function(job) {
   state_label <- switch(
     state,
     QUEUED = "Waiting to start",
-    RUNNING = "Initialization Agent running",
+    RUNNING = "Preparing your review plan",
     COMPLETE = "Review plan ready",
     FAILED = "Preparation stopped",
     USER_ACTION_REQUIRED = "Action required",
-    state
+    srma_plain_text(state)
   )
 
   shiny::div(
@@ -702,6 +702,20 @@ web_app <- function(settings) {
         }
       "))
     ),
+    # Shown while the server works for more than a moment (Shiny marks the page
+    # shiny-busy), so a slow screen never looks frozen. Short polls stay hidden.
+    shiny::tags$style(shiny::HTML("
+      .srma-busy { position:fixed; top:0; left:50%; transform:translateX(-50%); z-index:2000; display:none;
+        align-items:center; gap:10px; background:#1f5f8b; color:#fff; padding:9px 20px; border-radius:0 0 12px 12px;
+        font-weight:600; font-size:16px; box-shadow:0 6px 18px rgba(15,23,42,.18); }
+      html.shiny-busy .srma-busy { display:flex; opacity:0; animation:srma-busy-in .2s ease 1.5s forwards; }
+      .srma-busy-dot { width:15px; height:15px; border:2px solid rgba(255,255,255,.4); border-top-color:#fff;
+        border-radius:50%; animation:srma-spin .8s linear infinite; }
+      @keyframes srma-busy-in { to { opacity:1; } }
+      @keyframes srma-spin { to { transform:rotate(360deg); } }
+    ")),
+    shiny::div(class = "srma-busy", role = "status", `aria-live` = "polite",
+      shiny::span(class = "srma-busy-dot"), "Working... please wait"),
     shiny::div(
       class = "srma-shell",
       shiny::div(
@@ -802,7 +816,7 @@ web_app <- function(settings) {
       }
 
       message_text <- if (inherits(e, "srma_web_error"))
-          conditionMessage(e)
+          srma_plain_error(conditionMessage(e), e$code)
         else
           "The request could not finish. Ask your administrator to check it."
       notice_error(message_text)
@@ -839,7 +853,7 @@ web_app <- function(settings) {
         }
       )
     }
-    output$notice <- shiny::renderText(notice())
+    output$notice <- shiny::renderText(srma_plain_text(notice()))
     # Messages raised by failed requests are shown as errors (red); others are neutral.
     notice_kind <- shiny::reactive({
       text <- notice()
@@ -866,9 +880,9 @@ web_app <- function(settings) {
     output$identity_ui <- shiny::renderUI({
       if (isTRUE(auto_dev_session)) {
         if (is.null(token()))
-          shiny::p("Starting local development session…")
+          shiny::p("Opening your workspace…")
         else
-          shiny::span("Local development session", style = "color:#64748b;font-weight:700;")
+          shiny::span("Local copy on this computer", style = "color:#64748b;font-weight:700;")
       } else if (is.null(token()) && settings$mode %in% c("beta", "production")) {
         shiny::p("Sign in through your organization's access portal. If access was granted recently, refresh this page.")
       } else if (is.null(token()) && !identical(Sys.getenv("SRMA_WEB_TEST_IDP"), "1")) {
@@ -938,6 +952,7 @@ web_app <- function(settings) {
               shiny::div(
                 class = "srma-results-library",
                 shiny::uiOutput("results_library_header"),
+                shiny::checkboxInput("results_show_all", "Show technical records too", FALSE),
                 shiny::tagList(shiny::tableOutput("results_library_table"),srma_qc_artifact_click_ui()),
                 shiny::div(
                   class = "srma-results-actions",
@@ -1621,7 +1636,7 @@ web_app <- function(settings) {
       items <- list(
         shiny::tags$li(
           shiny::span("SAVED", class = "srma-activity-state"),
-          paste(ctx$version_label, "is available and bound to this review.")
+          paste(ctx$version_label, "is open in this review.")
         )
       )
       if (nrow(jobs)) {
@@ -2181,7 +2196,7 @@ web_app <- function(settings) {
           shiny::div(
             class = "srma-human-heading",
             shiny::h2("Human Review"),
-            shiny::p("New reviews begin from a minimal project seed. The scientific engine prepares the protocol proposal first; Human Review follows only for the generated plan and unresolved decisions.")
+            shiny::p("Start a new review with a few basic details. The toolkit then drafts the protocol, and you review the draft and any open decisions.")
           ),
           shiny::div(
             class = "srma-review-record",
@@ -2655,7 +2670,7 @@ web_app <- function(settings) {
         prepare_prospero = "PROSPERO",
         generate_search = "Search strategies",
         retrieve_pubmed = "PubMed retrieval",
-        validate_database_inputs = "Database preflight",
+        validate_database_inputs = "Database search check",
         merge_deduplicate = "Merge & deduplication",
         prepare_screening = "Screening preparation",
         finalize_screening = "Screening finalization",
@@ -2667,6 +2682,9 @@ web_app <- function(settings) {
         generate_figures = "Figures",
         generate_tables = "Tables",
         generate_manuscript = "Manuscript",
+        generate_final_manuscript = "Manuscript",
+        generate_manuscript_docx = "Manuscript (Word)",
+        validate_bound_r40 = "Manuscript check",
         run_final_qc = "Final QC",
         build_release_package = "Release package"
       )
@@ -2676,6 +2694,10 @@ web_app <- function(settings) {
       hit[missing] <- gsub("_", " ", operation[missing], fixed = TRUE)
       hit
     }
+
+    # Files a researcher opens (Word, Excel, tables, figures, PDFs). Records the
+    # toolkit keeps for its own checks stay listed under "Show technical records too".
+    results_researcher_file <- srma_researcher_file
 
     results_rows <- shiny::reactive({
       x <- state()
@@ -2725,14 +2747,19 @@ web_app <- function(settings) {
       )
     })
 
+    # The project state is polled every 1.5 s; re-sending this (often very long)
+    # list each time kept the browser and server busy. Send it only on change.
+    artifact_choices_sent <- NULL
     shiny::observe({
       rows <- results_rows()
+      if (nrow(rows) && !isTRUE(input$results_show_all))
+        rows <- rows[results_researcher_file(rows$file), , drop = FALSE]
       choices <- if (nrow(rows)) {
         order_idx <- order(!rows$current, -xtfrm(rows$created))
         rows2 <- rows[order_idx, , drop = FALSE]
         labels <- paste0(
-          ifelse(rows2$current, "CURRENT · ", ""),
-          rows2$stage, " · ", rows2$file,
+          ifelse(rows2$current, "This version · ", ""),
+          ifelse(nzchar(rows2$stage), paste0(rows2$stage, " · "), ""), rows2$file,
           ifelse(nzchar(rows2$version), paste0(" · ", rows2$version), "")
         )
         setNames(rows2$artifact_id, labels)
@@ -2749,6 +2776,8 @@ web_app <- function(settings) {
         character()
       }
 
+      if (identical(choices, artifact_choices_sent) && identical(selected, current_selected)) return(invisible(NULL))
+      artifact_choices_sent <<- choices
       shiny::updateSelectInput(
         session,
         "artifact",
@@ -2761,6 +2790,8 @@ web_app <- function(settings) {
       shiny::req(x)
 
       rows <- results_rows()
+      if (nrow(rows) && !isTRUE(input$results_show_all))
+        rows <- rows[results_researcher_file(rows$file), , drop = FALSE]
       current_rows <- if (nrow(rows)) rows[rows$current, , drop = FALSE] else rows
 
       version_label <- ""
@@ -2782,7 +2813,7 @@ web_app <- function(settings) {
           shiny::div(
             class = "srma-results-metric",
             shiny::strong(nrow(rows)),
-            shiny::span("registered result files")
+            shiny::span("result files")
           ),
           shiny::div(
             class = "srma-results-metric",
@@ -2793,7 +2824,7 @@ web_app <- function(settings) {
         if (nzchar(version_label)) shiny::div(
           class = "srma-results-current",
           shiny::strong(paste0("Selected: ", version_label)),
-          " — files for this version are marked CURRENT below."
+          " — its files are marked \u2713 below."
         ),
         if (!nrow(rows)) shiny::div(
           class = "srma-results-empty",
@@ -2807,17 +2838,23 @@ web_app <- function(settings) {
       if (!nrow(rows)) return(NULL)
 
       rows <- rows[order(!rows$current, -xtfrm(rows$created)), , drop = FALSE]
-      data.frame(
-        Current = ifelse(rows$current, "CURRENT", ""),
-        Stage = rows$stage,
+      if (!isTRUE(input$results_show_all))
+        rows <- rows[results_researcher_file(rows$file), , drop = FALSE]
+      if (!nrow(rows)) return(data.frame(Message = "No result files yet. Tick Show technical records too to see the toolkit's own records."))
+      created <- srma_local_time(rows$created)
+      out <- data.frame(
+        `This version` = ifelse(rows$current, "\u2713", ""),
+        Step = rows$stage,
         File = rows$file,
         Type = rows$type,
         Version = rows$version,
-        Status = rows$status,
-        Created = rows$created,
+        Status = srma_plain_text(rows$status),
+        Created = created,
         check.names = FALSE,
         stringsAsFactors = FALSE
       )
+      # Columns with nothing recorded only add noise.
+      out[, vapply(out, function(v) any(nzchar(v)), logical(1)) | names(out) %in% c("File", "Created"), drop = FALSE]
     }, striped = TRUE, bordered = FALSE, hover = TRUE, spacing = "s")
 
     shiny::observeEvent(input$view_pubmed_results, {
@@ -3056,7 +3093,7 @@ web_app <- function(settings) {
             shiny::div(class = "srma-wizard-kicker", "Your review"),
             shiny::h3("Tell the toolkit what review you want to conduct", class = "srma-wizard-title"),
             shiny::p(
-              "Do not build PICO, eligibility criteria, outcomes, or search concepts manually here. The scientific engine will propose them from this project seed and will surface only genuinely unresolved choices for Human Review.",
+              "You do not need to write the PICO, eligibility criteria, outcomes or search concepts here. The toolkit drafts them from these details and asks you only about open choices.",
               class = "srma-wizard-subtitle"
             ),
             shiny::div(
@@ -3706,8 +3743,8 @@ web_app <- function(settings) {
           "The approved plan and search concepts are saved in this version. Next, create and check the database searches."
         ) else shiny::p("This version was set up manually. Prepare and review the search concepts before creating searches."),
         if (!activated) shiny::actionButton("initialize_project", "Prepare draft"),
-        if (!activated) shiny::p("A human-provided concept document remains available only as an explicit manual fallback; the toolkit does not infer synonyms from manual PICO entries."),
-        if (!activated) shiny::textAreaInput("manual_terms", "Your own search concepts (YAML file)", rows=10),
+        if (!activated) shiny::p("Advanced: you can paste your own search concepts instead. The toolkit does not add synonyms to concepts you enter yourself."),
+        if (!activated) shiny::textAreaInput("manual_terms", "Your own search concepts (advanced: YAML format)", rows=10),
         if (!activated) shiny::actionButton("save_terms", "Save human-provided draft as new version"),
         shiny::actionButton("generate_search", "Generate database searches", class = if (activated) "btn-primary" else NULL),
         shiny::actionButton(
@@ -4380,7 +4417,10 @@ web_app <- function(settings) {
       message_of <- function(job, fallback = "") {
         if (is.null(job) || !nrow(job) || !"message" %in% names(job)) return(fallback)
         value <- as.character(job$message[[1L]])
-        if (is.na(value) || !nzchar(trimws(value))) fallback else value
+        if (is.na(value) || !nzchar(trimws(value))) return(fallback)
+        if (isTRUE(as.character(job$state[[1L]]) %in% c("FAILED", "USER_ACTION_REQUIRED")))
+          return(srma_plain_job_failure(if ("error_code" %in% names(job)) job$error_code[[1L]] else "", value))
+        srma_plain_text(value)
       }
 
       step_class <- function(state, complete = FALSE, action = FALSE) {
@@ -4487,7 +4527,7 @@ web_app <- function(settings) {
       } else if (preflight_state %in% c("QUEUED", "RUNNING")) {
         message_of(preflight_job, "Checking enabled database inputs.")
       } else if (identical(preflight_state, "FAILED")) {
-        message_of(preflight_job, "Database preflight did not complete.")
+        message_of(preflight_job, "The database search check did not finish.")
       } else if (identical(preflight_state, "USER_ACTION_REQUIRED")) {
         message_of(preflight_job, "One or more enabled database inputs still need attention.")
       } else if (all_inputs_ready) {
@@ -4528,7 +4568,7 @@ web_app <- function(settings) {
           ),
           step_ui("3. Manual databases", manual_state, manual_detail, complete = manual_ready, action = manual_action),
           step_ui(
-            "4. Database preflight",
+            "4. Check database searches",
             preflight_state,
             preflight_detail,
             complete = preflight_ready,
@@ -4632,7 +4672,7 @@ web_app <- function(settings) {
       id <- safe(request("submit", list(project_id = input$project, version_id = input$version, operation = "validate_database_inputs")))
       if (!is.null(id)) {
         refresh(refresh() + 1L)
-        notice("Database preflight queued. When it passes, continue to Screening & Evidence.")
+        notice("Checking the database searches. When the check passes, continue to Screening & Evidence.")
       }
     })
 
@@ -4647,7 +4687,7 @@ web_app <- function(settings) {
         , drop = FALSE
       ]
       if (!nrow(rows)) {
-        notice("Database preflight must pass for this saved version before screening can begin.")
+        notice("The database search check must pass for this version before screening can begin.")
         return()
       }
       nav_section("studies")

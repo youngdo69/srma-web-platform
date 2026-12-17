@@ -478,6 +478,275 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
   of the USD 12 cap. Two further attempts on Version 419 were rejected by
   OpenAI within 2 seconds with HTTP 429 `credit_balance_exhausted` (no
   charge).
+  50. Publication forest plot template (2026-12-13, PM request): main (R/27)
+     and additional (R/29) forest figures now use the manuscript layout
+     drawn by the new shared utility `R/utils/publication_forest.R`
+     (meta 8.5 `forest`): pink study squares, per-arm Events/Total (raw
+     dichotomous), Mean/SD/Total (raw continuous) or log effect + SE
+     (reported or mixed inputs), effect and 95% CI, separate common and
+     random weights, common-effect and random-effects rows (grey/green
+     diamonds), prediction interval, and the heterogeneity line
+     (I^2, tau^2, Q p-value). Statistics are unchanged: the figure uses the
+     same yi/sei, and the random estimate, CI, tau^2, Q p and prediction
+     interval are checked against the canonical metafor REML + Knapp-Hartung
+     fit before drawing; I^2 shown is the canonical metafor value (meta's
+     Q-based I^2 differs when tau^2 > 0). On any mismatch/error the old
+     metafor plot is drawn instead. R/29 now also writes the PNG twin.
+     Arm headers use short (<= 24 chars) labels from the dataset or config,
+     otherwise "Intervention"/"Comparator". Engine manifest (R/27, R/29,
+     new utility) and overlay base hash updated; startup integrity check
+     reproduced clean. Validation: helper on dichotomous/continuous/
+     reported-HR fixtures; new R/27 re-run on a copy of a real job gave an
+     identical summary CSV. Pre-existing failures unchanged (baseline.R,
+     test_web_overlay_release.R, statistical_methods.R,
+     manuscript_acceptance.R, c1_extended.R fail identically before the
+     change). Not yet run: R/29 end-to-end in the app; existing approved
+     analyses keep their old figures until the analysis is re-run.
+  51. Short arm names for forest plots (2026-12-13, PM request): the shared
+     utility now derives a short, faithful arm name per project instead of
+     falling back to "Intervention"/"Comparator": explicit
+     `research_question.<arm>.short_name` (or short_label/abbreviation) is
+     used as given; otherwise a comparator with control wording becomes the
+     single short option ("Placebo", "Standard care") or "Control";
+     "<abbreviation> inhibitor" becomes "<abbreviation>i" (SGLT2i, ACEi);
+     then a parenthetical or plain abbreviation (TAVR, SUAVR); then the text
+     itself when <= 24 characters; never truncated; identical names fall
+     back to the generic pair. Fixture checks: SGLT2i/Control, TAVR/SUAVR,
+     Dexmedetomidine/Placebo, ACEi/Standard care, "No SGLT2 inhibitor use"
+     kept as comparator. Engine manifest + overlay base hash refreshed;
+     app restarted. Web run (PI request, approvals entered by Claude (AI)
+     on behalf of the PI): primary AKI re-run approved as Version 431 and,
+     with the short names, Version 433; remaining 11 analyses re-run from
+     their approved plans; each approval only after the new pooled values
+     matched the earlier approval.
+  52. Manuscript figure refresh (2026-12-13, PM decision: develop the
+     toolkit path instead of a new AI draft). Re-approving analyses makes a
+     manuscript stale ("Analyses changed. Create and approve a new manuscript
+     plan."). New presentation-only path: when every analysis a registered
+     Word manuscript reports has a newer approval from the SAME plan
+     (plan_sha256) with IDENTICAL numeric results, "Update figures" on the
+     Manuscript page creates a HUMAN_EDITED version (x$refresh, fingerprinted,
+     audited MANUSCRIPT_FIGURE_REFRESH) that rebinds analyses/artifacts,
+     facts, statistical-methods record and the analysis watermark; the Word
+     job reuses the parent's Markdown, citation map and tables unchanged and
+     swaps only layout figures whose bytes equal a replaced forest plot.
+     Any plan/number difference refuses the refresh (new plan required).
+     Files: web/R/manuscript_revision.R (web_refresh_*), web/R/manuscript.R
+     (view flag, Word-job guard, accept binding), web/adapter/manuscript.R
+     (render branch), web/ui/manuscript.R (panel); overlay hashes refreshed;
+     new test web/tests/figure_refresh.R PASS. Regression: manuscript_*
+     and plain_language tests PASS except manuscript_finalization and
+     manuscript_revision, which fail identically on the original code.
+     Web run: Version 429 -> refresh Version 456 -> Word Version 457
+     (Manuscript for approval). DOCX check: document text identical to
+     v429, PRISMA image identical, all 6 forest plots replaced by the new
+     template. Next: R/40 checks for Version 457 are pending (paid; needs
+     PI approval per run), then author approval.
+  53. R/40 lineage for figure refreshes (2026-12-14). Running "Check
+     manuscript" on Version 457 (paid R/40 approved by PM; app started with
+     SRMA_R40_ALLOW_PAID=1, project budget USD 27, "Lower cost" option)
+     made no provider call: the native check stopped at
+     CANONICAL_DOSSIER_BINDING_REQUIRED (R/38/R/39 not prepared). R/38 then
+     failed "PRISMA counts differ" because the R/40 chain only followed
+     x$revision to the dossier origin archive; a refresh resolved to its own
+     Word job, which archives no PRISMA audit. Fix (shared source of truth):
+     web_manuscript_lineage()/web_refresh_binding()/web_manuscript_derived()
+     and web_manuscript_analysis() in web/R/manuscript_revision.R. A verified
+     refresh takes its parent's lineage (457 -> revision 429 -> origin 409,
+     archive job abd623, version 408). Consumers switched: r40_dossier.R
+     (archive and tables; GRADE entries resolve through the refresh mapping),
+     qc_r40_inputs.R (dossier archive and revision binding; a derived
+     manuscript without a verified lineage stays NOT_ASSESSED), qc/runtime.R
+     (link versions, submission QC origin, selective plan),
+     qc_confirmation.R (actor passed), qc_r40_execute.R (refresh frozen),
+     final_qc.R (Word job operation). The refresh save now carries the
+     mappings of earlier refreshes (r$earlier). Overlay hash refreshed for
+     manuscript_revision.R. Tests: figure_refresh.R (lineage and analysis
+     resolution added) PASS; qc_p4_decision_lineage, qc_r40_input_contract,
+     qc_r40_worker, qc_confirmation(+_completion), manuscript_revision_request
+     and r40_ai_budget PASS; manuscript_revision, qc_r40_phase_b,
+     qc_r40_phase_c and r40_dossier fail identically on the original code
+     (pre-existing / missing 'withr'). Web: R/38 for Version 457 COMPLETE
+     (job 9282ad14), with PRISMA 223/12/5/7 and primary RR 0.597 (0.295 to
+     1.21) matching the approved records. Next: the author approves R/38 in
+     the UI (an author attestation, so the agent does not click it),
+     then prepares and approves R/39, then runs "Check manuscript" (paid,
+     at most USD 5.61; USD 14.67 billed so far).
+  54. R/40 native time limit (2026-12-14). With PM authorisation the agent
+     approved R/38 (job 9282ad14) and R/39 (job 3e692d5c; 25/25 citations
+     PASS) and ran Check manuscript on Version 457: job 25e0a1f9 COMPLETE but
+     native state CANONICAL_EXECUTION_INCOMPLETE. AI step 01 completed (USD
+     0.42, flex); the native re-run after it was killed by a fixed 60 s limit
+     (finished exactly 61 s after the AI result). Local repro with paid calls
+     disabled: that re-run takes 40.4 s on an idle machine, zero numeric,
+     citation, coverage or identifier failures. Fix: web_r40_native_timeout()
+     in web/R/qc_r40_execute.R (SRMA_R40_NATIVE_TIMEOUT, default 300 s, capped
+     by the job limit), used by both canonical invocations (qc_r40_execute.R,
+     qc_r40_full.R). New test web/tests/r40_native_timeout.R PASS;
+     qc_r40_worker, qc_r40_input_contract, r40_ai_budget, figure_refresh,
+     qc_p4_decision_lineage PASS; qc_r40_phase_c pre-existing failure
+     unchanged. App restarted. A second Check manuscript click produced no
+     grant or job (no charge). Paused: the PM finds the suggested USD 28
+     project budget too high. That figure is the cumulative cap: USD 15.09
+     billed plus USD 5.61 counted for an earlier call with an unknown outcome
+     plus at most USD 5.61 for this check. Next valid task: PM decides
+     whether to run the check (expected cost about USD 1) or first settle
+     the unknown-outcome reservation.
+  55. R/40 output allowance (2026-12-14). The delayed second click ran job
+     dffc4a82 (PM then approved the run, about USD 1): the timeout fix worked;
+     native deterministic checks executed with numeric, citation, artifact
+     coverage and identifier failures all 0 (PASS). AI step 01 USD 0.09
+     (prompt cache); step 02 stopped at the 12000-token output cap
+     (AI_RESPONSE_INCOMPLETE, USD 0.56), so 16 rules remain NOT_ASSESSED.
+     Billed to date USD 15.74. Fix: web_r40_ai_output_tokens() and
+     web_r40_ai_output_ceiling() (32000) in web/R/qc_r40_ai.R; the grant,
+     the validator and the cost offer use them; web/config/r40_ai_models.json
+     max_output_tokens 32000 (reasoning tokens count as output). Tests:
+     r40_native_timeout.R (output allowance added) PASS, r40_ai_budget PASS,
+     qc_r40_worker, qc_r40_input_contract, figure_refresh PASS;
+     manuscript_finalization cannot run here (package 'digest' missing).
+     App restarted; the cost dialog now shows at most USD 6.21 and a
+     suggested budget of USD 29. Next valid task: PM approves one more paid
+     run (expected about USD 0.7 to 0.8), then author review of the results.
+     PM decision (2026-12-14): no further paid run. The SGLT2 review is a
+     test drive for the universal toolkit; it need not be carried to a final
+     manuscript when the remaining work is project-specific. Both toolkit
+     fixes (native time limit, output allowance) are in place and tested; the
+     output allowance is confirmed by unit tests only, not yet by a live run.
+     Next valid task: continue toolkit work; confirm the output allowance on
+     the next paid R/40 run of any project.
+  56. Launcher and Manuscript tab speed (2026-12-16). Start-SRMA-Modify.ps1:
+     when the app is already running it now opens the running address
+     (exit 0) instead of stopping with a message (PM double-clicked Start and
+     nothing opened). Manuscript tab for Version 457 took minutes: the app is
+     single-threaded and r40_status (47 s) and manuscript_author_ready (44 s)
+     each rebuilt the manuscript lineage three times (about 8 s each). Fix:
+     web_manuscript_lineage() memoizes per actor, project and manuscript
+     content (lineage uses only immutable versions and hash-checked archives;
+     failures are not cached; bounded at 64 entries); the builder is
+     web_manuscript_lineage_build(). Overlay hash for manuscript_revision.R
+     refreshed (38e269aa...). Measured: r40_status 47 -> 40 s first and 29 s
+     repeated; author_ready 44 -> 29 s. Tests: figure_refresh (memo reuse and
+     no caching of failures added), qc_p4_decision_lineage,
+     qc_r40_input_contract, qc_r40_worker, qc_confirmation(+_completion),
+     manuscript_revision_request, r40_native_timeout PASS. Remaining:
+     srma_qc_submission still loads web_c2_context about 17 times per view
+     (about 26 s, pre-existing); the next speed task is a per-request packet
+     cache or moving the status checks off the UI thread. The app must be
+     restarted to load the change.
+     Continued (2026-12-16, all generic toolkit code): (a) web_c2_context
+     reuses the packet integrity hashes (source/spec/references, about 1 s for
+     a 20 MB packet) keyed by the packet file hash already verified against
+     the version manifest (web_c2_packet_hashes, web/R/manuscript.R); (b)
+     web_version_root checks each saved file through web_saved_sha
+     (web/R/wizard.R): a hash is reused while size and modification time are
+     unchanged, the manifest comparison still runs every time, and
+     SRMA_WEB_REHASH_SAVED=1 restores full re-hashing; (c) the lineage memo
+     key uses the saved manuscript identity instead of hashing the whole
+     packet. Overlay hashes refreshed for manuscript.R and
+     manuscript_revision.R. New tests manuscript_packet_hashes.R and
+     saved_file_hashes.R PASS; figure_refresh, qc_p4_decision_lineage,
+     qc_r40_input_contract, qc_r40_worker, qc_confirmation(+_completion),
+     manuscript_revision_request, statistical_methods, qc_researcher_review
+     PASS; contract.R fails identically on the original wizard.R. Warm timings
+     (same process): r40_status about 47 -> 8.4 s, author_ready 44 -> 7.8 s.
+     The first view after an app start still hashes every saved file once
+     (measured 90 s while the live app was busy on the same CPU). Next: avoid
+     the figure-refresh scan (all analysis versions) on every manuscript_view
+     used by QC, and show visible progress for any remaining wait.
+     Done the same day: (d) the figure-refresh check (scans every current
+     analysis version) left web_c2_view; new request manuscript_figure_refresh
+     -> web_c2_figure_refresh() (web/R/manuscript.R, web/R/identity.R), asked
+     only by the Manuscript screen's update-figures panel (web/ui/manuscript.R);
+     QC and status checks no longer pay for it. (e) web/ui/app.R shows a
+     "Working... please wait" banner when the server stays busy for more than
+     1.5 s (Shiny's shiny-busy state; short polls stay hidden). Overlay hashes
+     refreshed for web/ui/app.R, web/ui/manuscript.R, web/R/manuscript.R.
+     Tests: figure_refresh (separate check) PASS, new busy_indicator.R PASS,
+     manuscript_acceptance (end-to-end, scientific runtime) PASS, qc_autolink,
+     manuscript_revision_request, manuscript_load_problem, inpage_approvals,
+     qc_r40_input_contract, qc_p4_decision_lineage PASS. c2_reconciliation,
+     manuscript_revision, c2_ui fail identically on the original files;
+     smoke_app needs port 3839 free.
+     Browser check (2026-12-16, app restarted, Version 457 -> Manuscript):
+     (f) the server stayed busy because the 1.5 s poll re-sent the large
+     artifact and manuscript-job selection lists every time; web/ui/app.R and
+     web/ui/manuscript.R now send them only when the choices change. (g)
+     web_c2_figure_refresh first checks whether any analysis version is newer
+     than the manuscript's analysis watermark (skips the full scan when none)
+     and runs the mapping with require_change=FALSE, returning nothing when
+     no figure would change; this removes the contradictory "analyses
+     changed" / "already uses the latest analyses" warning. Overlay hashes
+     refreshed. Measured in Chrome: first open after an app start went from
+     several minutes to about 36 s, with the "Working... please wait" banner
+     visible from about 1.5 s (screenshot confirmed); the next open takes
+     about 3 s. Version 457 shows no Revise manuscript or Validation files
+     panel because the PM created Version 458 (PLAN) the same day, so 457 is
+     no longer current; this is expected. Remaining cold-start cost: the
+     first hash of every saved file and the first r40_status (about 39 s
+     cold); next speed task is moving status checks off the UI thread or
+     caching file hashes across restarts.
+  57. Generate manuscript draft failed (2026-12-18, PM report). Version 458
+     -> Generate manuscript draft stopped twice (12-16, 12-18) with Worker
+     FAILED, NUMERIC_CONSISTENCY_FAILED "Unparseable numerical manuscript
+     token". Cause (generic toolkit defect): the numeric source gate read every
+     text of each analysis summary as an approved number source, including the
+     saved file locations (dataset_file, forest_plot, summary_path). A random
+     job folder name 56261428e683976403... matched the number pattern as
+     scientific notation, overflowed to Inf and stopped the draft; the AI
+     Introduction and Discussion were not at fault. Fix: new
+     web_c2_9f_summary_values() (web/R/manuscript.R) drops location fields
+     (names ending in file/path/plot/dir/url, or values that are paths) before
+     building approved number sources; unbound numbers in AI prose still fail
+     closed. Overlay hash refreshed for web/R/manuscript.R. New test
+     web/tests/numeric_source_locations.R PASS; figure_refresh,
+     manuscript_packet_hashes, statistical_methods,
+     manuscript_abstract_registration, manuscript_acceptance (end-to-end)
+     PASS. Browser check after app restart: Version 458 -> Manuscript Builder
+     -> Generate manuscript draft finished in about 40 s (saved AI drafts were
+     reused, no new AI charge) and created Version 459 (Manuscript for
+     approval, DOCX ready; PRISMA and tables/figures checks pass; 0 failed,
+     21 pending author checks). Open UI issue: the result and failure
+     messages still show internal codes (version hash, CANONICAL_R35_PASS,
+     "diagnostic record is available to the operator") instead of plain
+     researcher wording.
+  58. Plain-language UI sweep (2026-12-18, PM request: remove developer
+     terms on every screen). Completed. One shared plain-language layer in
+     web/ui/components.R (srma_plain_text, srma_plain_error,
+     srma_plain_job_failure, srma_plain_check, srma_researcher_file,
+     srma_local_time, srma_raw_json) now filters every notice, job message,
+     failure, check line and audit row: internal codes (R/NN, CANONICAL_*,
+     ALL_CAPS error codes), hex IDs, "operator", "Worker", checksum/hash/
+     artifact wording become plain English; unknown internal failures show
+     "Your work is saved. Try again; if it happens again, ask your
+     administrator." Job error codes reach the web layer through
+     jobs$error_code (web/R/service.R), so the hash-pinned engine files
+     web/R/worker.R and web/adapter/engine_entry.R stay unchanged. Hidden
+     (not deleted): raw JSON panels, SHA lines and the older manuscript
+     workflow show only in developer mode (SRMA_WEB_SHOW_TECHNICAL=1);
+     Results list and download menu show researcher files only, with a
+     "Show technical records too" switch; activity record shows plain
+     actions, local times, and "Technical record" for internal files.
+     Wording rewritten in web/ui/app.R, manuscript.R, evidence.R,
+     analysis.R, security_audit.R, web/qc/runtime.R,
+     web/R/core.R, adapter.R, database.R, r40_dossier.R (e.g. "Queue
+     processing" -> "Start", "Database preflight" -> "Check database
+     searches", header "Local copy on this computer"). Times shown in local
+     time (Version 459 now 2026-12-18). Administrator information and
+     Administrator tools are kept, labelled for administrators. Overlay
+     hashes refreshed for pinned web files. Validation: browser crawl of all
+     tabs for 16 version types, then re-scan: no remaining developer terms
+     outside administrator sections and file names; new test
+     web/tests/plain_language.R PASS; low_priority, busy_indicator,
+     figure_refresh, numeric_source_locations, manuscript_load_problem,
+     manuscript_acceptance (end-to-end), inpage_approvals,
+     qc_researcher_review, qc_autolink, qc_confirmation, qc_r40_worker,
+     manuscript_revision_request, statistical_methods,
+     harmonization_measure, context_bar PASS. Not passing, unrelated:
+     b1_ui (expects "Validated draft saved", absent before this work),
+     b2_reconciliation (needs b2_e2e first), smoke_app (port 3839 in use by
+     the running app). PM reviewed the new wording in the browser on
+     2026-12-18 and accepted it ("much simpler").
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.
@@ -1673,7 +1942,7 @@ Expected functions:
 
 ## Last Updated
 
-2026-08-01
+2026-12-18
 
 ## Updated By
 

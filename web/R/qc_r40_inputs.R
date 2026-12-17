@@ -148,10 +148,11 @@ web_r40_input_contract <- function(con,settings,pid,vid,x,payload,snapshot,polic
   scope<-web_r40_binding(x,pid,vid)
   actor_review<-web_r40_manuscript_review(con,pid,vid,x)
   review_version<-actor_review$version_id %||b2% vid
-  revision<-if(is.list(x$revision) && !is.null(actor))tryCatch(
-    web_revision_binding(con,settings,actor,pid,x),error=function(e)NULL)
-  dossier_docx<-if(is.list(revision))revision$origin_docx else x$docx
-  dossier_version<-if(is.list(revision))revision$origin_version else review_version
+  manuscript_lineage<-if(web_manuscript_derived(x) && !is.null(actor))tryCatch(
+    web_manuscript_lineage(con,settings,actor,pid,x),error=function(e)NULL)
+  revision<-manuscript_lineage$revision
+  dossier_docx<-if(is.list(manuscript_lineage))manuscript_lineage$dossier_docx else x$docx
+  dossier_version<-if(is.list(manuscript_lineage))manuscript_lineage$dossier_version else review_version
   job_at<-function(id,version)web_query(con,paste0("SELECT engine_id,operation,state,result_json FROM jobs ",
     "WHERE id=?j AND project_id=?p AND version_id=?v"),j=id,p=pid,v=version)
   # Dedicated producer versions can be outside the usual manuscript registry
@@ -272,7 +273,9 @@ web_r40_input_contract <- function(con,settings,pid,vid,x,payload,snapshot,polic
   items$statistical_methods<-web_r40_item(statistical$status,
     if(identical(statistical$status,"PASS"))"Statistical methods are bound to approved protocol and verified execution records." else
       "Required statistical methods evidence is unavailable, incomplete, or inconsistent.",statistical)
-  if(is.list(x$revision))items$revision<-if(is.list(revision))
+  # A derived manuscript must bind to its dossier origin; revised text also to that archive.
+  if(web_manuscript_derived(x) && (!is.list(manuscript_lineage) || is.list(x$revision) || is.list(revision)))
+    items$revision<-if(is.list(revision))
     web_r40_item("PASS","The revised archive derives from the unchanged registered R/39 output.",revision) else
     web_r40_item("NOT_ASSESSED","The original R/39 archive or revised manuscript could not be bound.")
   ready<-all(vapply(items,function(a)a$status %in% c("PASS","NOT_APPLICABLE"),logical(1)))

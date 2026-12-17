@@ -528,7 +528,7 @@ web_qc_confirmation_context <- function(con,settings,actor,project_id,version_id
   q<-srma_qc_restore_selected(request,settings,con,project_id,version_id)
   web_assert(is.list(q),"The selected manuscript has no saved Scientific QC.","USER_ACTION_REQUIRED")
   policy<-srma_qc_policy_load(settings$engine_root)
-  p<-srma_qc_link_collect(request,con,settings,project_id,version_id,x)
+  p<-srma_qc_link_collect(request,con,settings,project_id,version_id,x,actor)
   snap<-srma_qc_link_snapshot(p,x,project_id,version_id)
   linked<-srma_qc_link_build(srma_qc_reconcile(q,x,policy,project_id,version_id,q$number),
     q,x,policy,project_id,version_id,q$number,snap)
