@@ -1,8 +1,5 @@
-web/db/*.sql text eol=lf
-R/19_run_agent_title_abstract_screening.R text eol=lf
-R/38_prepare_manuscript_evidence_package.R text eol=lf
-R/39_generate_manuscript_draft_with_verified_literature.R text eol=lf
-config/agent_screening.yml text eol=lf
-web/docs/engine-baseline.json text eol=lf
-web/docs/engine-source-manifest.json text eol=lf
-.gitattributes text eol=lf
+# The toolkit verifies many files byte for byte (engine source manifest,
+# approved Web overlay, QC policy, database migrations, dependency locks,
+# Final QC code hash). Git therefore stores and checks out every file exactly
+# as committed, on every OS and with any core.autocrlf setting.
+* -text
