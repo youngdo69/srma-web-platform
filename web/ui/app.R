@@ -4382,7 +4382,14 @@ web_app <- function(settings) {
     shiny::observeEvent(input$save_terms, {
       shiny::req(input$project,input$version,input$manual_terms)
       saved<-safe(request("manual_concepts",list(project_id=input$project,version_id=input$version,terms_yaml=input$manual_terms)))
-      if(!is.null(saved)){refresh(refresh()+1L);notice("Human-provided draft saved. Select the new version and load it under Human Review Required.")}
+      if(!is.null(saved)){
+        if (srma_has_text(saved$project_id)) pending_project_selection(as.character(saved$project_id[[1L]]))
+        if (srma_has_text(saved$version_id)) pending_version_selection(as.character(saved$version_id[[1L]]))
+        refresh(refresh()+1L)
+        notice("Your search concepts were saved as a new version. Review any open decisions to continue.")
+        nav_section("review_setup")
+        shiny::updateTabsetPanel(session, "page", selected = "Human Review Required")
+      }
     })
     for(op in c("initialize_project","generate_search","retrieve_pubmed")) local({
       operation<-op

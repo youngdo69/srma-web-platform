@@ -947,8 +947,29 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      PM), not registered (pilot reason recorded), searches generated (quality
      PASS). The PubMed query returns 1195 records and finds all 3 pilot
      studies. b1_pipeline and b1_pipeline_guard fail with and without the
-     fix (they predate it). Next valid task: PM chooses how to scope
-     screening for the pilot.
+     fix (they predate it). PM choice: run the app's normal flow on PubMed
+     only (option A; option B "known studies" import was dropped because it
+     would bypass screening or change the locked search path).
+     PM principle (2026-12-19): keep Human Decisions to the minimum. Making the
+     plan PubMed-only took 6+ repeated decisions (registration twice, plan
+     review twice, manual version selection, re-activation of unchanged
+     concepts). Fixed generically:
+     - web_import_project carries forward the latest final registration
+       status (Registered / Not registered; "in progress" is asked again) and
+       a configuration review when plan and concepts are byte-identical to an
+       approved version (audit GATE_CARRIED_FORWARD);
+     - web_require_activated accepts a version whose search concepts equal an
+       activated version's, once its own configuration review is approved;
+     - saving your own search concepts now selects the new version and opens
+       its decisions.
+     New test minimal_human_decisions PASS; context_bar, dashboard_progress,
+     inpage_approvals, low_priority, manuscript_acceptance, qc_researcher_review,
+     qc_workflow_integration, plain_language, steps_admin, nma_service, b1_import
+     PASS. Ten older tests fail identically with and without the change
+     (b1_pipeline, b1_pipeline_ui, b1_review_ui, b1_security, b1_ui,
+     b2_reconciliation, c1_extended, manuscript_revision, qc_pdf_followup;
+     b1_operator_acceptance is a manual script needing arguments): stale
+     test backlog, not caused by this work.
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.
