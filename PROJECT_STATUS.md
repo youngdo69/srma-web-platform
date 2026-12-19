@@ -811,6 +811,28 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      language screens, phases 0-6, risks. No code changed. Next valid task:
      PM decisions listed in section 10 of the plan; then Phase 0
      (dependency check for netmeta with meta 8.5-0).
+  63. NMA Phase 0 done (2026-12-19, NMA workspace, feature/nma). PM
+     approved the plan's recommendations (decision 4, the Phase 5 topic,
+     still open). Latest CRAN netmeta 3.9-0 needs meta >= 9.0-0, so the
+     archived netmeta 3.7-0 (needs meta >= 8.5-0) was chosen; meta stays
+     8.5-0 and the pairwise engine is unchanged. renv.lock: 106 -> 115
+     records, additive only (netmeta 3.7-0, abind, colorspace, ggrepel,
+     igraph, magic, mvtnorm, plyr, reshape2); the 106 existing records are
+     byte-identical. Pins updated: engine-source-manifest.json (renv.lock
+     entry, so a new engine release), engine-baseline.json
+     (approved_lock_sha256 + previous value + note), overlay
+     base_manifest_sha256. Finding: the overlay may never cover R/, config/
+     or renv.lock, so R/27N must also go into the engine manifest (plan
+     corrected). Risk for Phase 6: web/R/final_qc_checks.R:280 compares the
+     whole-lock fingerprint of each analysis, so existing reviews would show
+     "not current environment" after merge. Proposed fix (PM decision):
+     compare the packages each analysis used. Checks: netmeta functions run
+     on smokingcessation/Senn2013 (multi-arm, netsplit, design-by-treatment,
+     P-scores, league table, graph, forest, disconnected network);
+     renv::status shows the new packages installed and recorded; the NMA app
+     starts with the new engine fingerprint, the worker starts cleanly, and
+     the standard set passes 9/9. Next valid task: Phase 1 (R/27N engine
+     with fixture tests).
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.

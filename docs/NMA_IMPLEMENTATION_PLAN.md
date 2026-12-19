@@ -1,6 +1,6 @@
 # Network Meta-Analysis (NMA) — Implementation Plan
 
-Status: **PROPOSAL — waiting for PM approval.** No code has been changed for NMA yet.
+Status: **APPROVED by the PM on 2026-12-19** (all recommendations in §10). Phase 0 is done (§11). Phase 1 is next.
 Workspace: `SRMA-Web-Platform_nma` (branch `feature/nma`). The pairwise copy `SRMA-Web-Platform_modify` stays the stable reference.
 Date: 2026-12-19.
 
@@ -28,7 +28,7 @@ Today the toolkit cannot do this. The goal stays the same as for the whole platf
 | Web analysis | One fixed pairwise method set (`web_c1_methods()`: random effects, REML, Knapp-Hartung). The plan must match it exactly. | `web/R/analysis.R`, `web/adapter/analysis.R` |
 | Packages | Only `meta` 8.5-0 and `metafor` 5.0-1 are installed. `netmeta` and `gemtc` appear only in install-script lists. They are not in `renv.lock` (106 packages, R 4.6.1). | `renv.lock`, `R/bootstrap/03_install_advanced_packages.R` |
 | Final QC | The QC policy already describes NMA checks (connectivity, consistency, multi-arm correlation, ranking uncertainty, PRISMA-NMA). No NMA validator exists, so these checks would show `NOT_ASSESSED`. | `web/qc/prompts/SCIENTIFIC_PUBLICATION_QC_MASTER_v1.md` §6, `web/qc/runtime.R` |
-| Integrity pins | New engine or web files must be hash-pinned. The approved overlay must exactly equal the allow-list in `web/R/service.R`. Each new pinned file therefore also needs a `service.R` change. | `web/R/service.R` (`baseline_allowed`, `analysis_allowed`), `web/docs/approved-web-overlay.json` |
+| Integrity pins | New web files must be hash-pinned: the approved overlay must exactly equal the allow-list in `web/R/service.R`. The overlay may **never** cover `R/`, `config/`, `renv.lock` or other scientific files. These are pinned only by the engine manifest, so a new engine script or a lock change creates a new engine release (new manifest fingerprint). | `web/R/service.R` (header comment, `baseline_allowed`, `analysis_allowed`), `web/docs/engine-source-manifest.json`, `web/docs/approved-web-overlay.json` |
 
 ## 3. Applicability across projects
 
@@ -87,8 +87,9 @@ Pairwise reviews keep working unchanged. A pairwise comparison is simply a netwo
 | `web/ui/nma.R` | **New**: step-based screens (§7). |
 | `web/R/manuscript.R`, `web/adapter/manuscript.R` | NMA Methods/Results text built from engine outputs only. Adds the PRISMA-NMA items and the NMA tables and figures to the Word file. |
 | `web/qc/runtime.R`, `web/R/qc_r40_*.R` | NMA validator: numbers in the text must match R/27N outputs. The policy §6 checks move from `NOT_ASSESSED` to real checks. |
-| `web/R/service.R`, `web/docs/approved-web-overlay.json` | Add the new pinned files to the allow-list and the overlay. |
-| `renv.lock` | Add `netmeta` and its dependencies. Additive only: no existing package removed or upgraded. Uses the same procedure as `web/evidence/b1/engine-dependency-proposal`. |
+| `web/R/service.R`, `web/docs/approved-web-overlay.json` | Add the new **web** files to the allow-list and the overlay. |
+| `web/docs/engine-source-manifest.json`, `web/docs/engine-baseline.json` | Add `R/27N` to the engine manifest (new engine release); keep the previous fingerprints recorded, as done for the lock in Phase 0. |
+| `renv.lock` | Done in Phase 0: `netmeta` 3.7-0 and 8 dependencies added; the 106 existing records are unchanged byte for byte. |
 | `web/tests/nma_*.R` | **New** project-neutral tests (§5). |
 
 ## 5. Targeted tests (project-neutral fixtures)
@@ -166,7 +167,8 @@ Each phase ends with a `PROJECT_STATUS.md` entry. Fixes found in `_modify` are b
 | Treatment grouping changes results | Human Decision with rationale, versioned; the results page shows which grouping was used. |
 | Readers over-trust rankings | Rankings never appear without estimates and CIs. No "best treatment" wording in generated text. |
 | Disconnected or sparse networks | Fail closed with a plain message; the researcher may analyse the parts separately. |
-| Integrity pins block new files | New files are added to the overlay and the `service.R` allow-list in the same commit; checked by a fresh-clone start test. |
+| Integrity pins block new files | New web files go into the overlay and the `service.R` allow-list. New engine files and the lock go into the engine manifest. Both are made in the same commit as the file and checked by a fresh-clone start test. |
+| A lock change makes Final QC mark existing reviews' analyses as "not from the current environment" | `web/R/final_qc_checks.R:280` requires each analysis's recorded lock fingerprint to equal the current one. Any lock change, even an additive one, therefore affects reviews analysed before it. This matters when `feature/nma` merges into `main`. Proposed fix before Phase 6, for PM decision: compare the R version and the versions of the packages each analysis actually used (stored in its result record) with the current lock, instead of the whole-lock fingerprint. |
 | Divergence from `_modify` | Regular `git pull modify main`; NMA code lives in new files where possible. |
 
 ## 10. Decisions needed from the PM
@@ -176,3 +178,33 @@ Each phase ends with a `PROJECT_STATUS.md` entry. Fixes found in `_modify` are b
 3. Approve the preferred extraction path (web layer, §6) over changing R/25/R/26.
 4. Choose the real NMA question for Phase 5 (any topic with three or more treatments).
 5. Certainty in v1: researcher-recorded judgment per comparison (recommended), or wait for a CINeMA-style tool.
+
+### Decisions recorded (2026-12-19)
+
+The PM approved all recommendations:
+- Decision 1: frequentist `netmeta` only in v1.
+- Decision 2: `netmeta` added to `renv.lock` after the Phase 0 check.
+- Decision 3: third-arm extraction in the web layer.
+- Decision 5: researcher-recorded certainty per comparison.
+
+Decision 4, the real NMA question for Phase 5, is still open. It is asked before Phase 5.
+
+## 11. Phase 0 result (2026-12-19)
+
+- **Version choice.** The current CRAN `netmeta` 3.9-0 needs `meta` 9.0-0 or newer, and adds `BigDataStatMeth` with HDF5/RCurl dependencies. The newest archived version that works with the installed `meta` 8.5-0 is **`netmeta` 3.7-0** (2026-09-17; `meta (>= 8.5-0)`). The pairwise engine therefore does not change. A later upgrade to `meta` 9 is a separate PM decision.
+- **Lock.** `renv.lock` now holds 115 records instead of 106.
+  - Added: `netmeta` 3.7-0, `abind` 1.4-8, `colorspace` 2.1-4, `ggrepel` 0.9.8, `igraph` 2.3.4, `magic` 1.6-1-1, `mvtnorm` 1.5-0, `plyr` 1.8.9, `reshape2` 1.4.5.
+  - The 106 existing records are unchanged byte for byte. `Matrix`, `MASS`, `lattice`, `nlme` and `boot` come with R.
+  - `renv::status()` shows the new packages as installed and recorded.
+- **Pins.** The following were updated:
+  - the engine manifest entry for `renv.lock` (new engine release);
+  - `engine-baseline.json` (`approved_lock_sha256`, plus `previous_approved_lock_sha256` and a note);
+  - the overlay's `base_manifest_sha256`.
+- **Function check** (built-in example data):
+  - `smokingcessation`: 24 studies, 4 treatments, 2 three-arm trials; random-effects OR vs A: B 1.52, C 2.08, D 2.47.
+  - Whole-network design-by-treatment Q = 4.66 (df 7, p = 0.70); direct-vs-indirect split (6 comparisons); P-scores; 4×4 league table.
+  - Network graph and forest figures.
+  - `Senn2013`: 26 studies, 10 treatments.
+  - A two-part network is detected (2 sub-networks).
+  - These numbers show that the functions run. Exact reference values are fixed in the Phase 1 tests.
+- **Regression.** The NMA app starts with the new engine fingerprint, the worker starts without errors, and the standard test set passes 9/9.
