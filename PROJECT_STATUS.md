@@ -775,9 +775,18 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      pacemaker implantation". This is topic hardcoding that writes wrong
      text for other topics. Korean UI text added by the QC commits was
      already replaced with English later; only two data-matching patterns
-     keep Hangul. Next valid task: replace the dictionary with general
-     statistics terms plus abbreviations defined by the review, then merge
-     PR #2.
+     keep Hangul. Fixed the same day (PM chose option 1): the fixed list now
+     holds only common statistics and reporting terms (CI, HR, IQR, MD, NR,
+     OR, PRISMA, RCT, RR, SD, SE, SMD). Topic abbreviations come only from
+     "full name (ABBR)" definitions in the manuscript, tables and figure
+     titles (web_c2_9e_abbrev_defined; Schwartz-Hearst letter matching, a
+     strict word-start pass first). Abbreviations the review does not define
+     get no note. The review's own definition wins over the common list.
+     Files: web/R/manuscript.R (overlay hash refreshed), new test
+     web/tests/abbreviation_notes.R. Tests: abbreviation_notes PASS,
+     standard set 9/9 PASS, manuscript_acceptance (end-to-end Word file),
+     plain_language, figure_refresh, manuscript_packet_hashes PASS,
+     numeric_source_locations PASS (R 4.6). Then PR #2 merged into main.
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.

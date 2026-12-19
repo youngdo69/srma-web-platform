@@ -3256,25 +3256,65 @@ web_c2_9cd_results <- function(results,assets) {
 
 # RC28.25.9BCD.5 — journal-neutral publication end matter.
 # These definitions are Web-only; canonical R/34-R/41 remain unchanged.
+# Terms that mean the same in every review. Topic abbreviations are never
+# hard-coded here: a fixed clinical list wrote wrong definitions into other
+# topics (e.g. "PPI, permanent pacemaker implantation" in a proton-pump-
+# inhibitor review). They come only from definitions in the review itself.
 web_c2_9e_abbrev_dictionary <- function() {
-  c(ACC="aortic cross-clamp",AKI="acute kidney injury",
-    CAD="coronary artery disease",CI="confidence interval",
-    CKD="chronic kidney disease",COPD="chronic obstructive pulmonary disease",
-    CPB="cardiopulmonary bypass",GFR="glomerular filtration rate",
-    HR="hazard ratio",IQR="interquartile range",
-    LVEF="left ventricular ejection fraction",NR="not reported",
-    NYHA="New York Heart Association",OR="odds ratio",
-    PG="pressure gradient",PPI="permanent pacemaker implantation",
-    PPM="prosthesis-patient mismatch",
+  c(CI="confidence interval",HR="hazard ratio",IQR="interquartile range",
+    MD="mean difference",NR="not reported",OR="odds ratio",
     PRISMA="Preferred Reporting Items for Systematic Reviews and Meta-Analyses",
-    PVL="paravalvular leak",RR="risk ratio",SD="standard deviation",
-    SE="standard error",SMD="standardized mean difference",
-    SUAVR="sutureless/rapid-deployment aortic valve replacement",
-    TAVR="transcatheter aortic valve replacement",
-    TEER="transcatheter edge-to-edge repair")
+    RCT="randomized controlled trial",RR="risk ratio",SD="standard deviation",
+    SE="standard error",SMD="standardized mean difference")
 }
-web_c2_9e_abbrev_note <- function(data,extra="") {
+# Long form of `short` at the end of `words` (Schwartz & Hearst 2003): every
+# letter or digit of the abbreviation must appear in order, and the first one
+# must start a word. The strict pass first asks every letter to start a word
+# ("Proton pump inhibitors", not "pump inhibitors"). NA when the text does not
+# spell the abbreviation.
+web_c2_9e_abbrev_long_form <- function(short,words,strict=NA) {
+  if(is.na(strict)) {
+    out<-web_c2_9e_abbrev_long_form(short,words,TRUE)
+    return(if(is.na(out))web_c2_9e_abbrev_long_form(short,words,FALSE) else out)
+  }
+  lf<-paste(words,collapse=" ")
+  s<-strsplit(tolower(short),"",fixed=TRUE)[[1]]
+  l<-strsplit(tolower(lf),"",fixed=TRUE)[[1]]
+  si<-length(s);li<-length(l)
+  alnum<-function(ch)grepl("[a-z0-9]",ch)
+  while(si>=1L) {
+    ch<-s[[si]]
+    if(!alnum(ch)){si<-si-1L;next}
+    repeat {
+      if(li<1L)return(NA_character_)
+      first<-si==1L || (isTRUE(strict) && grepl("[a-z]",ch))
+      if(identical(l[[li]],ch) && (!first || li==1L || !alnum(l[[li-1L]])))break
+      li<-li-1L
+    }
+    li<-li-1L;si<-si-1L
+  }
+  out<-trimws(substring(lf,li+1L))
+  if(!nzchar(out) || !grepl("[a-z]",out) || grepl(short,out,fixed=TRUE))NA_character_ else out
+}
+# Abbreviations the review defines as "full name (ABBR)", first definition wins.
+web_c2_9e_abbrev_defined <- function(text) {
+  text<-paste(as.character(unlist(text,use.names=FALSE)),collapse="\n")
+  if(!nzchar(text))return(character())
+  hits<-regmatches(text,gregexpr("[^()\n.;:]{2,300}\\([A-Za-z][A-Za-z0-9-]{1,9}\\)",text,perl=TRUE))[[1]]
+  out<-character()
+  for(h in hits) {
+    short<-sub("^.*\\(([^()]+)\\)$","\\1",h)
+    if(lengths(regmatches(short,gregexpr("[A-Z]",short)))<2L || short %in% names(out))next
+    words<-strsplit(trimws(sub("\\([^()]+\\)$","",h)),"[[:space:]]+")[[1]]
+    words<-utils::tail(words,min(nchar(short)+5L,2L*nchar(short)))
+    long<-web_c2_9e_abbrev_long_form(short,words)
+    if(!is.na(long))out[[short]]<-long
+  }
+  out
+}
+web_c2_9e_abbrev_note <- function(data,extra="",defined=character()) {
   dict<-web_c2_9e_abbrev_dictionary()
+  dict<-c(defined,dict[setdiff(names(dict),names(defined))])
   joined<-paste(c(extra,as.character(unlist(data,use.names=FALSE))),collapse=" ")
   found<-names(dict)[vapply(names(dict),function(k)
     grepl(paste0("(^|[^A-Za-z])",k,"([^A-Za-z]|$)"),joined,perl=TRUE),logical(1))]
@@ -3324,6 +3364,10 @@ web_c2_9e_append_endmatter <- function(doc,assets,e) {
   page<-officer::docx_dim(doc)
   width<-floor(100*(page$page[["width"]]-sum(page$margins[c("left","right")])))/100
   web_assert(is.finite(width) && width>0,"Publication page width is unavailable.","DOCUMENT_GENERATION_FAILED")
+  body<-tryCatch(officer::docx_summary(doc)$text,error=function(err)character())
+  defined<-web_c2_9e_abbrev_defined(c(body,
+    unlist(lapply(assets$tables,function(t)c(t$title,unlist(t$data,use.names=FALSE))),use.names=FALSE),
+    vapply(assets$figures,function(f)as.character(f$title),character(1))))
   doc<-officer::body_add_break(doc)
   doc<-officer::body_add_par(doc,"Tables",style=e$style_map$heading1)
   for(tab in assets$tables) {
@@ -3333,7 +3377,7 @@ web_c2_9e_append_endmatter <- function(doc,assets,e) {
         paste0(tab$title," (part ",k," of ",length(panels),")") else tab$title
       doc<-web_c2_9e_caption(doc,title,e)
       doc<-flextable::body_add_flextable(doc,web_c2_9e_word_table(panels[[k]],width))
-      note<-web_c2_9e_abbrev_note(panels[[k]],title)
+      note<-web_c2_9e_abbrev_note(panels[[k]],title,defined)
       if(nzchar(note))doc<-officer::body_add_par(doc,note,style=e$style_map$normal)
     }
   }
@@ -3346,7 +3390,7 @@ web_c2_9e_append_endmatter <- function(doc,assets,e) {
     dims<-e$fit_word_image_dimensions(fig$path,max_width=min(6.25,width),max_height=7.0)
     doc<-officer::body_add_img(doc,src=fig$path,
       width=dims[["width"]],height=dims[["height"]])
-    note<-web_c2_9e_abbrev_note(character(),fig$title)
+    note<-web_c2_9e_abbrev_note(character(),fig$title,defined)
     if(nzchar(note))doc<-officer::body_add_par(doc,note,style=e$style_map$normal)
   }
   doc
