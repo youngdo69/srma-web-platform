@@ -970,6 +970,19 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      b2_reconciliation, c1_extended, manuscript_revision, qc_pdf_followup;
      b1_operator_acceptance is a manual script needing arguments): stale
      test backlog, not caused by this work.
+     PubMed retrieval then failed: R/16 sent the long approved query by GET
+     (HTTP 414). Fixed: ESearch by POST with the same History Server result
+     (commit d8cad5e; checked on the pilot query: 1195 records, EFetch OK).
+     Pilot state (Version 6, "Screening"): PubMed only, 1195 retrieved,
+     1178 after deduplication, screening start approved, records prepared.
+     UX issues logged for later (Minimal Human Decisions): the evidence page
+     needs step selection, Start, and "Save result as new evidence version"
+     for every stage; after saving, the step list stayed stale until a page
+     reload; "Approve screening start" repeats the approved plan; the
+     "Approve title/abstract screening" decision is shown before AI screening.
+     Paused before AI screening of 1178 records (gpt-6-luna, about USD
+     0.4-0.6): above the cost the PM approved for the 3-study pilot. Next
+     valid task: PM approves the screening cost, then AI screening.
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.
