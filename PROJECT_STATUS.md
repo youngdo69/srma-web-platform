@@ -756,7 +756,8 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      Start-/Stop-/Test-SRMA-NMA.ps1. Tracked files copied byte-exact so the
      pinned hashes match; package libraries and settings copied. This copy's
      work was committed first (branch ux/plain-language, commits 0da0c22,
-     a69453a; not pushed). Check: NMA app starts at 3840 with no integrity
+     a69453a; pushed to GitHub origin ux/plain-language on 2026-12-19
+     after a secret scan: no .env, keys or .env values in the commits). Check: NMA app starts at 3840 with no integrity
      errors; plain_language.R PASS there. Next valid task: write the NMA
      plan (roadmap addendum) in the NMA folder before any code change;
      fixes made here should be shared through git (git pull modify).
