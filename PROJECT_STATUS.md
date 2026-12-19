@@ -787,6 +787,18 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      standard set 9/9 PASS, manuscript_acceptance (end-to-end Word file),
      plain_language, figure_refresh, manuscript_packet_hashes PASS,
      numeric_source_locations PASS (R 4.6). Then PR #2 merged into main.
+  61. Fresh clones pass the integrity check (2026-12-19). A new clone on
+     another PC failed the startup hash check: git changed line endings on
+     checkout (title_abstract_screening_prompt.md with autocrlf=false, LF
+     overlay files with autocrlf=true). .gitattributes is now "* -text",
+     so git stores and checks out every file exactly as committed; 177 files
+     re-stored with their real line endings, content unchanged. Check: fresh
+     clones with autocrlf=true and false are byte-identical to this copy
+     (610 files), manifest/overlay/QC-policy hashes all match, and the real
+     startup code (web_migrate + web_register_engine) passes on a fresh
+     clone. Other PCs: plain "git clone" / "git pull origin main" now work;
+     .env, package libraries, local-data and the launcher scripts are not in
+     git and must be copied separately.
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.
