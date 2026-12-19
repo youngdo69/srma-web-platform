@@ -33,7 +33,8 @@ if("--web" %in% commandArgs(TRUE)) local({
     packet(packet_fixture);packet_version("original");session$flushReact()
     stopifnot(grepl("Check manuscript",output$manuscript_revision_validation$html,fixed=TRUE),
       grepl("after the required scientific checks",output$manuscript_author_review$html,fixed=TRUE),
-      grepl("review DOCX",output$manuscript_production_download$html,fixed=TRUE))
+      grepl("Word file",output$manuscript_production_download$html,fixed=TRUE),
+      !grepl("DOCX",output$manuscript_production_download$html,fixed=TRUE))
     session$setInputs(manuscript_revision_section="Discussion",manuscript_revision_text_Discussion="Revised discussion.",
       manuscript_revision_reason="Clarify the summary.",manuscript_revision_preview=1)
     stopifnot(identical(revision_preview()$section,"Discussion"),identical(revision_preview()$text,"Revised discussion."))
@@ -48,7 +49,7 @@ if("--web" %in% commandArgs(TRUE)) local({
     session$setInputs(manuscript_confirm=TRUE,manuscript_review_reason="I checked the evidence.",manuscript_approve=1)
     stopifnot(approved,identical(packet_version(),"approved"))
     session$setInputs(version="approved")
-    stopifnot(grepl("author-approved DOCX",output$manuscript_production_download$html,fixed=TRUE))
+    stopifnot(grepl("approved Word file",output$manuscript_production_download$html,fixed=TRUE))
   })
   cat("Shiny section compare, first R/40 action, approval unlock and approved download PASS\n")
   # T6: preparing state, a question left open before a reconnect, cancel, failed polls.

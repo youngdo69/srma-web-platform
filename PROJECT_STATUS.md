@@ -761,6 +761,23 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      errors; plain_language.R PASS there. Next valid task: write the NMA
      plan (roadmap addendum) in the NMA folder before any code change;
      fixes made here should be shared through git (git pull modify).
+  60. PR #2 review (2026-12-19). PR ux/plain-language -> main
+     (github.com/youngdo69/srma-web-platform/pull/2): 17 commits. Eleven are
+     earlier work not yet on main (UX v1.0.10-1.0.16, screening fixes,
+     RC28.25.9BCD.6.3.10-6.3.12). No conflict with main (fast-forward),
+     no secrets, no binaries or deletions. Standard tests: first run failed
+     manuscript_finalization --web because the test still expected the old
+     button labels ("review DOCX", "author-approved DOCX"). Fixed the test.
+     Standard set now 9/9 PASS. NOT merged: commit 10d9384 added
+     web_c2_9e_abbrev_dictionary() (web/R/manuscript.R), a fixed cardiac
+     abbreviation list applied to every review's table and figure notes.
+     Shown: a proton-pump-inhibitor review would get "PPI, permanent
+     pacemaker implantation". This is topic hardcoding that writes wrong
+     text for other topics. Korean UI text added by the QC commits was
+     already replaced with English later; only two data-matching patterns
+     keep Hangul. Next valid task: replace the dictionary with general
+     statistics terms plus abbreviations defined by the review, then merge
+     PR #2.
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.
