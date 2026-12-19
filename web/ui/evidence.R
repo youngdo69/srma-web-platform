@@ -457,7 +457,8 @@ Shiny.addCustomMessageHandler('srmaTargetOutcomeSaveButton', function(x) {
  shiny::uiOutput("evidence_add_outcome_control"),
  shiny::uiOutput("evidence_save_control"),
  shiny::uiOutput("evidence_verify_controls"),
- shiny::uiOutput("evidence_pdf_controls")))
+ shiny::uiOutput("evidence_pdf_controls"),
+ shiny::uiOutput("evidence_not_retrieved_controls")))
 web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
  packet<-shiny::reactiveVal(NULL)
  output$evidence_study_to_analysis_ui <- shiny::renderUI({
@@ -2327,6 +2328,27 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     single_reviewer_reason=as.character(input$evidence_single_reviewer_reason %||b2% ""))))
   saved(result,auto_load=TRUE,return_kind="HUMAN_EDIT",
     return_table=table,return_row=row)
+ })
+ # One Human action for every report that could not be obtained, instead
+ # of one edit per report. Reports with a PDF or a decision are not changed.
+ output$evidence_not_retrieved_controls<-shiny::renderUI({
+  x<-packet()
+  if(is.null(x) || !identical(x$stage,"FULLTEXT"))return(NULL)
+  n<-length(web_b2_not_retrieved_candidates(x))
+  if(!n)return(NULL)
+  shiny::div(style="margin:14px 0;padding:9px 12px;border-left:3px solid #6b7280;background:#f8fafc;",
+   shiny::strong(paste0(n," report",if(n==1)"" else "s"," have no PDF and no decision yet")),
+   shiny::p(style="margin:4px 0 6px;",
+    "Upload the PDFs you could get first. Then record the rest as 'Not retrieved' in one step: they count as reports not retrieved in the PRISMA flow diagram and are not sent to the AI."),
+   shiny::textInput("evidence_not_retrieved_reason","Why could they not be obtained?",width="100%"),
+   shiny::actionButton("evidence_not_retrieved_save",paste0("Mark ",n," report",if(n==1)"" else "s"," as Not retrieved")))
+ })
+ shiny::observeEvent(input$evidence_not_retrieved_save,{
+  shiny::req(input$project,input$version)
+  result<-safe(request("evidence_edit",list(project_id=input$project,version_id=input$version,
+    table="__FULLTEXT_NOT_RETRIEVED__",row_id="__ALL_WITHOUT_PDF__",
+    values=list(reason=as.character(input$evidence_not_retrieved_reason %||b2% "")))))
+  saved(result,auto_load=TRUE,return_kind="HUMAN_EDIT")
  })
  shiny::observeEvent(input$evidence_upload,{
   shiny::req(input$project,input$version,input$evidence_row,input$evidence_pdf)

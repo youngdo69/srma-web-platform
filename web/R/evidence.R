@@ -1799,6 +1799,45 @@ web_b2_assert_latest_evidence <- function(con,project_id,version_id) {
     "USER_ACTION_REQUIRED")
   invisible(TRUE)
 }
+# Reports with no uploaded PDF and no Human full-text decision yet. One Human
+# action records all of them as "Not retrieved" (PRISMA 2020: sought but not
+# obtained), instead of one edit per report. Reports with a PDF or an earlier
+# Human decision are left as they are.
+web_b2_not_retrieved_candidates <- function(x) {
+  rows<-x$tables$Author_Final_Review %||b2% list()
+  keep<-vapply(rows,function(a)is.null(a$.pdf_sha256) && is.null(a$.actor) &&
+    !identical(as.character(a$retrieval_status %||b2% ""),"Not retrieved"),logical(1))
+  vapply(rows[keep],function(a)as.character(a$.row_id),character(1))
+}
+
+web_b2_mark_not_retrieved <- function(con,settings,actor,project_id,version_id,values) {
+  c<-web_b2_context(con,settings,actor,project_id,version_id);x<-c$packet
+  web_assert(identical(x$stage,"FULLTEXT") && length(x$tables$Author_Final_Review),
+    "Reports can be marked as not retrieved only during full-text review.","USER_ACTION_REQUIRED")
+  reason<-trimws(as.character(values$reason %||b2% ""))
+  web_assert(length(reason)==1L && nzchar(reason) && nchar(reason)<=2000L,
+    "Write why these reports could not be obtained.","USER_ACTION_REQUIRED")
+  ids<-web_b2_not_retrieved_candidates(x)
+  web_assert(length(ids)>0L,"Every report already has a PDF or a Human decision.","USER_ACTION_REQUIRED")
+  now<-web_now();rows<-x$tables$Author_Final_Review
+  for(i in which(vapply(rows,function(a)as.character(a$.row_id) %in% ids,logical(1)))) {
+    r<-rows[[i]]
+    r$retrieval_status<-"Not retrieved";r$author_final_decision<-"";r$author_final_exclusion_reason<-""
+    r$study_id<-"";r$author_notes<-reason
+    r$.actor<-actor;r$.timestamp<-now;r$.source<-"HUMAN DECISION"
+    for(n in intersect(names(r),c("author_reviewer")))r[[n]]<-actor
+    for(n in intersect(names(r),c("author_reviewed_at")))r[[n]]<-now
+    rows[[i]]<-r
+  }
+  x$tables$Author_Final_Review<-rows;x$stage<-"FULLTEXT";x<-web_b2_invalidate_packet(x)
+  x$history<-c(x$history,list(list(event="HUMAN_BULK_NOT_RETRIEVED",count=length(ids),
+    reason=reason,actor=actor,at=now,source_version=version_id)))
+  root<-tempfile("review-edit-",settings$data_root);dir.create(root);on.exit(unlink(root,recursive=TRUE))
+  web_copy_version(con,settings,actor,project_id,version_id,root)
+  web_b2_invalidate(root,x$stage);web_b2_write(root,x)
+  web_b2_save_snapshot(con,settings,actor,project_id,version_id,root,x$stage)
+}
+
 web_b2_edit <- function(con,settings,actor,project_id,version_id,table,row_id,values,require_current=FALSE,
                         qc_confirmation=NULL) {
   if(identical(table,"__FINAL_STUDY_SELECTION__") && identical(row_id,"__FINAL_STUDIES__"))
@@ -1823,6 +1862,8 @@ web_b2_edit <- function(con,settings,actor,project_id,version_id,table,row_id,va
     return(web_b2_nr_batch_freeze(con,settings,actor,project_id,version_id,values))
   if(identical(table,"__OUTCOME_BATCH_SELECTION__") && identical(row_id,"__BATCH_OUTCOMES__"))
     return(web_b2_save_batch_outcomes(con,settings,actor,project_id,version_id,values))
+  if(identical(table,"__FULLTEXT_NOT_RETRIEVED__") && identical(row_id,"__ALL_WITHOUT_PDF__"))
+    return(web_b2_mark_not_retrieved(con,settings,actor,project_id,version_id,values))
   c<-web_b2_context(con,settings,actor,project_id,version_id);x<-c$packet;spec<-web_b2_edit_spec()[[table]]
   web_assert(!table %in% c("Reviewer_1","Reviewer_2"),
   "Title/abstract reviewers use AI Reviewer 1 and the selective Human Reviewer 2 Excel; on-page edits are disabled.","USER_ACTION_REQUIRED")
