@@ -89,6 +89,7 @@ web_nma_report_text <- function(packet, tables) {
   ref <- p$reference_treatment; m <- p$effect_measure
   w$t("## Methods\n\n")
   w$t("We performed a frequentist network meta-analysis of "); w$s(p$outcome, "plan"); w$t(" at "); w$s(p$timepoint, "plan")
+  if (length(p$reported_timepoints)) { w$t(" (time window; the studies reported "); w$s(paste(unique(unlist(p$reported_timepoints)), collapse = ", "), "plan"); w$t(")") }
   w$t(" with a random-effects model, using the netmeta package (version "); w$s(r$packages$netmeta, "software"); w$t(") in ")
   w$s(r$R, "software"); w$t(". The between-study variance was estimated with ", web_nma_method_name(p$method_tau),
     " and assumed to be common to all comparisons")

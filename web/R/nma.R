@@ -460,8 +460,8 @@ web_nma_check <- function(con, settings, actor, project_id, version_id, spec) {
 web_nma_plan <- function(con, settings, actor, project_id, version_id, spec) {
   c <- web_c1_evidence(con, settings, actor, project_id, version_id); root0 <- c$version$root
   fields <- c("group", "row_ids", "labels", "dictionary", "reference_treatment", "small_values", "method_tau",
-    "method_rationale", "reported_ci_level", "transitivity", "transitivity_note", "exclusions", "rationale")
-  web_assert(is.list(spec) && all(setdiff(fields, c("reported_ci_level", "method_rationale")) %in% names(spec)) &&
+    "method_rationale", "reported_ci_level", "transitivity", "transitivity_note", "exclusions", "rationale", "time_window")
+  web_assert(is.list(spec) && all(setdiff(fields, c("reported_ci_level", "method_rationale", "time_window")) %in% names(spec)) &&
     all(names(spec) %in% fields) && !anyDuplicated(names(spec)), "Complete the displayed network analysis plan; extra fields are not allowed.")
   p <- web_nma_prepare(c, spec)
   web_assert(!nrow(p$conv$issues), paste(unique(p$conv$issues$message), collapse = " "), "USER_ACTION_REQUIRED")
@@ -493,7 +493,17 @@ web_nma_plan <- function(con, settings, actor, project_id, version_id, spec) {
   rob <- web_c1_csv(file.path(root0, "results/risk_of_bias/rob_final_combined.csv"))
   web_assert(all(p$rows$screening_id %in% rob$screening_id), "Some selected reports lack Human-reviewed risk of bias.")
   d <- p$rows
-  for (k in c("outcome", "time point", "study design")) {
+  # Studies often report different time points inside one prespecified window
+  # (for example week 6 and week 8 for "6 to 8 weeks"). The researcher may
+  # then name that window; each row keeps its own reported time point.
+  reported_tp <- web_c1_analysis_timepoints(d)
+  window <- trimws(as.character(spec$time_window %||b2% ""))
+  web_assert(length(window) == 1L && !is.na(window) && nchar(window) <= 200L, "Keep the time window to 200 characters or fewer.")
+  several_tp <- length(unique(reported_tp[!is.na(reported_tp) & nzchar(reported_tp)])) > 1L
+  if (several_tp) web_assert(nzchar(window), paste0("The chosen rows report different time points (",
+    paste(unique(reported_tp), collapse = ", "), "). Give the time window that covers them (for example 6 to 8 weeks), or choose rows with one time point."),
+    "USER_ACTION_REQUIRED")
+  for (k in c("outcome", if (!several_tp) "time point", "study design")) {
     values <- switch(k, outcome = d$outcome_name, "time point" = web_c1_analysis_timepoints(d), "study design" = d$design_class)
     web_assert(length(values) > 0L && all(!is.na(values) & nzchar(values)) && length(unique(values)) == 1L,
       paste0("The chosen rows differ in ", k, ". Choose rows with one ", k, ", or reconcile them in the study data."), "USER_ACTION_REQUIRED")
@@ -511,7 +521,8 @@ web_nma_plan <- function(con, settings, actor, project_id, version_id, spec) {
     reported_ci_level = if (is.numeric(spec$reported_ci_level)) spec$reported_ci_level else NULL,
     confidence_level = 0.95, zero_event_increment = if (binary) 0.5 else NULL,
     transitivity = spec$transitivity, transitivity_note = spec$transitivity_note, exclusions = ex, rationale = spec$rationale,
-    outcome = unique(d$outcome_name), timepoint = unique(web_c1_analysis_timepoints(d)), design = unique(d$design_class),
+    outcome = unique(d$outcome_name), timepoint = if (several_tp) window else unique(reported_tp), design = unique(d$design_class),
+    reported_timepoints = if (several_tp) as.list(stats::setNames(reported_tp, d$outcome_row_id)) else NULL,
     outcome_type = inputs$outcome_type, effect_measure = inputs$effect_measure, treatments = as.list(net$treatments),
     study_ids = as.list(unique(d$study_id)), report_ids = as.list(d$screening_id),
     dataset_path = p$source$path, dataset_sha256 = web_sha(file.path(root0, p$source$path)), inputs_sha256 = web_nma_hash(inputs))

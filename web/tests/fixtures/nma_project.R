@@ -6,7 +6,7 @@
 # workflow, which now needs the AI screening provider. Here it returns a fixed
 # context for this real imported project version, recorded as READY.
 # Everything after it is real. Never sourced by the app itself.
-nma_fixture_project <- function(con, s, actor) {
+nma_fixture_project <- function(con, s, actor, timepoints = "8 weeks") {
   f <- web_fixture(tempfile("nma-source-"), "nma-synthetic")
   put <- function(d, rel) { p <- file.path(f, rel); dir.create(dirname(p), recursive = TRUE, showWarnings = FALSE)
     utils::write.csv(d, p, row.names = FALSE, na = "") }
@@ -17,8 +17,8 @@ nma_fixture_project <- function(con, s, actor) {
     final_comparator_events = c(8, 9, 12, 7, 7), final_comparator_total = 50,
     final_intervention_mean = "", final_intervention_sd = "", final_intervention_n = "", final_comparator_mean = "",
     final_comparator_sd = "", final_comparator_n = "", final_effect_estimate = "", final_lower_ci = "", final_upper_ci = "",
-    final_source_location = "Synthetic table 2", outcome_name = "Synthetic response", final_timepoint = "8 weeks",
-    harmonized_analysis_window = "8 weeks", design_class = "randomized trial", stringsAsFactors = FALSE)
+    final_source_location = "Synthetic table 2", outcome_name = "Synthetic response", final_timepoint = timepoints,
+    harmonized_analysis_window = if (length(unique(timepoints)) == 1L) timepoints[[1]] else "", design_class = "randomized trial", stringsAsFactors = FALSE)
   put(rows, "data/processed/meta_analysis_ready/meta_analysis_ready_response.csv")
   put(data.frame(analysis_group = "response", dataset_file = "meta_analysis_ready_response.csv", effect_measure = "OR",
     meta_analysis_role = "primary", study_count = 4, outcome = "Synthetic response", timepoint = "8 weeks"),

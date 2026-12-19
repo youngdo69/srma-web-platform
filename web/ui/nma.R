@@ -43,6 +43,7 @@ web_nma_ui <- function() shiny::tabPanel(web_nma_page,
       label = "Statistical methods"),
     shiny::textAreaInput("nma_exclusion_reason", "Reason for leaving out the unselected rows (if any)", rows = 2),
     shiny::textAreaInput("nma_rationale", "Reason for this analysis (for example the protocol section)", rows = 2),
+    shiny::textInput("nma_time_window", "Time window, only if the studies report different time points (for example 6 to 8 weeks)"),
     shiny::actionButton("nma_save", "Save plan", class = "btn-primary"))),
   shiny::conditionalPanel("output.nma_mode == 'PLAN'",
   srma_step(4, "Run the analysis",
@@ -231,7 +232,7 @@ web_nma_server <- function(input, output, session, request, safe, notice, refres
         method_rationale = input$nma_method_reason %||b2% "", transitivity = input$nma_transitivity %||b2% "",
         transitivity_note = input$nma_transitivity_note %||b2% "",
         exclusions = stats::setNames(as.list(rep(input$nma_exclusion_reason %||b2% "", length(excluded))), excluded),
-        rationale = input$nma_rationale %||b2% ""))
+        rationale = input$nma_rationale %||b2% "", time_window = input$nma_time_window %||b2% ""))
       if (!length(excluded)) spec$exclusions <- structure(list(), names = character())
       saved(request("nma_plan", c(args(), list(spec = spec))))
     })
