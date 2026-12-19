@@ -142,6 +142,34 @@ web_b2_selective_review_targets <- function(x) {
                uncertain=sum(groups=="UNCERTAIN"),exclude=sum(groups=="EXCLUDE")))
 }
 
+# Optional Human check of AI exclusions: the workbook lists the AI Exclude
+# records; writing Include next to one brings it into Human review as a
+# Human Include. Nothing is required: an empty sheet changes nothing.
+web_b2_ai_excluded_frame <- function(z) {
+  ex <- z$ai[z$groups=="EXCLUDE"]
+  f <- function(k) vapply(ex,function(r)as.character(r[[k]] %||b2% ""),character(1))
+  data.frame(`Screening ID`=f("screening_id"),Title=f("title"),`AI Exclusion Reason`=f("exclusion_reason"),
+    `AI Rationale`=f("notes"),PMID=f("pmid"),`Include instead?`=rep("",length(ex)),`Human Notes`=rep("",length(ex)),
+    check.names=FALSE,stringsAsFactors=FALSE)
+}
+web_b2_read_ai_excluded_rescues <- function(src,z) {
+  sheets <- tryCatch(openxlsx::getSheetNames(src),error=function(e)character())
+  none <- data.frame(screening_id=character(),notes=character(),stringsAsFactors=FALSE)
+  if (!"AI_Excluded" %in% sheets) return(none)
+  d <- tryCatch(openxlsx::read.xlsx(src,sheet="AI_Excluded",startRow=3,colNames=TRUE,check.names=FALSE,sep.names=" "),error=function(e)NULL)
+  if (is.null(d) || !nrow(d)) return(none)
+  web_assert(all(c("Screening ID","Include instead?","Human Notes") %in% names(d)),
+    "The AI_Excluded sheet columns changed. Keep the original template frame.","USER_ACTION_REQUIRED")
+  v <- trimws(as.character(d[["Include instead?"]])); v[is.na(v)] <- ""
+  web_assert(all(v %in% c("","Include")),"In the AI_Excluded sheet, write Include or leave the cell empty.","USER_ACTION_REQUIRED")
+  ids <- trimws(as.character(d[["Screening ID"]]))[v=="Include"]
+  excluded <- z$ids[z$groups=="EXCLUDE"]
+  web_assert(!anyDuplicated(ids) && all(ids %in% excluded),
+    "Only records the AI excluded in this screening can be included from the AI_Excluded sheet.","USER_ACTION_REQUIRED")
+  notes <- as.character(d[["Human Notes"]])[v=="Include"]; notes[is.na(notes)] <- ""
+  data.frame(screening_id=ids,notes=notes,stringsAsFactors=FALSE)
+}
+
 # RC28.6 — generic, opt-in study-design triage. The supplementary AI pass
 # is restricted to authenticated Reviewer 1 INCLUDE records, never AI Unclear.
 # It is a separate AI recommendation, not a replacement R/19 decision.
@@ -354,6 +382,7 @@ web_b2_export_selective_excel <- function(x,version_id,path,policy="PASS",ration
   openxlsx::addWorksheet(wb,"Guide",gridLines=FALSE)
   openxlsx::addWorksheet(wb,"Human_Review",gridLines=FALSE)
   openxlsx::addWorksheet(wb,"Design_Triage",gridLines=FALSE)
+  openxlsx::addWorksheet(wb,"AI_Excluded",gridLines=FALSE)
   openxlsx::addWorksheet(wb,"Metadata",visible=FALSE)
   openxlsx::addWorksheet(wb,"Lists",visible=FALSE)
   head<-openxlsx::createStyle(fontColour="#FFFFFF",fgFill="#16324F",textDecoration="bold",wrapText=TRUE,valign="center")
@@ -368,7 +397,7 @@ web_b2_export_selective_excel <- function(x,version_id,path,policy="PASS",ration
       "Human final decision (G) is mandatory for EVERY row. Yellow cells require action.",
       "When G = Exclude, column H must contain a configured exclusion reason.",
       "Choose Include or Exclude from the dropdown. Leave no G cell blank.",
-      "AI Exclude items do not appear here and remain labelled AI-only in audit outputs.",
+      "AI Exclude items are not in Human_Review. Optional: the AI_Excluded sheet lists them; write Include next to any record the AI wrongly excluded.",
       "Keep the Toolkit rows, Screening IDs and column headers unchanged. Optional descriptive corrections are recorded as Human annotations; the original AI source remains immutable.",
       "Upload the completed XLSX in the current review. Toolkit validates its source and required decisions; an older template from the same screening set is accepted.",
       paste0("Source Evidence Version: ",version_id),
@@ -398,6 +427,16 @@ web_b2_export_selective_excel <- function(x,version_id,path,policy="PASS",ration
         rationale=character(),evidence_excerpt=character(),model=character(),
         response_id=character(),policy_auto_excluded=logical())
   openxlsx::writeData(wb,"Design_Triage",design_audit,headerStyle=head,withFilter=TRUE)
+  excluded<-web_b2_ai_excluded_frame(web_b2_selective_review_targets(x))
+  openxlsx::writeData(wb,"AI_Excluded",paste0("Optional check of the ",nrow(excluded),
+    " records the AI excluded. Write Include in column F only for a record that should be screened in; leave the rest empty."),startRow=1)
+  openxlsx::writeData(wb,"AI_Excluded",excluded,startRow=3,headerStyle=head,withFilter=TRUE,keepNA=FALSE)
+  if(nrow(excluded)) {
+    openxlsx::addStyle(wb,"AI_Excluded",input,rows=4:(nrow(excluded)+3L),cols=6:7,gridExpand=TRUE,stack=TRUE)
+    openxlsx::dataValidation(wb,"AI_Excluded",cols=6,rows=4:(nrow(excluded)+3L),type="list",value="'Lists'!$A$2")
+  }
+  openxlsx::setColWidths(wb,"AI_Excluded",1:7,c(16,70,30,70,12,18,40))
+  openxlsx::freezePane(wb,"AI_Excluded",firstActiveRow=4)
   openxlsx::setColWidths(wb,"Design_Triage",1:8,c(19,20,22,65,65,24,35,24))
   openxlsx::setColWidths(wb,"Guide",1,26);openxlsx::setColWidths(wb,"Guide",2,102)
   openxlsx::setRowHeights(wb,"Guide",rows=4:(nrow(guide)+3L),heights=33)
@@ -606,6 +645,17 @@ web_b2_import_selective_excel <- function(con,settings,actor,project_id,version_
         screening_id=ids[[i]],field=key,previous=original[[i]],submitted=submitted[[i]])
     }
   }
+  rescued<-web_b2_read_ai_excluded_rescues(src,z)
+  if(nrow(rescued)) {
+    ai_rows<-z$ai[match(rescued$screening_id,z$ids)]
+    g<-function(k)vapply(ai_rows,function(r)as.character(r[[k]] %||b2% ""),character(1))
+    d<-rbind(d,data.frame(screening_id=rescued$screening_id,title=g("title"),abstract=g("abstract"),
+      ai_decision=g("decision"),ai_exclusion_reason=g("exclusion_reason"),ai_rationale=g("notes"),
+      human_final_decision="Include",human_exclusion_reason="",
+      human_notes=trimws(paste("Human included a record the AI excluded.",rescued$notes)),stringsAsFactors=FALSE))
+    ids<-c(ids,rescued$screening_id)
+    p$review_ids<-c(p$review_ids,rescued$screening_id)
+  }
   ord<-match(p$review_ids,ids)
   d<-d[ord,,drop=FALSE]
   decision<-norm(d$human_final_decision);reason<-norm(d$human_exclusion_reason)
@@ -648,7 +698,7 @@ web_b2_import_selective_excel <- function(con,settings,actor,project_id,version_
       "NOT_INDIVIDUALLY_ASSESSED" else "LEGACY_USER_MAPPED_REASON"
     x$tables$Reviewer_2[[i]]<-b
   }
-  for(id in z$ids[z$groups=="EXCLUDE"]) {
+  for(id in setdiff(z$ids[z$groups=="EXCLUDE"],rescued$screening_id)) {
     i<-match(id,humanids);a<-z$ai[[match(id,z$ids)]]
     b<-x$tables$Reviewer_2[[i]]
     web_assert(is.null(b$.actor) || identical(b$.source,"AI-ONLY AUTO EXCLUSION"),
@@ -664,8 +714,8 @@ web_b2_import_selective_excel <- function(con,settings,actor,project_id,version_
      human_include_policy_overrides=as.list(overrides),
      human_actor=actor,human_timestamp=now,target_count=length(idx),
      design_result_sha256=p$design_digest,
-    ai_only_exclude_count=sum(z$groups=="EXCLUDE"),comparative_option=policy,
-    comparative_rationale=rationale,
+    ai_only_exclude_count=sum(z$groups=="EXCLUDE")-nrow(rescued),comparative_option=policy,
+    comparative_rationale=rationale,human_included_ai_excludes=as.list(rescued$screening_id),
     policy_reason_single_arm=p$reason_single_arm,
     policy_reason_ai_unclear=p$reason_ai_unclear,
     policy_exclusion_marker=if(length(p$auto_ids))web_b2_policy_exclusion_label() else "",

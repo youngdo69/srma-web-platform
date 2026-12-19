@@ -995,7 +995,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     shiny::strong("Human Reviewer 2 — final decision Excel (one-time submission)"),
     shiny::p(paste0("Total AI screened: ",z$count$total," | Baseline Human Excel before option: ",
       z$count$include," AI Include + ",z$count$uncertain," AI Unclear = ",length(z$review_ids),
-      " required rows. AI Exclude: ",z$count$exclude," (not sent to Human Excel; retained as AI-only).")),
+      " required rows. AI Exclude: ",z$count$exclude," (not in Human_Review; optional: the AI_Excluded sheet lists them, and writing Include brings a wrongly excluded record back).")),
     shiny::p("Fill yellow cells: G final Include/Exclude, H reason for Exclude. Keep the Screening IDs and template columns; titles/abstracts may be corrected. An earlier Toolkit template is accepted when its study IDs match this review and the current required rows are complete."),
     shiny::downloadButton("evidence_selective_excel_download","Download Human Review Excel"),
     shiny::fileInput("evidence_selective_excel_file","Upload completed Human Review XLSX",accept=".xlsx"),
