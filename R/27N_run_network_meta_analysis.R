@@ -51,7 +51,8 @@
 # GOVERNANCE
 # ------------------------------------------------------------
 # 1. Fail closed: input problems and disconnected networks stop the
-#    analysis with a plain message (status INPUT_PROBLEM / NOT_CONNECTED).
+#    analysis with a plain message (status INPUT_PROBLEM / NOT_CONNECTED /
+#    NOT_ESTIMABLE when REML or ML does not converge; never a silent switch).
 #    No value is guessed or imputed.
 # 2. A study with no data for this outcome in every arm is left out and
 #    listed. A study with data for some arms only is an input problem.
@@ -206,10 +207,14 @@ run <- function() {
     }
     a <- a[has, , drop = FALSE]
     if (nrow(a)) {
-      if (any(a$n <= 0 | a$n != round(a$n))) problem("Each arm's number of participants must be a whole number above 0.")
-      if (binary && any(a$events < 0 | a$events > a$n | a$events != round(a$events)))
-        problem("Each arm's number of events must be a whole number between 0 and the number of participants.")
-      if (!binary && any(a$sd <= 0)) problem("Each arm's standard deviation must be above 0.")
+      first_bad <- function(bad, what) if (any(bad)) { i <- which(bad)[1]
+        problem(sprintf("Study %s, arm %s: %s (found %s).", a$study_id[i], a$treatment[i], what,
+          format(if (what == "the standard deviation must be above 0") a$sd[i] else if (grepl("events", what)) a$events[i] else a$n[i], digits = 15)))
+      }
+      first_bad(a$n <= 0 | a$n != round(a$n), "the number of participants must be a whole number above 0")
+      if (binary) first_bad(a$events < 0 | a$events > a$n | a$events != round(a$events),
+        "the number of events must be a whole number between 0 and the number of participants")
+      if (!binary) first_bad(a$sd <= 0, "the standard deviation must be above 0")
       arm_n <- a[c("study_id", "treatment", "n")]
       ids <- unique(a$study_id)
       split_arms <- split(a, factor(a$study_id, levels = ids))
@@ -325,6 +330,12 @@ run <- function() {
       if (grepl("multi-arm", conditionMessage(e), ignore.case = TRUE))
         problem(paste("The comparisons reported for a study with more than two treatments do not fit together. Check the values.",
           conditionMessage(e)))
+      # Iterative estimators (REML, ML) can fail to converge in large or
+      # sparse networks. Report it; never switch method silently.
+      if (spec$method_tau != "DL" && grepl("converge", conditionMessage(e), ignore.case = TRUE))
+        problem(sprintf(paste("The between-study variance could not be estimated with %s for this network (the calculation did not converge).",
+          "Choose another method (for example DL) as a recorded decision, or check the data."), spec$method_tau),
+          status = "NOT_ESTIMABLE")
       stop(e)
     })
   bt <- if (ratio) exp else identity

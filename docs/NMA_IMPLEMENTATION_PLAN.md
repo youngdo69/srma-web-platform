@@ -1,6 +1,6 @@
 # Network Meta-Analysis (NMA) — Implementation Plan
 
-Status: **APPROVED by the PM on 2026-12-19** (all recommendations in §10). Phase 0 is done (§11). Benchmark papers chosen (§12). Phase 1 is done (§13), except the Cipriani 2018 test, which waits for its data file. Phase 2 is next.
+Status: **APPROVED by the PM on 2026-12-19** (all recommendations in §10). Phase 0 is done (§11). Benchmark papers chosen (§12). Phase 1 is done (§13), including the Cipriani 2018 benchmark (§14). Phase 2 is done (§15). Phase 3 is next.
 Workspace: `SRMA-Web-Platform_nma` (branch `feature/nma`). The pairwise copy `SRMA-Web-Platform_modify` stays the stable reference.
 Date: 2026-12-19.
 
@@ -101,7 +101,7 @@ The fixtures are published example datasets shipped with `netmeta`. They are not
 | `nma_engine_binary.R` | `smokingcessation` (binary, includes multi-arm trials) | R/27N reproduces `netmeta`'s published estimates and the league table within 1e-10, and multi-arm correlation is handled |
 | `nma_engine_continuous.R` | `Senn2013` (continuous, MD) | Continuous route, reference choice, P-scores |
 | `nma_engine_linde2015.R` | `Linde2015` (benchmark ②, §12.2) | Real published review: 8 three-arm trials, studies without response data left out (59 of 66), OR vs placebo equal to `netmeta` within 1e-10 and close to the published values (§12.2 tolerance) |
-| `nma_engine_cipriani2018.R` | Cipriani 2018 public dataset (benchmark ①, §12.3), only after its licence is checked | Large network (21 drugs + placebo, many multi-arm trials): efficacy and acceptability ORs close to the published values; the run finishes in an acceptable time |
+| `nma_engine_cipriani2018.R` | Cipriani 2018 public dataset (benchmark ①, §12.3, §14); CC BY 4.0, trimmed copy with attribution in `web/tests/fixtures/` | Large network (21 drugs + placebo, many multi-arm trials): efficacy and acceptability ORs close to the published values; the run finishes in an acceptable time |
 | `nma_connectivity.R` | Synthetic network with two separate parts | Fails closed with a plain message naming the separate sub-networks |
 | `nma_arm_conversion.R` | Synthetic two-arm and three-arm studies | Two-arm rows convert loss-free; missing arm data are flagged, never imputed |
 | `nma_numeric_contract.R` | Output of the binary run | Tables, workbook, figures and result record agree; any change is detected |
@@ -326,3 +326,51 @@ The PM supplied the four PDFs on 2026-12-19. They are **not** stored in git, bec
   - Its file list could not be read automatically, so the column layout is unknown. The file must be downloaded in a browser first.
   - The test will be written against the real file, and only after that.
 - **Next: Phase 2.** Arm-level table, converter from the two-arm extraction, and treatment dictionary, all in the web layer.
+
+## 14. Benchmark ① result: Cipriani 2018 (2026-12-19)
+
+- **Data.** The PM downloaded the public file. The dataset page shows CC BY 4.0.
+  - A trimmed copy is kept as a test fixture: `web/tests/fixtures/cipriani2018_arms.csv`, with five columns, 522 studies and 1,199 arms.
+  - Its source, licence and changes are recorded in `cipriani2018_SOURCE.md`.
+  - The full file stays outside git in `SRMA-Web-Platform_nma/benchmarks/`.
+- **What the data needed: three researcher decisions, all recorded in the test.**
+  1. Reported names carry doses ("fluoxetine 20mg") and mixed case, giving 91 names. They map to 22 drugs, as in the paper.
+  2. Dose arms of one drug in the same study are combined by adding participants and events.
+  3. Six responder counts are not whole numbers (counts worked back from percentages, for example 19.012). They are rounded. One study lacks dropout counts for some arms, so it is left out of the acceptability analysis.
+  
+  In each case R/27N first stops with a plain message naming the study and arm. The test checks this.
+- **Engine change.** If REML or ML does not converge, R/27N now stops with status `NOT_ESTIMABLE` and asks for a recorded choice of another method. It never switches method silently.
+  - This happens for efficacy in this network.
+  - Messages about invalid counts now name the study and arm.
+- **Result.**
+  - **Efficacy:** 473 studies (the paper reports 432); every estimate inside the published 95% credible interval; largest log-OR gap 0.095.
+  - **Acceptability:** 462 studies (paper: 422); largest log-OR gap 0.071.
+  - **Exact agreement:** R/27N matches `netmeta` within 1e-10.
+  - **Why the tolerance is looser than for Linde:** the study counts differ from the paper's figure, and the published model is Bayesian.
+- **Run time.** About one minute per analysis of this size, and the test takes about 6 minutes. It is run on demand, not in the routine set. Phase 3 must show progress for runs of this length.
+- **Later feature (not v1).** Combining arms of the same treatment inside the toolkit. In v1, the toolkit stops and the researcher decides.
+
+## 15. Phase 2 result (2026-12-19)
+
+New `web/R/nma.R` (web layer, base R; not yet loaded by the app or pinned, which is decided in Phase 3). The functions are:
+- **`web_nma_label_suggestions()`:** suggests arm names per row from the study characteristics, and adds a note when a study has several comparisons.
+- **`web_nma_convert()`:** turns human-verified two-arm rows into arms and reported comparisons.
+  - Values are copied as verified text and never recomputed.
+  - An arm shared by several rows (for example one placebo group compared with two drugs) is kept once, and only if its numbers are identical. Otherwise the researcher is told.
+  - A row is used with both arms or not at all.
+  - Reported effects must use the analysis measure and have a stated interval level.
+- **`web_nma_suggest_dictionary()` and `web_nma_check_dictionary()`:** build and check the treatment list.
+  - Every reported name gets exactly one treatment.
+  - One spelling per treatment.
+  - A reason is required for every grouping or renaming.
+- **`web_nma_build_inputs()`:** creates the engine inputs with provenance (row, report, source location).
+  - Arms of one study that would collapse into the same treatment are not pooled silently.
+- **`web_nma_write_inputs()`:** writes the R/27N input folder.
+
+Tests:
+- `nma_arm_conversion` (web runtime, synthetic data).
+- `nma_web_to_engine`: `smokingcessation` stored as 26 two-arm rows, with the three-arm studies as two rows sharing an arm. It goes through the web layer and R/27N, and equals `netmeta` on the original arm data (REML, 1e-8). All other NMA tests and the standard set 9/9 also PASS.
+
+The pairwise route is unchanged.
+
+**Next: Phase 3.** Web workflow: the five screens (§7), a worker job running R/27N, and version records with plain progress messages.

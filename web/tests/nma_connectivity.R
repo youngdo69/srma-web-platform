@@ -49,7 +49,7 @@ problem(base, "The reference treatment \"Z\" is not in the network", spec = nma_
 problem(rbind(arm("s1", c("A", "B"), 100, c(10, 20)), arm("s2", c("A", "B"), 90, c(9, 15))),
   "A network needs at least three treatments")
 problem(transform(base, treatment = sub("C", "C: high dose", treatment)), "cannot contain \":\"")
-problem(transform(base, events = ifelse(study_id == "s1", 200, events)), "between 0 and the number of participants")
+problem(transform(base, events = ifelse(study_id == "s1", 200, events)), "Study s1, arm A: the number of events must be a whole number between 0 and the number of participants (found 200)")
 problem(transform(base, n = as.character(n), events = ifelse(study_id == "s1", "ten", events)), "\"ten\" (study s1) is not a number")
 problem(base, "The effect measure MD cannot be used for a binary outcome", spec = nma_spec(effect_measure = "MD"))
 problem(base, "The analysis setting \"reference_treatment\" is missing", spec = nma_spec(reference_treatment = ""))

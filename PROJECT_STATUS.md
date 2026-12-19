@@ -873,6 +873,26 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      files). Open: the Cipriani 2018 dataset (CC BY 4.0) must be downloaded
      in a browser before its test can be written. Next valid task: Phase 2
      (arm-level table, converter, treatment dictionary in the web layer).
+  66. NMA Phase 2 done and Cipriani 2018 benchmark added (2026-12-19, NMA
+     workspace, feature/nma). New web/R/nma.R: arm-name suggestions,
+     converter from human-verified two-arm rows to arms/comparisons (values
+     copied as verified; a shared arm kept once only if identical; problems
+     returned as plain messages, never filled in), treatment dictionary with
+     required reasons for grouping/renaming, engine inputs with provenance,
+     and the input writer. Tests nma_arm_conversion and nma_web_to_engine
+     (smokingcessation as two-arm rows through the web layer and R/27N
+     equals netmeta) PASS. Cipriani 2018 public data (CC BY 4.0; trimmed
+     fixture web/tests/fixtures/cipriani2018_arms.csv with SOURCE note):
+     drug-level grouping of 91 reported names to 22 nodes, dose arms combined,
+     6 non-whole counts rounded, 1 partial study left out (all recorded in
+     the test; the engine stops first on each). Efficacy 473 studies, largest
+     log-OR gap 0.095; acceptability 462 studies, 0.071; all inside the
+     published intervals; exact against netmeta. R/27N changes: NOT_ESTIMABLE
+     when REML/ML does not converge (efficacy here), and count errors name
+     the study and arm; re-pinned (engine snapshot-a06db8712c1f9dab).
+     nma_engine_cipriani2018 takes about 6 minutes (run on demand). All NMA
+     tests and the standard set 9/9 PASS. Next valid task: Phase 3 (web
+     workflow screens, worker job, version records, progress messages).
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.
