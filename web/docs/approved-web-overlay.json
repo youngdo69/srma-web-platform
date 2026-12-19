@@ -3,7 +3,7 @@
   "release_label": "RC28.19_PDF_DISCOVERY_SIMPLE_UI",
   "base_manifest_sha256": "485a899f24ea1ce062a7d586ea63c1dfeb9981478e2f154bc296f852a22e6c9b",
   "files": {
-    "web/adapter/evidence.R": "a8196b65d5030a687b8fef20b8b609187976136d2c12f98d074ae43bee0e5e55",
+    "web/adapter/evidence.R": "1e48bdaf46b6bbed8ff33eab2af05a2729510f3e79073cf1df1c1974e56e2c8a",
     "web/adapter/pdf_results.R": "814122d2a82a29c83862959501645dcff3c85aa9ff2e4469175ff2c15aff8431",
     "web/R/evidence.R": "7dbf1ca1205164a906059c9ae28b409aa5ce2d099b312187e13c1b7b64d3aa52",
     "web/ui/evidence.R": "ec986de8b58fcd7c619d451eb65d812157a8abe127572f647dbe6c94fe03b0c6",

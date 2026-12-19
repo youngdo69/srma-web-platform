@@ -156,9 +156,15 @@ web_b2_canonical <- function(request,config,paths,root,input_manifest) {
         digest::digest(design$rows,algo="sha256",serialize=TRUE)),
       "The imported Human Review is not bound to this design-classification version.",
       "USER_ACTION_REQUIRED")
+   # AI Exclude records a Human brought back through the AI_Excluded sheet
+   # count as Human-reviewed rows, not as AI-only exclusions.
+   rescued_ids<-as.character(unlist(imported$human_included_ai_excludes %||b2% list(),use.names=FALSE))
    web_assert(!is.null(imported) && identical(imported$workflow,"SELECTIVE_HUMAN_FINAL_RC28") &&
-     identical(as.integer(imported$target_count)+policy_count,as.integer(length(z$review_ids))) &&
-     identical(as.integer(imported$ai_only_exclude_count),as.integer(sum(z$groups=="EXCLUDE"))) &&
+     !anyDuplicated(rescued_ids) && all(rescued_ids %in% z$ids[z$groups=="EXCLUDE"]) &&
+     identical(as.integer(imported$target_count)+policy_count,
+               as.integer(length(z$review_ids)+length(rescued_ids))) &&
+     identical(as.integer(imported$ai_only_exclude_count),
+               as.integer(sum(z$groups=="EXCLUDE")-length(rescued_ids))) &&
      length(policy_ids)==policy_count && !anyDuplicated(policy_ids) &&
      all(policy_ids %in% z$review_ids),
      "Import and save a complete Human Reviewer 2 Excel with consistent comparative option provenance.","USER_ACTION_REQUIRED")
@@ -167,7 +173,7 @@ web_b2_canonical <- function(request,config,paths,root,input_manifest) {
      ai<-a[[match(id,z$ids)]];hu<-b[[match(id,hids)]]
      group<-z$groups[[match(id,z$ids)]]
      web_assert(identical(ai$.actor,"AI_AGENT_REVIEWER_1"),"Unauthenticated AI decision.")
-     if(group=="EXCLUDE") {
+     if(group=="EXCLUDE" && !(id %in% rescued_ids)) {
        web_assert(identical(hu$decision,"Exclude") && is.null(hu$.actor) &&
          identical(hu$.source,"AI-ONLY AUTO EXCLUSION") &&
          identical(as.character(hu$exclusion_reason %||b2% ""),as.character(ai$exclusion_reason %||b2% "")),
@@ -237,7 +243,7 @@ web_b2_canonical <- function(request,config,paths,root,input_manifest) {
   openxlsx::saveWorkbook(wb,book,overwrite=TRUE)
   screened<-run("21_finalize_title_abstract_screening.R")
   readr::write_csv(data.frame(screening_id=z$ids,
-    review_route=ifelse(z$groups=="EXCLUDE","AI_ONLY_EXCLUDE",
+    review_route=ifelse(z$groups=="EXCLUDE" & !(z$ids %in% rescued_ids),"AI_ONLY_EXCLUDE",
       ifelse(z$ids %in% policy_ids,"RESEARCHER_OPTION_AUTO_EXCLUDE","HUMAN_REVIEWER_2_FINAL")),
     option_basis=vapply(z$ids,function(id){j<-match(id,hids);
       as.character(b[[j]]$.policy_basis %||b2% "")},character(1)),
