@@ -938,8 +938,17 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      1999 (three arms). PDFs are in local-data/linde-pilot-pdfs and are not
      committed; Blashki 1971 refused automated download. Plan section 12.5.
      The pilot also needs other paid AI steps: plan drafting, screening,
-     eligibility and risk of bias. Next valid task: PM confirms those, then
-     run the pilot in the web app.
+     eligibility and risk of bias (PM approved, about USD 1-2).
+     Progress in the web app (port 3840): new review created; plan drafting
+     first failed because config/initialization_agent.yml named the retired
+     model gpt-5 (OpenAI HTTP 404, no charge; the same bug is on main).
+     Fixed to gpt-5.6 (commit e28211e, manifest re-pinned); drafting then
+     worked. Plan approved with the 5 recommended choices (by Claude for the
+     PM), not registered (pilot reason recorded), searches generated (quality
+     PASS). The PubMed query returns 1195 records and finds all 3 pilot
+     studies. b1_pipeline and b1_pipeline_guard fail with and without the
+     fix (they predate it). Next valid task: PM chooses how to scope
+     screening for the pilot.
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.
