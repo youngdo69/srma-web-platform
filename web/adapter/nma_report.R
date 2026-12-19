@@ -78,7 +78,8 @@ web_nma_writer <- function(tables, packet) {
 web_nma_report_names <- function(packet, tables) {
   p <- packet$plan; r <- packet$result; cert <- packet$result_review$certainty
   list(treatment = unique(c(unlist(p$treatments), tables$treatments_and_ranking$treatment)),
-    plan = c(p$outcome, p$timepoint, p$design, p$method_rationale, p$transitivity_note),
+    plan = c(p$outcome, p$timepoint, p$design, p$method_rationale, p$transitivity_note,
+      if (length(p$reported_timepoints)) paste(unique(unlist(p$reported_timepoints)), collapse = ", ")),
     software = c(as.character(r$packages$netmeta %||b2% ""), as.character(r$R %||b2% "")),
     certainty = c("high", "moderate", "low", "very low", vapply(cert %||b2% list(), function(z) as.character(z$reason %||b2% ""), "")))
 }

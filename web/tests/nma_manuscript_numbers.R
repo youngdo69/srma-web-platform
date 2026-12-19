@@ -41,6 +41,12 @@ stopifnot(grepl("The network included 24 studies comparing 4 treatments", txt$te
 lit <- paste(vapply(Filter(function(z) z$type == "text", txt$segments), `[[`, "", "text"), collapse = "")
 stopifnot(!grepl("[0-9]", lit))
 cat("PASS: report text numbers trace to R/27N outputs, plan settings or decisions (", chk$numbers_checked, " numbers)\n", sep = "")
+# A plan with a named time window states the reported time points; they pass the check.
+pw <- packet; pw$plan$timepoint <- "6 to 12 months"; pw$plan$reported_timepoints <- list(R1 = "6 months", R2 = "12 months")
+tw <- web_nma_report_text(pw, tables)
+stopifnot(web_nma_report_check(tw$text, tw$segments, pw, tables)$status == "PASS",
+  grepl("at 6 to 12 months (time window; the studies reported 6 months, 12 months)", tw$text, fixed = TRUE))
+cat("PASS: a time-window plan reports the studies' time points and passes the numbers check\n")
 
 # 2. Tampering is detected.
 bad_text <- sub(sprintf("%.2f", est$effect[1]), "9.99", txt$text, fixed = TRUE)
