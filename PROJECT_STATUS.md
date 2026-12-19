@@ -981,8 +981,33 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      reload; "Approve screening start" repeats the approved plan; the
      "Approve title/abstract screening" decision is shown before AI screening.
      Paused before AI screening of 1178 records (gpt-6-luna, about USD
-     0.4-0.6): above the cost the PM approved for the 3-study pilot. Next
-     valid task: PM approves the screening cost, then AI screening.
+     0.4-0.6): above the cost the PM approved for the 3-study pilot.
+     PM approved the screening cost. AI screening of 1178 records took about
+     14 min (Version 7): Include 78, Unclear 37, Exclude 1063. Philipp and
+     Hollyman: Include. Mynors-Wallis 1995 (amitriptyline vs placebo):
+     wrongly excluded as "ineligible intervention" (the AI said a TCA is not
+     an eligible class; the plan's intervention text named no classes). The
+     toolkit had no way to bring back an AI-excluded record. Fixed
+     generically: the Human Review workbook has an AI_Excluded sheet;
+     Include there brings a record into Human review with a note (commit
+     37d7a6b, test ai_excluded_rescue); finalization now accepts such
+     records (commit c29fa00, found when the pilot finalize stopped).
+     Human decisions (Claude for the PM, one Excel): 115 AI Include/Unclear
+     kept as Include (2 pilot studies assessed; 113 kept without detailed
+     assessment, noted in each row), Mynors-Wallis brought back; AI-only
+     Exclude 1062. Screening finalized: 116 reports to full text (Version 9).
+     Full text: marking 113 unobtainable reports needed one edit each, and
+     AI eligibility (R/23) would also have assessed them from metadata at
+     AI cost. Fixed generically (commit fae4b97, test fulltext_not_retrieved):
+     one Human action with a reason records every report with no PDF and no
+     decision as "Not retrieved" (PRISMA: not retrieved); such reports are
+     not sent to AI eligibility. Pilot: 3 PDFs uploaded (Versions 10-12),
+     113 marked Not retrieved (Version 13), AI eligibility started on 3.
+     Test note: b2_e2e (and b2_reconciliation) use the old on-page screening
+     edits, which are disabled, and stub the worker runtime; stale backlog.
+     Later improvement: the AI plan draft should name eligible intervention
+     classes explicitly. The full-text PDF upload and bulk control sit under
+     "Step 5 — Human Numeric Verification", which is a misleading heading.
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.
