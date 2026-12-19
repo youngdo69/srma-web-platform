@@ -833,6 +833,23 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      starts with the new engine fingerprint, the worker starts cleanly, and
      the standard set passes 9/9. Next valid task: Phase 1 (R/27N engine
      with fixture tests).
+  64. NMA benchmark papers chosen (2026-12-19, NMA workspace, feature/nma,
+     PM decision). docs/NMA_IMPLEMENTATION_PLAN.md new section 12, plus
+     updates to section 5 (tests) and section 8 (phases 1, 4, 5). Roles:
+     Linde 2015 Ann Fam Med (netmeta Linde2015 data) and Cipriani 2018
+     Lancet (public Mendeley data, licence to check first) are engine
+     answer keys; Ho 2022 BMJ is the checklist for methods, tables,
+     figures and supplement (structure only, no copying, CC BY-NC); Palmer
+     2021 BMJ not used (no data). Correction: Linde 2015 is Bayesian, so
+     published values are checked with a tolerance (log-OR difference
+     <= 0.05) and exact checks compare with netmeta on the same data.
+     Check: netmeta 3.7-0 on Linde2015 leaves out 7 studies without
+     response data, giving 59 studies and 9 treatments as in the paper;
+     random-effects ORs vs placebo are within 0.02 log-OR of the published
+     Table 3 (for example SSRI 1.68 vs 1.69, Hypericum 1.99 vs 2.03). The
+     four PDFs are kept outside git in SRMA-Web-Platform_nma/benchmarks/
+     (licences). Next valid task: Phase 1 (R/27N engine with fixture tests,
+     including nma_engine_linde2015).
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.
@@ -2028,7 +2045,7 @@ Expected functions:
 
 ## Last Updated
 
-2026-12-18
+2026-12-19
 
 ## Updated By
 

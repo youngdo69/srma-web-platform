@@ -1,6 +1,6 @@
 # Network Meta-Analysis (NMA) — Implementation Plan
 
-Status: **APPROVED by the PM on 2026-12-19** (all recommendations in §10). Phase 0 is done (§11). Phase 1 is next.
+Status: **APPROVED by the PM on 2026-12-19** (all recommendations in §10). Phase 0 is done (§11). Benchmark papers chosen (§12). Phase 1 is next.
 Workspace: `SRMA-Web-Platform_nma` (branch `feature/nma`). The pairwise copy `SRMA-Web-Platform_modify` stays the stable reference.
 Date: 2026-12-19.
 
@@ -100,6 +100,8 @@ The fixtures are published example datasets shipped with `netmeta`. They are not
 |---|---|---|
 | `nma_engine_binary.R` | `smokingcessation` (binary, includes multi-arm trials) | R/27N reproduces `netmeta`'s published estimates and the league table within 1e-10, and multi-arm correlation is handled |
 | `nma_engine_continuous.R` | `Senn2013` (continuous, MD) | Continuous route, reference choice, P-scores |
+| `nma_engine_linde2015.R` | `Linde2015` (benchmark ②, §12.2) | Real published review: 8 three-arm trials, studies without response data left out (59 of 66), OR vs placebo equal to `netmeta` within 1e-10 and close to the published values (§12.2 tolerance) |
+| `nma_engine_cipriani2018.R` | Cipriani 2018 public dataset (benchmark ①, §12.3), only after its licence is checked | Large network (21 drugs + placebo, many multi-arm trials): efficacy and acceptability ORs close to the published values; the run finishes in an acceptable time |
 | `nma_connectivity.R` | Synthetic network with two separate parts | Fails closed with a plain message naming the separate sub-networks |
 | `nma_arm_conversion.R` | Synthetic two-arm and three-arm studies | Two-arm rows convert loss-free; missing arm data are flagged, never imputed |
 | `nma_numeric_contract.R` | Output of the binary run | Tables, workbook, figures and result record agree; any change is detected |
@@ -150,11 +152,11 @@ On-screen terms keep short explanations:
 | Phase | Work | Exit criterion |
 |---|---|---|
 | 0. Approval and environment | PM approves this plan. Additive dependency proposal for `netmeta`, installed in an isolated R 4.6.1 library. | PM approves the lock diff. `netmeta` loads with the existing `meta` 8.5-0, or a compatible version is approved. |
-| 1. Engine | `R/27N`, the fixture tests, the numeric contract | `nma_engine_*`, `nma_connectivity` and `nma_numeric_contract` PASS |
+| 1. Engine | `R/27N`, the fixture tests (including benchmarks ② and ①, §12), the numeric contract | `nma_engine_*`, `nma_connectivity` and `nma_numeric_contract` PASS |
 | 2. Data | Arm-level table, converter, treatment dictionary (web layer) | `nma_arm_conversion` PASS; existing pairwise tests unchanged |
 | 3. Web workflow | Steps 1–5 (§7), worker job, version records | Browser walk-through on a fixture project; `nma_ui_plain_language` PASS |
-| 4. Manuscript and QC | NMA text, PRISMA-NMA items, Word tables and figures, QC validator | `nma_manuscript_numbers` PASS; QC §6 checks report real results |
-| 5. Cross-topic check | One real NMA question chosen by the PM, run through the web app | Manuscript draft produced; numbers check PASS; issues logged |
+| 4. Manuscript and QC | NMA text, PRISMA-NMA items, Word tables and figures, supplement, QC validator. Coverage follows the benchmark ③ checklist (§12.4). | `nma_manuscript_numbers` PASS; QC §6 checks report real results; every §12.4 item is produced or marked "not in v1" |
+| 5. Cross-topic check | One real NMA question chosen by the PM, run through the web app. Candidate: a replication of benchmark ② or ③ (§12.5). | Manuscript draft produced; numbers check PASS; results compared with the benchmark; issues logged |
 | 6. Merge back | PR `feature/nma` → `main` | Standard set + NMA tests PASS, no conflicts, PM approval |
 
 Each phase ends with a `PROJECT_STATUS.md` entry. Fixes found in `_modify` are brought in with `git pull modify main`.
@@ -208,3 +210,87 @@ Decision 4, the real NMA question for Phase 5, is still open. It is asked before
   - A two-part network is detected (2 sub-networks).
   - These numbers show that the functions run. Exact reference values are fixed in the Phase 1 tests.
 - **Regression.** The NMA app starts with the new engine fingerprint, the worker starts without errors, and the standard test set passes 9/9.
+
+## 12. Benchmark papers (PM decision, 2026-12-19)
+
+Three published NMAs act as **answer keys**, not templates. The toolkit must reach their numbers from their data, and must be able to produce the kinds of methods, tables, figures and supplement items they report. Their text and figures are not copied into the toolkit or its outputs.
+
+### 12.1 Roles
+
+| # | Paper | Role | Why |
+|---|---|---|---|
+| ② | Linde K, et al. *Ann Fam Med* 2015;13:69-79. doi:10.1370/afm.1687 (PMC4291268) | Engine check, first | Its data ship with `netmeta` (`Linde2015`). Small enough for a fast offline test, with multi-arm trials. |
+| ① | Cipriani A, et al. *Lancet* 2018;391:1357-66 (PMC5889788, CC BY 4.0) | Engine check at scale | Very large network with a public dataset. Tests speed and many multi-arm trials. |
+| ③ | Ho EK-Y, et al. *BMJ* 2022;376:e067718 (PMC8965745, CC BY-NC 4.0) | Methods, tables, figures and supplement reference | Frequentist, PRISMA-NMA, CINeMA, RoB 2. Its reporting is the checklist for Phase 4 (§12.4). |
+| ④ | Palmer SC, et al. *BMJ* 2021;372:m4573 (PMC7804890) | Not used | No data available ("No additional data available"). One idea is kept for later: absolute effects per 1000 people by baseline risk. |
+
+**Correction to the earlier comparison table.** ② Linde 2015 is a **Bayesian** analysis (WinBUGS, NICE DSU code), like ①. Our v1 engine is frequentist. Checks against the published numbers are therefore "close enough" checks with a stated tolerance. Exact checks (1e-10) compare R/27N with `netmeta` run directly on the same data.
+
+### 12.2 Benchmark ② — Linde 2015 (verified facts)
+
+From the paper:
+- 66 studies, 15,161 patients; 9 nodes: TCA, SSRI, SNRI, NRI, low-dose SARI, NaSSA, rMAO-A, Hypericum, placebo.
+- The response NMA used 59 studies. Effect measure OR. Inconsistency checked by comparing consistency and inconsistency models (DIC). Pairwise analyses in RevMan 5.2. No ranking, no GRADE/CINeMA.
+
+From `netmeta` 3.7-0 on the shipped `Linde2015` data (checked 2026-12-19):
+- 66 studies, 8 three-arm. Seven studies have no response data and are left out by `netmeta` (study ids 14, 18, 21, 27, 51, 130, 131). That leaves 59 studies and 9 treatments, the same as the paper.
+
+Response, OR vs placebo (95% interval):
+
+| Node | Paper (Bayesian, Table 3) | `netmeta` random effects |
+|---|---|---|
+| TCA | 1.75 (1.42-2.15) | 1.72 (1.42-2.09) |
+| SSRI | 1.69 (1.40-2.04) | 1.68 (1.40-2.01) |
+| SNRI | 1.75 (1.24-2.47) | 1.74 (1.25-2.42) |
+| NRI | 1.42 (0.81-2.49) | 1.42 (0.84-2.40) |
+| Low-dose SARI | 1.80 (1.17-2.76) | 1.78 (1.18-2.70) |
+| NaSSA | 1.13 (0.78-1.62) | 1.14 (0.82-1.60) |
+| rMAO-A | 1.06 (0.67-1.66) | 1.05 (0.69-1.62) |
+| Hypericum | 2.03 (1.63-2.53) | 1.99 (1.58-2.49) |
+
+The largest difference is 0.02 on the log-OR scale (Hypericum). **Proposed tolerance for the published-value check:** absolute log-OR difference ≤ 0.05 for each node, and each point estimate inside the published interval. The test also checks the 7 left-out studies by id, so a silent change in exclusion is caught.
+
+A second outcome, dropout due to adverse effects (Table 4), is added to the same test once the first outcome passes.
+
+### 12.3 Benchmark ① — Cipriani 2018
+
+- 522 trials, 116,477 patients, 21 drugs plus placebo; 243 trials (47%) have more than two arms. The primary analysis uses the 474 trials at licensed doses.
+- Bayesian (OpenBUGS); the primary outcomes were also run with `netmeta` (version 0.9-6) by the authors.
+- Outcomes: efficacy (response) and acceptability (dropout for any reason), both OR.
+- Published examples, OR vs placebo:
+  - efficacy: amitriptyline 2.13 (1.89-2.41), reboxetine 1.37 (1.16-1.63);
+  - acceptability: agomelatine 0.84 (0.72-0.97), fluoxetine 0.88 (0.80-0.96), clomipramine 1.30 (1.01-1.68).
+- Data: Mendeley Data, doi:10.17632/83rthbp8ys.2.
+  - **Before use:** check the dataset's licence and whether it may be stored in a public repository.
+  - If it may not be stored, the test downloads nothing automatically. It runs only when a researcher has placed the file locally, and is skipped otherwise, with a plain message.
+- Tolerance: as in §12.2. The full value table is fixed in the test after the first run, from the dataset and the paper only.
+
+### 12.4 Benchmark ③ — Ho 2022: checklist for Phase 4
+
+Used as a list of what a complete NMA report contains. Only the structure is used; no text, tables or figures are copied (CC BY-NC).
+
+| Item | In the toolkit |
+|---|---|
+| Node definition table (what each treatment includes) | From the treatment dictionary (§4.3), with the researcher's rationale |
+| Transitivity table (setting, duration, age, sex, outcome scales by comparison) | Step 3 screen (§7), exported to the supplement |
+| Outcomes at several time points | One NMA per outcome and time point, chosen by the researcher |
+| Continuous outcomes: SMD; change scores with a stated correlation; median/IQR conversion | Stated as assumptions in Methods; values imputed only with a recorded researcher decision |
+| SMD shown again as a mean difference on a familiar scale | Optional, only when the researcher gives the scale and its SD source |
+| Forest plot vs the reference, with number of studies and patients | R/27N output |
+| League table of all pairs | R/27N output |
+| Ranking (P-score; Ho used SUCRA) with rank plots | P-score with uncertainty and the caution note (§7) |
+| Global inconsistency (design-by-treatment) and local inconsistency (direct vs indirect) | `decomp.design()`, `netsplit()` |
+| Sensitivity analyses when inconsistency is found | Researcher-chosen reruns, each saved as a version |
+| Comparison-adjusted funnel plot | Exploratory only (§4.2) |
+| Risk of bias (RoB 2) per study | Existing risk-of-bias step |
+| Certainty per comparison (CINeMA domains) | Researcher-recorded judgment in v1 (Decision 5) |
+| PRISMA-NMA checklist | Filled from the review's records in the supplement |
+| Registration (PROSPERO) and data availability statement | Existing registration and end-matter fields |
+
+### 12.5 Phase 5 candidates
+
+Decision 4 is still open. A replication of ② or ③ through the web app is one option. It would use the paper's own included studies and compare the toolkit's results with the published ones. It needs PM approval of the topic and of the AI extraction cost, as in §6.
+
+### 12.6 Copies of the papers
+
+The PM supplied the four PDFs on 2026-12-19. They are **not** stored in git, because the repository may be public and not all licences allow it (② licence not stated, ③ and ④ non-commercial). A local copy is kept outside the repository at `SRMA-Web-Platform_nma/benchmarks/`. The plan cites the papers by DOI and PMC id.
