@@ -850,6 +850,29 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      four PDFs are kept outside git in SRMA-Web-Platform_nma/benchmarks/
      (licences). Next valid task: Phase 1 (R/27N engine with fixture tests,
      including nma_engine_linde2015).
+  65. NMA Phase 1 done (2026-12-19, NMA workspace, feature/nma), except
+     the Cipriani 2018 test. New engine R/27N_run_network_meta_analysis.R
+     (netmeta 3.7-0, one outcome per run). It reads nma_spec.json plus arm
+     data and/or reported comparisons, and writes 8 tables (CSV + workbook),
+     network graph and forest plot, and a summary with output
+     fingerprints. It fails closed with plain messages (input problems,
+     separate network parts) and lists studies left out. Pinned in
+     engine-source-manifest.json (109 entries; new engine release
+     snapshot-2ba9d877fe5791c1); overlay base_manifest_sha256 updated. New
+     web/adapter/nma.R (web_nma_numeric_contract: output fingerprints,
+     CSV = workbook within 1e-12, cross-table agreement). Finding: for
+     REML/ML, netmeta needs the arm counts to model multi-arm studies
+     (smokingcessation tau2 0.450 vs 0.427 without), so R/27N passes them
+     and states the limitation when only comparisons are given. Tests (new,
+     scientific runtime; runner Test-SRMA-NMA.ps1 updated): nma_engine_binary,
+     nma_engine_continuous, nma_engine_linde2015 (59 of 66 studies,
+     published ORs within tolerance, largest log-OR gap 0.021),
+     nma_connectivity, nma_numeric_contract; all PASS. Standard set 9/9 PASS;
+     the NMA app starts with the new engine. Known, not caused by this work:
+     baseline.R fails here and in _modify (it ignores the overlay for 4 web
+     files). Open: the Cipriani 2018 dataset (CC BY 4.0) must be downloaded
+     in a browser before its test can be written. Next valid task: Phase 2
+     (arm-level table, converter, treatment dictionary in the web layer).
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.

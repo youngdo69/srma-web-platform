@@ -1,6 +1,6 @@
 # Network Meta-Analysis (NMA) — Implementation Plan
 
-Status: **APPROVED by the PM on 2026-12-19** (all recommendations in §10). Phase 0 is done (§11). Benchmark papers chosen (§12). Phase 1 is next.
+Status: **APPROVED by the PM on 2026-12-19** (all recommendations in §10). Phase 0 is done (§11). Benchmark papers chosen (§12). Phase 1 is done (§13), except the Cipriani 2018 test, which waits for its data file. Phase 2 is next.
 Workspace: `SRMA-Web-Platform_nma` (branch `feature/nma`). The pairwise copy `SRMA-Web-Platform_modify` stays the stable reference.
 Date: 2026-12-19.
 
@@ -83,7 +83,7 @@ Pairwise reviews keep working unchanged. A pairwise comparison is simply a netwo
 | `R/27N_run_network_meta_analysis.R` | **New** engine script: `netmeta::pairwise()` → `netmeta()`, `netsplit()`, `decomp.design()`, `netrank()`, `netleague()`, `netgraph()`, forest. Writes CSV/XLSX tables, PDF/PNG figures and an execution summary. |
 | `config/data_extraction_schema.yml`, R/25, R/26 | Arm-level and contrast-level extraction (additive). R/25/R/26 are manifest-pinned, so a coordinated manifest update is needed. Alternative: implement the arm-level step in the web layer (preferred, see §6). |
 | `web/R/nma.R` | **New**: NMA plan, Human Decisions (nodes, reference, transitivity), connectivity pre-check, result view. |
-| `web/adapter/nma.R` | **New**: runs R/27N in the worker and checks that all outputs agree. This is the NMA version of `web_c1_numeric_contract`. |
+| `web/adapter/nma.R` | **New**: runs R/27N in the worker and checks that all outputs agree. This is the NMA version of `web_c1_numeric_contract`. Phase 1 added the output check (`web_nma_numeric_contract`); the worker connection follows in Phase 3. Like `web/adapter/analysis.R`, it is not in the overlay; whether to pin it is decided in Phase 3. |
 | `web/ui/nma.R` | **New**: step-based screens (§7). |
 | `web/R/manuscript.R`, `web/adapter/manuscript.R` | NMA Methods/Results text built from engine outputs only. Adds the PRISMA-NMA items and the NMA tables and figures to the Word file. |
 | `web/qc/runtime.R`, `web/R/qc_r40_*.R` | NMA validator: numbers in the text must match R/27N outputs. The policy §6 checks move from `NOT_ASSESSED` to real checks. |
@@ -294,3 +294,35 @@ Decision 4 is still open. A replication of ② or ③ through the web app is one
 ### 12.6 Copies of the papers
 
 The PM supplied the four PDFs on 2026-12-19. They are **not** stored in git, because the repository may be public and not all licences allow it (② licence not stated, ③ and ④ non-commercial). A local copy is kept outside the repository at `SRMA-Web-Platform_nma/benchmarks/`. The plan cites the papers by DOI and PMC id.
+
+## 13. Phase 1 result (2026-12-19)
+
+- **Engine.** New `R/27N_run_network_meta_analysis.R`, pinned in the engine manifest (now 109 entries; new engine release, ID `snapshot-2ba9d877fe5791c1` on a fresh database). The overlay's `base_manifest_sha256` was updated. R/27 and the pairwise route are unchanged.
+  - Input contract: `nma_spec.json` (every setting is stated, no hidden defaults), arm data (`nma_arm_data.csv`) and/or reported comparisons (`nma_contrast_data.csv`).
+  - Supported: OR and RR (binary), MD and SMD (continuous), HR (reported comparisons). The between-study variance method can be REML, DL or ML.
+  - Outputs: 8 tables (CSV plus one workbook with the same values), network graph and forest plot (PDF and PNG), a result summary with the fingerprint of every output, and a plain report.
+  - Fails closed with plain messages (status `INPUT_PROBLEM` or `NOT_CONNECTED`), and then writes no tables or figures. Examples: separate parts of the network (named), data for some arms only, duplicate arms, a missing reference treatment, fewer than three treatments, incomplete comparisons for a multi-arm study.
+  - A study with no data for the outcome, or no estimable effect (no events in any arm), is left out and listed with the reason.
+- **Finding: multi-arm studies under REML.** `netmeta` uses the arm counts to build the within-study correlation of multi-arm studies for REML and ML. Effects and standard errors alone are not enough: on `smokingcessation`, tau² is 0.450 with arm counts and 0.427 without. R/27N therefore passes the arm data to `netmeta`. When reported comparisons are used, it states the limitation in the result.
+- **Output check.** `web_nma_numeric_contract()` in `web/adapter/nma.R` confirms:
+  - every output exists and still has its recorded fingerprint, with nothing extra;
+  - CSV and workbook agree within 1e-12;
+  - the estimates match the league table, and the league table is symmetric;
+  - P-scores lie between 0 and 1;
+  - the summary numbers match the tables.
+- **Tests** (all PASS, scientific runtime, no paid calls):
+  - `nma_engine_binary`: `smokingcessation`, DL and REML, OR and RR; exact against `netmeta` (1e-10); reference values B 1.5162, C 2.0822, D 2.4653.
+  - `nma_engine_continuous`: `Franchini2012` arm data (MD, SMD); `Senn2013` as reported comparisons (MD); HR.
+  - `nma_engine_linde2015` (benchmark ②):
+    - 7 studies without response data are left out (14, 18, 21, 27, 51, 130, 131), leaving 59 studies and 9 treatments;
+    - exact against `netmeta`;
+    - every published OR is within the tolerance. The largest log-OR gap is 0.021.
+  - `nma_connectivity`: 17 fail-closed cases.
+  - `nma_numeric_contract`: catches edited values, CSV/workbook mismatch, extra or missing files, and summary mismatch.
+  - Regression: standard set 9/9 PASS. The NMA app starts and the worker starts cleanly.
+  - `baseline.R` fails here and in `_modify` alike. It compares the 4 overlay-replaced web files with the original manifest, so it was already failing before this change. R/27N itself matches.
+- **Not done: `nma_engine_cipriani2018`.**
+  - The dataset page (Mendeley Data, doi:10.17632/83rthbp8ys.2) shows licence CC BY 4.0.
+  - Its file list could not be read automatically, so the column layout is unknown. The file must be downloaded in a browser first.
+  - The test will be written against the real file, and only after that.
+- **Next: Phase 2.** Arm-level table, converter from the two-arm extraction, and treatment dictionary, all in the web layer.
