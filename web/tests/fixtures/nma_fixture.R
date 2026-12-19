@@ -16,7 +16,8 @@ nma_spec <- function(...) utils::modifyList(list(analysis_id = "fixture", outcom
 nma_run <- function(spec, arms = NULL, contrasts = NULL, root = tempfile("nma-")) {
   d <- file.path(root, "data/processed/network_meta_ready")
   dir.create(d, recursive = TRUE, showWarnings = FALSE)
-  jsonlite::write_json(spec, file.path(d, "nma_spec.json"), auto_unbox = TRUE, digits = NA, null = "null")
+  if (!is.null(spec))  # NULL: the input folder was already written (web layer tests)
+    jsonlite::write_json(spec, file.path(d, "nma_spec.json"), auto_unbox = TRUE, digits = NA, null = "null")
   if (!is.null(arms)) utils::write.csv(arms, file.path(d, "nma_arm_data.csv"), row.names = FALSE, na = "")
   if (!is.null(contrasts)) utils::write.csv(contrasts, file.path(d, "nma_contrast_data.csv"), row.names = FALSE, na = "")
   old <- setwd(root); on.exit(setwd(old))
