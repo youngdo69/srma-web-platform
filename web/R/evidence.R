@@ -871,16 +871,16 @@ web_b2_guard <- function(con,settings,actor,project_id,version_id,operation,acce
   if(identical(operation,"generate_scope_advisory")) {
     path<-file.path(c$version$root,"results/extraction/research_scope_advisory/research_scope_advisory.json")
     web_assert(!file.exists(path),
-      "The R/25A advisory is already saved in this Evidence Version; do not pay for another AI run.","USER_ACTION_REQUIRED")
+      "The AI scope advice is already saved in this version; running it again would cost AI time for nothing.","USER_ACTION_REQUIRED")
     web_assert(length(c$packet$tables$AI_outcome_data %||b2% list())>0L,
-      "Save the R/25 AI Extraction result first.","USER_ACTION_REQUIRED")
+      "Save the AI extraction result first.","USER_ACTION_REQUIRED")
   }
   if(identical(operation,"prepare_targeted_verification")) {
     path<-file.path(c$version$root,"results/extraction/research_scope_advisory/research_scope_advisory.json")
     web_assert(file.exists(path),
-      "R/25B requires a saved R/25A Research Scope Advisory; run it explicitly first.","USER_ACTION_REQUIRED")
+      "Focused verification is built from the AI scope advice. Run and save \"Optional: AI research scope and analysis strategy advice\" first, or enter and verify the numbers directly in Step 5.","USER_ACTION_REQUIRED")
     web_assert(is.null(c$packet$targeted_verification_source),
-      "The R/25B verification plan is already saved; edit the existing Human worksheet instead.","USER_ACTION_REQUIRED")
+      "The focused verification is already saved; edit the existing rows in Step 5 instead.","USER_ACTION_REQUIRED")
     already<-unlist(lapply(c$packet$tables[c("Target_Study_Verification","Target_Outcome_Verification")],
       function(rows)vapply(rows %||b2% list(),function(a)!is.null(a$.actor)||!is.null(a$.verified_by),logical(1))),use.names=FALSE)
     web_assert(!any(already),
