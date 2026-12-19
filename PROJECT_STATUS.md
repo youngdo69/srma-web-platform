@@ -1040,6 +1040,19 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      minimal-decisions principle); focused verification needs the paid AI
      scope advice; NMA arm-name suggestions can arrive after the user types.
      Next valid task: PM reviews the pilot result; then Phase 6 (merge).
+  70. Reviewed bulk accept of AI risk-of-bias judgements (2026-12-20, PM
+     request). At the RoB stage the evidence page shows one table (study x
+     domain, plus overall) of the saved AI judgements that still have no
+     Human entry; hovering shows the AI reason. One confirmation ("I read the
+     reports and agree with every judgement in this table") saves them all in
+     one new version as Human decisions (rationale "Agree with the AI proposal
+     after reading the report: <AI reason>", marked .ai_proposal_accepted).
+     Human-entered rows are never changed. Skipped for manual entry: AI
+     proposals that are missing, ambiguous or outside the tool's vocabulary
+     (RoB 2 / ROBINS-I), and the overall judgement of a study where any domain
+     differs from the AI. No AI cost. Code: web_b2_rob_bulk_candidates and
+     web_b2_accept_ai_rob in web/R/evidence.R, evidence_rob_bulk_ui in
+     web/ui/evidence.R; new test web/tests/rob_bulk_accept.R (4 PASS).
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.

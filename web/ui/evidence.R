@@ -441,6 +441,7 @@ Shiny.addCustomMessageHandler('srmaTargetOutcomeSaveButton', function(x) {
  shiny::uiOutput("evidence_job_status"),
  shiny::selectInput("evidence_job","Completed processing result",character()),shiny::actionButton("evidence_accept","Save result as new evidence version",onclick="this.disabled=true;this.innerText='Saving…';"),shiny::uiOutput("evidence_saved_job_note"),
  shiny::uiOutput("evidence_selective_excel_ui"),
+ shiny::uiOutput("evidence_rob_bulk_ui"),
  shiny::p("Approve each stage here before moving on. AI suggestions are not approvals."),
  shiny::uiOutput("evidence_final_studies_ui"),
  shiny::uiOutput("evidence_study_outcome_matrix_ui"),
@@ -2342,6 +2343,54 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     "Upload the PDFs you could get first. Then record the rest as 'Not retrieved' in one step: they count as reports not retrieved in the PRISMA flow diagram and are not sent to the AI."),
    shiny::textInput("evidence_not_retrieved_reason","Why could they not be obtained?",width="100%"),
    shiny::actionButton("evidence_not_retrieved_save",paste0("Mark ",n," report",if(n==1)"" else "s"," as Not retrieved")))
+ })
+ # Reviewed bulk acceptance of the AI risk-of-bias proposals: one table of
+ # every pending AI judgement, one explicit confirmation, one new version.
+ # Rows already entered by a Human are never changed.
+ output$evidence_rob_bulk_ui<-shiny::renderUI({
+  x<-packet()
+  if(is.null(x) || !identical(x$stage,"ROB"))return(NULL)
+  cand<-web_b2_rob_bulk_candidates(x)
+  n<-length(cand$domains)+length(cand$overall)
+  if(!n)return(NULL)
+  studies<-unique(c(vapply(cand$domains,function(z)z$screening_id,character(1)),
+    vapply(cand$overall,function(z)z$screening_id,character(1))))
+  domain_ids<-unique(vapply(cand$domains,function(z)z$domain_id,character(1)))
+  domain_names<-vapply(domain_ids,function(d)Filter(function(z)identical(z$domain_id,d),cand$domains)[[1L]]$domain,character(1))
+  cell<-function(list_,sid,d=NULL){
+    hit<-Filter(function(z)identical(z$screening_id,sid) && (is.null(d)||identical(z$domain_id,d)),list_)
+    if(length(hit))shiny::tags$td(style="padding:3px 8px;",title=hit[[1L]]$rationale,hit[[1L]]$judgement)
+    else shiny::tags$td(style="padding:3px 8px;color:#94a3b8;","—")
+  }
+  label<-function(sid){
+    z<-Filter(function(z)identical(z$screening_id,sid),c(cand$domains,cand$overall))
+    z[[1L]]$study
+  }
+  shiny::div(style="margin:14px 0;padding:12px 15px;border:1px solid #a6c5e4;background:#f1f7fe;border-radius:9px;",
+   shiny::strong(paste0("Accept the AI risk-of-bias judgements (",n," judgement",if(n==1)"" else "s",")")),
+   shiny::p(style="margin:6px 0;","Read each report, compare it with the AI judgements below (point at a judgement to see the AI's reason), then accept them in one step. To disagree with a judgement, change that one in the review section below first; the rest can still be accepted here."),
+   shiny::tags$table(style="border-collapse:collapse;margin:6px 0 10px;font-size:.95em;",
+    shiny::tags$thead(shiny::tags$tr(
+      shiny::tags$th(style="padding:3px 8px;text-align:left;","Study"),
+      lapply(seq_along(domain_ids),function(i)shiny::tags$th(style="padding:3px 8px;text-align:left;",
+        title=domain_names[[i]],domain_ids[[i]])),
+      shiny::tags$th(style="padding:3px 8px;text-align:left;","Overall"))),
+    shiny::tags$tbody(lapply(studies,function(sid)shiny::tags$tr(
+      shiny::tags$td(style="padding:3px 8px;",label(sid)),
+      lapply(domain_ids,function(d)cell(cand$domains,sid,d)),
+      cell(cand$overall,sid))))),
+   if(cand$left_for_manual>0L)shiny::p(style="color:#92400e;",
+     paste0(cand$left_for_manual," other judgement",if(cand$left_for_manual==1)"" else "s",
+       " need your own entry (the AI gave no clear proposal, or you changed a domain of that study).")),
+   shiny::checkboxInput("evidence_rob_bulk_confirm","I read the reports and agree with every judgement in this table",FALSE),
+   shiny::actionButton("evidence_rob_bulk_save",paste0("Accept ",n," judgement",if(n==1)"" else "s"),class="btn-primary"))
+ })
+ shiny::observeEvent(input$evidence_rob_bulk_save,{
+  shiny::req(input$project,input$version)
+  result<-safe(request("evidence_edit",list(project_id=input$project,version_id=input$version,
+    table="__ROB_ACCEPT_AI__",row_id="__ALL_PENDING__",
+    values=list(confirm=if(isTRUE(input$evidence_rob_bulk_confirm))"yes" else ""))))
+  saved(result,auto_load=TRUE,return_kind="HUMAN_EDIT")
  })
  shiny::observeEvent(input$evidence_not_retrieved_save,{
   shiny::req(input$project,input$version)
