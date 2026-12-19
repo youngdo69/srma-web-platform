@@ -1,6 +1,6 @@
 # Network Meta-Analysis (NMA) — Implementation Plan
 
-Status: **APPROVED by the PM on 2026-12-19** (all recommendations in §10). Phase 0 is done (§11). Benchmark papers chosen (§12). Phase 1 is done (§13), including the Cipriani 2018 benchmark (§14). Phase 2 is done (§15). Phase 3 is done (§16). Phase 4 is next.
+Status: **APPROVED by the PM on 2026-12-19** (all recommendations in §10). Phase 0 is done (§11). Benchmark papers chosen (§12). Phase 1 is done (§13), including the Cipriani 2018 benchmark (§14). Phase 2 is done (§15). Phase 3 is done (§16). Phase 4 is done (§17). Phase 5 is next (needs PM decision 4).
 Workspace: `SRMA-Web-Platform_nma` (branch `feature/nma`). The pairwise copy `SRMA-Web-Platform_modify` stays the stable reference.
 Date: 2026-12-19.
 
@@ -402,3 +402,53 @@ The network route now runs in the web app as its own page, **Analysis → Networ
 **Not yet:** the dashboard progress and the manuscript still count only pairwise results; NMA reporting (PRISMA-NMA, the Ho 2022 checklist) is Phase 4.
 
 **Next: Phase 4.** Manuscript, QC and the Ho 2022 checklist (§12.4).
+
+## 17. Phase 4 result (2026-12-19)
+
+The approved network results now produce a checked report: **Analysis → Network analysis**, step 6 "Prepare the report".
+
+**Deviation from §4.4 (recorded):** the report is a standalone, deterministic NMA report package. It does not go through the pairwise manuscript pipeline (`web/R/manuscript.R` and the R/40 AI review), so that pipeline, its pinned files and its paid checks are unchanged. Merging NMA into the main manuscript is later work (Phase 6).
+
+**Certainty at approval (Decision 5):** approving the results now requires a certainty rating (High, Moderate, Low or Very low) for every comparison with the reference, with a reason below High. It is stored in the approved version (`result_review$certainty`), shown in the estimates table and used in the report.
+
+**Report job** (`build_nma_report`, worker, scientific runtime; `web/adapter/nma_report.R`): runs only from an approved, current network version. It checks every output hash again, then writes:
+- `nma_report.docx`: Methods and Results text, Tables 1–5 (treatments, estimates with certainty, league table, heterogeneity and consistency, ranking), Figures 1–2, and the supplement tables.
+- `nma_supplement.xlsx`: S1 study characteristics by comparison, S2 studies with risk of bias, S3 direct/indirect split, S4 PRISMA-NMA items (Hutton et al. 2015), S5 the §12.4 checklist, S6 the QC results.
+- `nma_report_text.md` and `nma_report_checks.json`.
+
+**Number trace:** the text is built only from segments (literal text without digits, numbers read from a named results table cell, counts derived from the tables, plan values, known names, and cross-references). A check recomputes every number, confirms each name and label, and confirms the text equals its segments. The job stops if any check fails (`NUMERIC_CONSISTENCY_FAILED`) or an output changed (`ARTIFACT_INTEGRITY_FAILED`).
+
+**QC §6:** 14 checks with real results (PASS, FAIL, WARNING, NOT_ASSESSED, NOT_APPLICABLE). They cover connectivity, direct and indirect comparisons, the transitivity judgment, effect modifiers (S1), multi-arm correlation, consistency, model choice, ranking with uncertainty, no recommendation from rank, the league table, risk of bias, certainty, the number trace and PRISMA-NMA. The page shows them in plain words.
+
+**§12.4 checklist coverage (S5):**
+
+| Item | Coverage |
+|---|---|
+| Node definition, transitivity table, forest plot, league table, inconsistency | Produced |
+| Ranking | Produced: P-score, shown with a caution |
+| Risk of bias | Produced when it is recorded |
+| Certainty | Produced: the researcher's judgment |
+| PRISMA-NMA | Produced: S4 |
+| Time points | Supported: one plan per outcome and time point |
+| Sensitivity reruns | Supported: researcher-chosen reruns, each saved as a version |
+| Continuous outcomes | Partly: SMD is supported; no conversion or imputation |
+| Familiar-scale SMD, comparison-adjusted funnel plot, registration and data availability section | Not in v1 |
+
+**Not in v1:** the dashboard and the main manuscript still count only pairwise analyses. Counting an NMA as "analysis done" would point to a manuscript step that cannot use it.
+
+**Tests**
+- `nma_manuscript_numbers` (sci): smokingcessation through R/27N to the report. It checks:
+  - the trace passes;
+  - tampering is detected (changed text, changed table value, untraced number, unknown name);
+  - the QC §6 statuses;
+  - the docx, xlsx and json files;
+  - a changed output stops the build.
+- `nma_service`, extended:
+  - certainty refusals: missing, incomplete, no reason, invalid rating, wrong treatment;
+  - no report before approval or from a plan;
+  - the worker builds the report: 4 files, numbers PASS, no QC FAIL, certainty sentences in the text.
+- Browser walk-through: the demo instance (`NMA_DEMO_START=results`) went through certainty rating, the plain error for a missing reason, approval, the report job (about 24 s), the number check message, the QC table and the downloads.
+- All NMA tests, inpage_approvals, context_bar, dashboard_progress, plain_language and steps_admin pass, and the standard set passes 9/9.
+
+**Next: Phase 5** needs PM decision 4.
+

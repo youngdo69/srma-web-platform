@@ -141,7 +141,7 @@ web_request <- function(con, token, action, args = list(), csrf = NULL, expected
     analysis_catalog=c("project_id","version_id"),analysis_view=c("project_id","version_id"),
     nma_catalog=c("project_id","version_id"),nma_view=c("project_id","version_id"),nma_check=c("project_id","version_id","spec"),
     nma_plan=c("project_id","version_id","spec"),nma_accept=c("project_id","version_id","job_id"),
-    nma_approve=c("project_id","version_id","confirmed","rationale"),
+    nma_approve=c("project_id","version_id","confirmed","rationale","certainty"),
     protocol_view=c("project_id","version_id"),protocol_amend=c("project_id","version_id","values"),
     certainty_save=c("project_id","version_id","entries_json","rationale"),
     analysis_plan=c("project_id","version_id","spec"),analysis_accept=c("project_id","version_id","job_id"),

@@ -83,6 +83,7 @@ web_nma_numeric_contract <- function(root, tolerance = 1e-12) {
 # Worker job: runs the approved plan. The inputs are rebuilt from the exact
 # study data version and must equal the approved ones before R/27N runs.
 web_nma_canonical <- function(request, config, paths, root, input_manifest) {
+  if (identical(request$action, "build_nma_report")) return(web_nma_report_job(request, root, input_manifest))
   x <- web_nma_read(root); plan <- x$plan; engine <- request$engine_root
   web_assert(identical(x$stage, "PLAN"), "Run an approved network analysis plan.")
   needed <- c("meta", "netmeta", "jsonlite", "readr", "openxlsx", "digest")
@@ -143,4 +144,21 @@ web_nma_canonical <- function(request, config, paths, root, input_manifest) {
     artifacts = lapply(outputs, function(p) list(path = web_inside(file.path(root, p), root), logical_name = basename(p), type = "analysis")),
     provenance = list(nma_id = x$nma_id, evidence_version = x$evidence_version, plan_sha256 = registry$plan_sha256,
       R = R.version.string, input_hashes = input_manifest, result_sha256 = web_sha("results/web_nma/result.json")))
+}
+
+# Worker job: the report from an approved version (web/adapter/nma_report.R).
+web_nma_report_job <- function(request, root, input_manifest) {
+  source(file.path(request$engine_root, "web/adapter/nma_report.R"), local = TRUE)
+  x <- web_nma_read(root)
+  needed <- c("officer", "flextable", "openxlsx", "jsonlite")
+  web_assert(all(vapply(needed, requireNamespace, logical(1), quietly = TRUE)),
+    "The scientific processing environment needs maintenance. Ask your administrator.", "DEPENDENCY_FAILED")
+  b <- web_nma_report_build(root, x)
+  bad <- b$qc$check[b$qc$status == "FAIL"]
+  web_result(request$action, request$project_id, request$job_id, "COMPLETE",
+    if (length(bad)) paste0("The report is ready. Some quality checks need attention: ", paste(bad, collapse = "; "), ".")
+    else "The report is ready. Download the Word report and the supplement.", request$engine_version,
+    artifacts = lapply(b$outputs, function(p) list(path = web_inside(file.path(root, p), root), logical_name = basename(p), type = "report")),
+    provenance = list(nma_id = x$nma_id, evidence_version = x$evidence_version, numbers_checked = b$numbers$numbers_checked,
+      R = R.version.string, input_hashes = input_manifest))
 }

@@ -1,4 +1,4 @@
-# Network meta-analysis page: five plain-language steps. Every decision is
+# Network meta-analysis page: six plain-language steps. Every decision is
 # the researcher's; the service checks and records it, and the scientific
 # engine (R/27N) does all the statistics. Nothing here computes a result.
 
@@ -69,9 +69,24 @@ web_nma_ui <- function() shiny::tabPanel(web_nma_page,
     shiny::tableOutput("nma_ranking"),
     shiny::selectInput("nma_artifact", "Result file (table or figure)", character()), shiny::downloadButton("nma_download", "Download"),
     shiny::conditionalPanel("output.nma_mode == 'RESULT'",
+    shiny::h5("How sure are you about each comparison?"),
+    shiny::p(class = "srma-step-hint", "Rate the certainty of evidence for each comparison with the reference treatment (for example with GRADE:",
+      "risk of bias, inconsistency, indirectness, imprecision and publication bias). Give a reason for any rating below High.",
+      "These ratings appear in the report."),
+    shiny::uiOutput("nma_certainty"),
     shiny::checkboxInput("nma_result_confirm", "I checked the network, the warnings, the estimates and the consistency results", FALSE),
     shiny::textAreaInput("nma_result_reason", "Reason", rows = 2),
-    shiny::actionButton("nma_approve", "Approve results", class = "btn-primary")))))
+    shiny::actionButton("nma_approve", "Approve results", class = "btn-primary")))),
+  shiny::conditionalPanel("output.nma_mode == 'APPROVED'",
+  srma_step(6, "Prepare the report",
+    hint = paste("Writes the Methods and Results text, the tables, the figures and a reporting checklist as a Word file,",
+      "with a spreadsheet supplement. Every number in the text is checked against the approved results."),
+    shiny::actionButton("nma_report_build", "Prepare the report", class = "btn-primary"),
+    shiny::uiOutput("nma_report_status"),
+    shiny::uiOutput("nma_report_checks"),
+    shiny::selectInput("nma_report_file", "Report file", character()), shiny::downloadButton("nma_report_download", "Download"))))
+
+web_nma_ui_ratings <- c("High", "Moderate", "Low", "Very low")
 
 # Records (list of named lists, as saved) -> data frame for display.
 web_nma_ui_frame <- function(x) {
@@ -276,9 +291,12 @@ web_nma_server <- function(input, output, session, request, safe, notice, refres
   output$nma_warnings <- shiny::renderUI({ x <- packet(); shiny::req(x); w <- unlist(x$result$warnings); if (!length(w)) return(NULL)
     shiny::div(class = "srma-inline-status", shiny::strong("Warnings"), shiny::tags$ul(lapply(srma_plain_text(w), shiny::tags$li))) })
   output$nma_estimates <- shiny::renderTable({ e <- tab("estimates_vs_reference"); shiny::req(e)
-    data.frame(Treatment = e$treatment, `Compared with` = e$reference,
+    out <- data.frame(Treatment = e$treatment, `Compared with` = e$reference,
       Estimate = paste(e$effect_measure, web_nma_ui_ci(e$effect, e$lower_ci, e$upper_ci)),
-      `P value` = vapply(e$p_value, srma_format_number, "", p_value = TRUE), `Studies comparing directly` = e$direct_studies, check.names = FALSE) })
+      `P value` = vapply(e$p_value, srma_format_number, "", p_value = TRUE), `Studies comparing directly` = e$direct_studies, check.names = FALSE)
+    cert <- web_nma_ui_frame(packet()$result_review$certainty)
+    if (!is.null(cert)) out$Certainty <- cert$rating[match(e$treatment, cert$treatment)]
+    out })
   output$nma_league <- shiny::renderTable({ l <- tab("league_table_display"); shiny::req(l)
     l[is.na(l)] <- ""; cbind(Treatment = names(l), l) }, rownames = FALSE)
   output$nma_consistency <- shiny::renderUI({ h <- tab("heterogeneity_consistency"); shiny::req(h)
@@ -289,7 +307,9 @@ web_nma_server <- function(input, output, session, request, safe, notice, refres
     shiny::tagList(shiny::div(class = "srma-inline-status", verdict),
       srma_summary_list(list("Design-by-treatment test" = if (is.na(p)) "Not applicable" else
         sprintf("Q = %s, df = %s, P = %s", srma_format_number(h$design_by_treatment_q), h$design_by_treatment_df, srma_format_number(p, TRUE)),
-        "Between-study variance (tau²)" = srma_format_number(h$tau2), "I²" = srma_format_number(h$i2)))) })
+        "Between-study variance (tau²)" = srma_format_number(h$tau2),
+        "I² (share of variation from differences between studies)" = {
+          i2 <- suppressWarnings(as.numeric(h$i2)); if (is.na(i2)) "Not estimable" else sprintf("%.0f%%", 100 * i2) }))) })
   output$nma_direct_indirect <- shiny::renderTable({ d <- tab("direct_indirect"); shiny::req(d, nrow(d))
     data.frame(Comparison = gsub(":", " vs ", d$comparison, fixed = TRUE), Studies = d$direct_studies,
       Network = web_nma_ui_ci(d$network_effect, d$network_lower_ci, d$network_upper_ci),
@@ -313,22 +333,68 @@ web_nma_server <- function(input, output, session, request, safe, notice, refres
   output$nma_forest <- shiny::renderUI({ shiny::req(result())
     shiny::tagList(figure("nma_forest_vs_reference.png", "Forest plot against the reference treatment"),
       srma_details(figure("nma_network_graph.png", "Network of treatments"), label = "Network picture from the analysis")) })
+  # Certainty of evidence: one rating (and reason below High) per comparison with the reference.
+  cert_treatments <- function() { e <- tab("estimates_vs_reference"); if (is.null(e)) character() else e$treatment }
+  output$nma_certainty <- shiny::renderUI({ t <- cert_treatments(); shiny::req(length(t)); ref <- packet()$plan$reference_treatment
+    shiny::tags$table(class = "table table-sm",
+      shiny::tags$thead(shiny::tags$tr(shiny::tags$th("Comparison"), shiny::tags$th("Certainty"), shiny::tags$th("Reason"))),
+      shiny::tags$tbody(lapply(seq_along(t), function(k) shiny::tags$tr(shiny::tags$td(paste(t[k], "vs", ref)),
+        shiny::tags$td(shiny::selectInput(paste0("nma_cert_", k), NULL, c("Choose" = "", web_nma_ui_ratings), width = "100%")),
+        shiny::tags$td(shiny::textInput(paste0("nma_cert_reason_", k), NULL, "", width = "100%")))))) })
+  certainty <- function() { t <- cert_treatments()
+    lapply(seq_along(t), function(k) list(treatment = t[k], rating = input[[paste0("nma_cert_", k)]] %||b2% "",
+      reason = input[[paste0("nma_cert_reason_", k)]] %||b2% "")) }
   shiny::observeEvent(input$nma_approve, saved(safe(request("nma_approve", c(args(), list(confirmed = isTRUE(input$nma_result_confirm),
-    rationale = input$nma_result_reason %||b2% ""))))))
+    rationale = input$nma_result_reason %||b2% "", certainty = certainty()))))))
+
+  # ---- Step 6: report -----------------------------------------------------
+  report_tick <- shiny::reactiveVal(0L)
+  shiny::observeEvent(input$nma_report_build, { j <- safe(request("submit", c(args(), list(operation = "build_nma_report"))))
+    if (!is.null(j)) { report_tick(report_tick() + 1L); notice("Preparing the report. This page updates when it is ready.") } })
+  report_jobs <- shiny::reactive({ report_tick(); x <- packet(); shiny::req(x, identical(x$stage, "APPROVED"))
+    v <- tryCatch(request("view", list(project_id = input$project)), error = function(e) NULL); shiny::req(v)
+    j <- v$jobs[v$jobs$version_id == input$version & v$jobs$operation == "build_nma_report", , drop = FALSE]
+    if (nrow(j) && j$state[1] %in% c("QUEUED", "RUNNING")) shiny::invalidateLater(3000, session)
+    j })
+  shiny::observe({ j <- report_jobs(); x <- shiny::isolate(packet())
+    # A newer finished report: reload the version so its files appear.
+    if (nrow(j) && identical(j$state[1], "COMPLETE") && !identical(j$id[1], x$report$job_id %||b2% "")) packet(quiet("nma_view")) })
+  output$nma_report_status <- shiny::renderUI({ j <- report_jobs(); if (!nrow(j)) return(NULL); last <- j[1, ]
+    text <- switch(as.character(last$state), QUEUED = "Waiting to start…", RUNNING = srma_plain_text(last$message),
+      COMPLETE = srma_plain_text(last$message), srma_plain_text(last$message))
+    shiny::div(class = paste("srma-inline-status", if (identical(last$state, "COMPLETE")) "ok" else ""), text) })
+  report_files <- shiny::reactive({ a <- packet()$report$artifacts; if (is.null(a) || !length(a$id)) return(NULL)
+    a[order(match(tools::file_ext(a$logical_name), c("docx", "xlsx", "md", "json"))), , drop = FALSE] })
+  shiny::observe({ a <- report_files()
+    shiny::updateSelectInput(session, "nma_report_file", choices = if (is.null(a)) character() else stats::setNames(a$id, a$logical_name)) })
+  output$nma_report_download <- shiny::downloadHandler(filename = function() { a <- report_files(); shiny::req(a); a$logical_name[match(input$nma_report_file, a$id)] },
+    content = function(file) shiny::req(!is.null(safe(request("download", list(project_id = input$project, artifact_id = input$nma_report_file, destination = file))))))
+  output$nma_report_checks <- shiny::renderUI({ a <- report_files(); shiny::req(a); hit <- which(a$logical_name == "nma_report_checks.json")
+    shiny::req(length(hit) == 1L); f <- tempfile(fileext = ".json"); on.exit(unlink(f))
+    shiny::req(!is.null(safe(request("download", list(project_id = input$project, artifact_id = a$id[hit], destination = f)))))
+    k <- jsonlite::read_json(f, simplifyVector = TRUE); q <- k$qc_section6
+    label <- c(PASS = "Done", FAIL = "Needs attention", WARNING = "Check", NOT_ASSESSED = "Not assessed", NOT_APPLICABLE = "Not applicable")
+    shiny::tagList(
+      shiny::div(class = "srma-inline-status ok", sprintf("All %d numbers in the report text match the approved results.", as.integer(k$numbers$numbers_checked))),
+      shiny::h5("Quality checks"),
+      shiny::tags$table(class = "table table-sm", shiny::tags$thead(shiny::tags$tr(shiny::tags$th("Check"), shiny::tags$th("Result"), shiny::tags$th("Detail"))),
+        shiny::tags$tbody(lapply(seq_len(nrow(q)), function(i) shiny::tags$tr(shiny::tags$td(q$check[i]),
+          shiny::tags$td(unname(label[q$status[i]]) %||b2% q$status[i]), shiny::tags$td(q$detail[i])))))) })
 
   output$nma_mode <- shiny::renderText({ x <- packet(); if (is.null(x)) "setup" else as.character(x$stage) })
   shiny::outputOptions(output, "nma_mode", suspendWhenHidden = FALSE)
   output$nma_stepper <- shiny::renderUI({ x <- packet()
     if (is.null(x)) {
-      if (is.null(catalog())) return(srma_step_banner(1, 5, "Choose the treatments", "Select a version with approved study data."))
-      if (is.null(checked()$network)) return(srma_step_banner(1, 5, "Choose the treatments"))
-      return(srma_step_banner(3, 5, "Check that the studies are similar enough, then save the plan")) }
-    if (!isTRUE(x$current)) return(srma_step_banner(0, 5, "This is an older version", "Newer study data exist, so it cannot be used further."))
+      if (is.null(catalog())) return(srma_step_banner(1, 6, "Choose the treatments", "Select a version with approved study data."))
+      if (is.null(checked()$network)) return(srma_step_banner(1, 6, "Choose the treatments"))
+      return(srma_step_banner(3, 6, "Check that the studies are similar enough, then save the plan")) }
+    if (!isTRUE(x$current)) return(srma_step_banner(0, 6, "This is an older version", "Newer study data exist, so it cannot be used further."))
     if (identical(x$stage, "PLAN")) { g <- tryCatch(plan_gate(), error = function(e) NULL); st <- if (is.null(g) || !nrow(g)) "" else g$status
-      if (any(st == "APPROVED")) return(srma_step_banner(4, 5, "Run the analysis"))
-      if (length(st) && !any(st == "PENDING")) return(srma_step_banner(1, 5, "Revise the plan", "The plan was not approved."))
-      return(srma_step_banner(4, 5, "Approve the plan")) }
-    if (identical(x$stage, "RESULT")) return(srma_step_banner(5, 5, "Read and approve the results"))
-    if (identical(x$stage, "APPROVED")) return(srma_step_banner(5, 5, "Network results approved", done = TRUE))
+      if (any(st == "APPROVED")) return(srma_step_banner(4, 6, "Run the analysis"))
+      if (length(st) && !any(st == "PENDING")) return(srma_step_banner(1, 6, "Revise the plan", "The plan was not approved."))
+      return(srma_step_banner(4, 6, "Approve the plan")) }
+    if (identical(x$stage, "RESULT")) return(srma_step_banner(5, 6, "Read and approve the results"))
+    if (identical(x$stage, "APPROVED")) return(if (is.null(x$report)) srma_step_banner(6, 6, "Prepare the report",
+      "The results are approved.") else srma_step_banner(6, 6, "Report ready", done = TRUE))
     NULL })
 }

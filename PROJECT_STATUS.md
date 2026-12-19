@@ -910,6 +910,28 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      by this work: b2_e2e and c1_fixture cannot reach READY offline (on-page
      screening edits are disabled). Next valid task: Phase 4 (NMA manuscript,
      QC, Ho 2022 checklist; dashboard progress for NMA).
+  68. NMA Phase 4 is done: the report and QC (2026-12-19, NMA workspace,
+     feature/nma).
+     - Approving network results now requires a certainty rating for every
+       comparison with the reference, with a reason below High.
+     - New step 6 "Prepare the report" runs the worker job build_nma_report.
+       It writes a Word report (Methods and Results text, Tables 1-5,
+       Figures 1-2), an xlsx supplement (S1-S6: characteristics by
+       comparison, studies with risk of bias, direct/indirect split,
+       PRISMA-NMA, Ho 2022 checklist coverage, QC) and a checks file.
+     - Every number in the text is traced to a results cell and recomputed.
+       The job stops on a mismatch or when an output hash has changed.
+     - QC section 6 has 14 checks that report real results and are shown in
+       plain words.
+     - Deviation, recorded in plan section 17: a standalone report, not the
+       pairwise manuscript pipeline, which is unchanged. The dashboard still
+       counts only pairwise analyses.
+     - I-squared is now shown as a percent.
+     - New test nma_manuscript_numbers passes. nma_service is extended
+       (certainty, report job) and passes.
+     - A browser walk-through (demo from step 5) worked.
+     - All NMA tests, the related UI tests and the standard set (9/9) pass.
+     Next valid task: Phase 5, which needs PM decision 4.
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.

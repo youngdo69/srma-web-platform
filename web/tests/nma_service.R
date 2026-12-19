@@ -90,8 +90,39 @@ cat("PASS: worker ran R/27N; outputs checked and saved as a result version\n")
 
 reject(web_nma_approve(con, s, actor, res$project_id, res$version_id, FALSE, "x"))
 reject(web_nma_approve(con, s, actor, plan$project_id, plan$version_id, TRUE, "Plan is not a result"))
-ok <- web_nma_approve(con, s, actor, res$project_id, res$version_id, TRUE, "Checked estimates, consistency and warnings")
-stopifnot(web_nma_view(con, s, actor, ok$project_id, ok$version_id)$stage == "APPROVED")
+why <- "Checked estimates, consistency and warnings"
+cert <- list(list(treatment = "Drug A", rating = "Moderate", reason = "Imprecision: wide interval"),
+  list(treatment = "Drug B", rating = "High", reason = ""))
+reject(web_nma_approve(con, s, actor, res$project_id, res$version_id, TRUE, why))                          # certainty required
+reject(web_nma_approve(con, s, actor, res$project_id, res$version_id, TRUE, why, cert[1]))                 # every comparison
+bad <- cert; bad[[1]]$reason <- " "; reject(web_nma_approve(con, s, actor, res$project_id, res$version_id, TRUE, why, bad))  # reason below High
+bad <- cert; bad[[2]]$rating <- "Very high"; reject(web_nma_approve(con, s, actor, res$project_id, res$version_id, TRUE, why, bad))
+bad <- cert; bad[[2]]$treatment <- "Placebo"; reject(web_nma_approve(con, s, actor, res$project_id, res$version_id, TRUE, why, bad))
+# A report needs approved results.
+reject(web_submit(con, s, actor, res$project_id, res$version_id, "build_nma_report"))
+ok <- web_nma_approve(con, s, actor, res$project_id, res$version_id, TRUE, why, rev(cert))
+av <- web_nma_view(con, s, actor, ok$project_id, ok$version_id)
+stopifnot(av$stage == "APPROVED", is.null(av$report),
+  identical(vapply(av$result_review$certainty, `[[`, "", "treatment"), c("Drug A", "Drug B")),
+  identical(av$result_review$certainty[[1]]$rating, "Moderate"))
+cat("PASS: results approval records a reasoned certainty rating for every comparison\n")
+
+rj <- web_submit(con, s, actor, ok$project_id, ok$version_id, "build_nma_report")
+web_worker_once(con, s); job <- web_query(con, "SELECT * FROM jobs WHERE id=?j", j = rj)
+if (job$state != "COMPLETE") { print(web_parse(job$result_json)); stop("NMA report job failed") }
+av <- web_nma_view(con, s, actor, ok$project_id, ok$version_id)
+stopifnot(identical(av$report$job_id, rj),
+  setequal(av$report$artifacts$logical_name, c("nma_report.docx", "nma_supplement.xlsx", "nma_report_text.md", "nma_report_checks.json")))
+f <- tempfile(fileext = ".json")
+web_download(con, s, actor, ok$project_id, av$report$artifacts$id[av$report$artifacts$logical_name == "nma_report_checks.json"], f)
+k <- jsonlite::read_json(f, simplifyVector = TRUE)
+md <- tempfile(fileext = ".md")
+web_download(con, s, actor, ok$project_id, av$report$artifacts$id[av$report$artifacts$logical_name == "nma_report_text.md"], md)
+txt <- paste(readLines(md, encoding = "UTF-8"), collapse = "\n")
+stopifnot(k$numbers$status == "PASS", k$numbers$numbers_checked > 10L, !any(k$qc_section6$status == "FAIL"),
+  grepl("moderate for Drug A versus Placebo", txt, fixed = TRUE), grepl("high for Drug B versus Placebo", txt, fixed = TRUE))
+reject(web_submit(con, s, actor, plan$project_id, plan$version_id, "build_nma_report"))   # not from a plan
+cat("PASS: worker built the report from approved results; every number checked; quality checks recorded\n")
 reject(web_exec(con, "UPDATE nma_versions SET stage='PLAN' WHERE version_id=?v", v = ok$version_id))
 reject(web_exec(con, "DELETE FROM nma_versions WHERE version_id=?v", v = ok$version_id))
 stopifnot(nrow(web_nma_catalog(con, s, actor, v$project_id, v$version_id)$versions) == 3L)

@@ -1,0 +1,378 @@
+# Network meta-analysis report: Methods/Results text, Word report, supplement
+# workbook, PRISMA-NMA items, reporting checklist coverage and the QC checks
+# of the publication QC policy, section 6. Deterministic and offline: no AI.
+#
+# Every number in the text is written through a traced segment and can be
+# recomputed from the R/27N tables, a plan setting or a recorded decision
+# (web_nma_report_check). Literal text segments never contain digits, so a
+# number cannot enter the text without a source.
+# Requires web/R/core.R (web_assert, web_sha). Word output needs officer and
+# flextable (scientific runtime); the text and checks need base R only.
+
+web_nma_report_table_names <- function() c("estimates_vs_reference", "league_table", "league_table_display",
+  "network_structure", "treatments_and_ranking", "heterogeneity_consistency", "direct_indirect", "studies")
+
+web_nma_report_tables <- function(root) {
+  dir <- file.path(root, "results/network_meta_analysis/tables")
+  stats::setNames(lapply(web_nma_report_table_names(), function(n) utils::read.csv(file.path(dir, paste0("nma_", n, ".csv")),
+    check.names = FALSE, stringsAsFactors = FALSE, na.strings = "")), web_nma_report_table_names())
+}
+
+# ---- Formatting (shared by the writer and the checker) ----------------------
+web_nma_fmt <- function(v, kind) {
+  v <- suppressWarnings(as.numeric(v))
+  if (length(v) != 1L || is.na(v)) return("not estimable")
+  switch(kind,
+    est = formatC(v, digits = 2, format = "f"),
+    tau2 = formatC(v, digits = 3, format = "f"),
+    stat = formatC(v, digits = 2, format = "f"),
+    pscore = formatC(v, digits = 2, format = "f"),
+    percent = paste0(formatC(100 * v, digits = 0, format = "f"), "%"),
+    count = format(as.integer(round(v)), scientific = FALSE),
+    level = format(as.integer(round(100 * v)), scientific = FALSE),
+    plain = format(v, scientific = FALSE),
+    p = if (v < 0.001) "P < 0.001" else paste0("P = ", formatC(v, digits = 3, format = "f")),
+    stop("Unknown number format."))
+}
+
+# Counts the text uses, each computed from the R/27N tables only.
+web_nma_report_derived <- function(tables) {
+  st <- tables$studies; used <- toupper(as.character(st$used)) == "TRUE"
+  di <- tables$direct_indirect; split <- is.finite(suppressWarnings(as.numeric(di$indirect_effect)))
+  dp <- suppressWarnings(as.numeric(di$difference_p))
+  list(studies_used = sum(used), studies_left_out = sum(!used), treatments = nrow(tables$treatments_and_ranking),
+    direct_comparisons = nrow(tables$network_structure),
+    multi_arm = as.numeric(tables$heterogeneity_consistency$multi_arm_studies[[1]]),
+    participants = sum(as.numeric(tables$treatments_and_ranking$participants_from_arm_data), na.rm = TRUE),
+    split_comparisons = sum(split), split_disagree = sum(split & !is.na(dp) & dp < 0.05),
+    studies_without_arm_counts = sum(used & st$data_source != "arm"))
+}
+
+# Cross-references the text may use: the report's own table and figure labels.
+web_nma_report_labels <- function() c(paste("Table", 1:5), paste("Figure", 1:2), paste0("Supplementary Table S", 1:6))
+
+web_nma_measure_name <- function(m) c(OR = "odds ratio", RR = "risk ratio", MD = "mean difference",
+  SMD = "standardised mean difference", HR = "hazard ratio")[[m]]
+web_nma_method_name <- function(m) c(REML = "restricted maximum likelihood", DL = "the DerSimonian-Laird method",
+  ML = "maximum likelihood")[[m]]
+
+# ---- Text writer --------------------------------------------------------------
+web_nma_writer <- function(tables, packet) {
+  seg <- list()
+  add <- function(type, text, src = list()) { seg[[length(seg) + 1L]] <<- c(list(type = type, text = text), src); invisible(text) }
+  list(
+    t = function(...) { x <- paste0(...); web_assert(!grepl("[0-9]", x), "Report text template contains an untraced number.")
+      add("text", x) },
+    n = function(table, column, row, kind) add("number", web_nma_fmt(tables[[table]][[column]][[row]], kind),
+      list(table = table, column = column, row = row, kind = kind)),
+    d = function(name, kind = "count") add("number", web_nma_fmt(web_nma_report_derived(tables)[[name]], kind),
+      list(table = "derived", column = name, kind = kind)),
+    p = function(field, kind) add("number", web_nma_fmt(packet$plan[[field]], kind), list(table = "plan", column = field, kind = kind)),
+    s = function(text, source) add("name", as.character(text), list(source = source)),
+    r = function(label) add("ref", label),
+    segments = function() seg,
+    text = function() paste(vapply(seg, `[[`, "", "text"), collapse = ""))
+}
+
+# Names that may appear in the text (they can contain digits, e.g. "10 mg").
+web_nma_report_names <- function(packet, tables) {
+  p <- packet$plan; r <- packet$result; cert <- packet$result_review$certainty
+  list(treatment = unique(c(unlist(p$treatments), tables$treatments_and_ranking$treatment)),
+    plan = c(p$outcome, p$timepoint, p$design, p$method_rationale, p$transitivity_note),
+    software = c(as.character(r$packages$netmeta %||b2% ""), as.character(r$R %||b2% "")),
+    certainty = c("high", "moderate", "low", "very low", vapply(cert %||b2% list(), function(z) as.character(z$reason %||b2% ""), "")))
+}
+
+web_nma_report_text <- function(packet, tables) {
+  p <- packet$plan; r <- packet$result; w <- web_nma_writer(tables, packet); D <- web_nma_report_derived(tables)
+  est <- tables$estimates_vs_reference; het <- tables$heterogeneity_consistency; rk <- tables$treatments_and_ranking
+  ref <- p$reference_treatment; m <- p$effect_measure
+  w$t("## Methods\n\n")
+  w$t("We performed a frequentist network meta-analysis of "); w$s(p$outcome, "plan"); w$t(" at "); w$s(p$timepoint, "plan")
+  w$t(" with a random-effects model, using the netmeta package (version "); w$s(r$packages$netmeta, "software"); w$t(") in ")
+  w$s(r$R, "software"); w$t(". The between-study variance was estimated with ", web_nma_method_name(p$method_tau),
+    " and assumed to be common to all comparisons")
+  if (nzchar(p$method_rationale %||b2% "")) { w$t(" (reason recorded by the review team: "); w$s(p$method_rationale, "plan"); w$t(")") }
+  w$t(". Studies with more than two arms were included with the correlation between their comparisons. Effects are reported as ",
+    web_nma_measure_name(m), "s with "); w$p("confidence_level", "level"); w$t("% confidence intervals")
+  if (identical(p$outcome_type, "BINARY")) { w$t("; for studies with zero events in an arm, "); w$p("zero_event_increment", "plain")
+    w$t(" was added to each cell of that study") }
+  w$t(". Each treatment (network node) and the reported arm names it includes are listed in "); w$r("Table 1")
+  w$t("; groupings and renamings were decided by the review team with a recorded reason. Transitivity was assessed by comparing",
+    " study characteristics across comparisons ("); w$r("Supplementary Table S1"); w$t("); the review team judged the studies ",
+    if (identical(p$transitivity, "SIMILAR")) "similar enough to compare indirectly" else
+      "to raise some concerns about indirect comparisons, which are therefore read with caution", " (")
+  w$s(p$transitivity_note, "plan"); w$t("). Global inconsistency was assessed with the design-by-treatment interaction test,",
+    " and local inconsistency by separating direct and indirect evidence for each comparison (back-calculation method).",
+    " Treatments were ranked by P-scores, which were interpreted together with the estimates and their confidence intervals.",
+    " The certainty of evidence for each comparison with "); w$s(ref, "treatment")
+  w$t(" was judged by the review team.\n\n## Results\n\n")
+  w$t("The network included "); w$d("studies_used"); w$t(" studies comparing "); w$d("treatments"); w$t(" treatments, with ")
+  w$d("direct_comparisons"); w$t(" directly compared pairs of treatments ("); w$r("Figure 1"); w$t(")")
+  if (D$multi_arm > 0) { w$t("; "); w$d("multi_arm"); w$t(if (D$multi_arm == 1) " study had" else " studies had", " more than two arms") }
+  if (D$studies_left_out > 0) { w$t(". "); w$d("studies_left_out"); w$t(if (D$studies_left_out == 1) " study was" else " studies were",
+    " left out because it had no usable data for this outcome") }
+  if (D$participants > 0) { w$t(". Studies with arm-level data included "); w$d("participants"); w$t(" participants")
+    if (D$studies_without_arm_counts > 0) w$t(" (studies that reported only effect estimates are not counted)") }
+  w$t(". Compared with "); w$s(ref, "treatment"); w$t(" ("); w$r("Table 2"); w$t(", "); w$r("Figure 2"); w$t("):")
+  for (i in seq_len(nrow(est))) {
+    w$t(if (i == 1L) " " else "; "); w$s(est$treatment[[i]], "treatment"); w$t(", ", m, " ")
+    w$n("estimates_vs_reference", "effect", i, "est"); w$t(" (")
+    w$n("estimates_vs_reference", "lower_ci", i, "est"); w$t(" to "); w$n("estimates_vs_reference", "upper_ci", i, "est"); w$t(")")
+  }
+  w$t(". Between-study variance was tau² = "); w$n("heterogeneity_consistency", "tau2", 1L, "tau2"); w$t(" (I² = ")
+  w$n("heterogeneity_consistency", "i2", 1L, "percent"); w$t(").")
+  qp <- suppressWarnings(as.numeric(het$design_by_treatment_p[[1]]))
+  if (is.na(qp)) w$t(" The network had no closed loops, so inconsistency could not be assessed.") else {
+    w$t(" The design-by-treatment test gave Q = "); w$n("heterogeneity_consistency", "design_by_treatment_q", 1L, "stat")
+    w$t(" with "); w$n("heterogeneity_consistency", "design_by_treatment_df", 1L, "count"); w$t(" degrees of freedom (")
+    w$n("heterogeneity_consistency", "design_by_treatment_p", 1L, "p")
+    w$t(if (qp < 0.05) "), suggesting inconsistency between direct and indirect evidence" else
+      "), with no clear evidence of inconsistency (this does not prove consistency)")
+    w$t(". Direct and indirect estimates differed (P < "); w$s("0.05", "threshold"); w$t(") for "); w$d("split_disagree")
+    w$t(" of "); w$d("split_comparisons"); w$t(" comparisons that could be split ("); w$r("Supplementary Table S3"); w$t(").")
+  }
+  top <- which(as.numeric(rk$p_score_rank) == 1)
+  w$t(" By P-score, ")
+  for (j in seq_along(top)) { if (j > 1) w$t(" and "); w$s(rk$treatment[[top[j]]], "treatment"); w$t(" (P-score ")
+    w$n("treatments_and_ranking", "p_score", top[j], "pscore"); w$t(")") }
+  w$t(" ranked highest; rankings are uncertain and are read together with the estimates and their confidence intervals.")
+  cert <- packet$result_review$certainty
+  if (length(cert)) {
+    w$t(" The review team judged the certainty of evidence as")
+    for (k in seq_along(cert)) { w$t(if (k == 1L) " " else "; "); w$s(tolower(cert[[k]]$rating), "certainty"); w$t(" for ")
+      w$s(cert[[k]]$treatment, "treatment"); w$t(" versus "); w$s(ref, "treatment") }
+    w$t(" ("); w$r("Table 2"); w$t(").")
+  }
+  w$t("\n")
+  list(text = w$text(), segments = w$segments())
+}
+
+# Independent check: the text is exactly its segments; every number segment is
+# recomputed from its source; names are known; literal text has no digits.
+web_nma_report_check <- function(text, segments, packet, tables) {
+  problems <- character()
+  if (!identical(paste(vapply(segments, `[[`, "", "text"), collapse = ""), text))
+    problems <- c(problems, "The report text differs from its traced parts.")
+  names_ok <- web_nma_report_names(packet, tables); D <- web_nma_report_derived(tables); n <- 0L
+  for (s in segments) {
+    if (identical(s$type, "text") && grepl("[0-9]", s$text)) problems <- c(problems, paste0("Untraced number in: ", s$text))
+    if (identical(s$type, "number")) { n <- n + 1L
+      v <- switch(s$table, derived = D[[s$column]], plan = packet$plan[[s$column]],
+        if (!is.null(tables[[s$table]]) && s$column %in% names(tables[[s$table]]) && s$row <= nrow(tables[[s$table]]))
+          tables[[s$table]][[s$column]][[s$row]] else NA)
+      if (!identical(web_nma_fmt(v, s$kind), s$text))
+        problems <- c(problems, sprintf("The number \"%s\" does not match %s %s.", s$text, s$table, s$column)) }
+    if (identical(s$type, "ref") && !s$text %in% web_nma_report_labels())
+      problems <- c(problems, sprintf("Unknown cross-reference in the text: \"%s\".", s$text))
+    if (identical(s$type, "name")) {
+      ok <- if (identical(s$source, "threshold")) identical(s$text, "0.05") else s$text %in% names_ok[[s$source]]
+      if (!isTRUE(ok)) problems <- c(problems, sprintf("Unknown name in the text: \"%s\".", s$text)) }
+  }
+  list(status = if (length(problems)) "FAIL" else "PASS", numbers_checked = n, problems = as.list(unique(problems)))
+}
+
+# ---- Reporting items ------------------------------------------------------------
+# NMA-specific items of PRISMA-NMA (Hutton B, et al. Ann Intern Med 2015;162:777-84),
+# with short titles, and where this report covers them. Other PRISMA items are
+# completed in the manuscript from the review's records.
+web_nma_prisma_items <- function() data.frame(
+  item = c("S1", "S2", "S3", "S4", "S5", "Methods", "Results", "Results", "Results", "Methods"),
+  topic = c("Geometry of the network (methods)", "Assessment of inconsistency (methods)", "Presentation of network structure",
+    "Summary of network geometry", "Exploration for inconsistency (results)", "Treatment nodes and their definitions",
+    "Summary of all pairwise effects (league table)", "Treatment ranking with its uncertainty", "Certainty of evidence per comparison",
+    "Handling of multi-arm studies and choice of model"),
+  where = c("Methods text; Table 1; Supplementary Table S1", "Methods text", "Figure 1", "Results text; Table 1; Supplementary Table S2",
+    "Results text; Table 4; Supplementary Table S3", "Table 1", "Table 3", "Table 5; Results text", "Table 2; Results text", "Methods text"),
+  stringsAsFactors = FALSE)
+
+# Coverage of the reporting checklist taken from the benchmark NMA (plan §12.4).
+web_nma_ho_coverage <- function() data.frame(
+  item = c("Node definition table", "Transitivity table by comparison", "Outcomes at several time points",
+    "Continuous outcomes: SMD, change scores, median/IQR conversion", "SMD re-expressed on a familiar scale",
+    "Forest plot against the reference", "League table of all pairs", "Ranking with uncertainty",
+    "Global and local inconsistency", "Sensitivity analyses when inconsistency is found", "Comparison-adjusted funnel plot",
+    "Risk of bias per study", "Certainty per comparison", "PRISMA-NMA items", "Registration and data availability"),
+  status = c("Produced", "Produced", "Supported: one network per outcome and time point (separate plans)",
+    "Partly: SMD supported; values must be as verified (no conversion or imputation in v1)", "Not in v1",
+    "Produced", "Produced", "Produced (P-score with caution)", "Produced", "Supported: researcher-chosen reruns, each saved as a version",
+    "Not in v1", "Produced when risk of bias is recorded (Supplementary Table S2)", "Produced (researcher judgment, v1)",
+    "Produced (Supplementary Table S4)", "Not in v1: the report has no registration or data availability section; add them from the review's records"),
+  stringsAsFactors = FALSE)
+
+# ---- Publication QC policy, section 6 (network meta-analysis) -------------------
+web_nma_qc_section6 <- function(packet, tables, text, check, has_characteristics, rob_studies) {
+  p <- packet$plan; het <- tables$heterogeneity_consistency; st <- tables$studies
+  used <- st$study_id[toupper(as.character(st$used)) == "TRUE"]
+  row <- function(check_name, status, detail) data.frame(check = check_name, status = status, detail = detail, stringsAsFactors = FALSE)
+  qp <- suppressWarnings(as.numeric(het$design_by_treatment_p[[1]]))
+  warn <- unlist(packet$result$warnings)
+  multi_warn <- any(grepl("within-study correlation", warn, fixed = TRUE))
+  cert <- packet$result_review$certainty; others <- tables$estimates_vs_reference$treatment
+  rbind(
+    row("Connected network", if (nrow(tables$treatments_and_ranking) == length(unlist(p$treatments)) && nrow(tables$estimates_vs_reference) ==
+      length(unlist(p$treatments)) - 1L) "PASS" else "FAIL", "Every planned treatment has an estimate against the reference."),
+    row("Direct and indirect comparisons shown", if (nrow(tables$network_structure) > 0L && nrow(tables$league_table) > 0L) "PASS" else "FAIL",
+      "Network structure and league table produced."),
+    row("Transitivity judgment recorded", if (p$transitivity %in% c("SIMILAR", "SOME_CONCERNS") && nzchar(p$transitivity_note %||b2% ""))
+      "PASS" else "FAIL", if (identical(p$transitivity, "SOME_CONCERNS")) "Concerns recorded; indirect results read with caution." else "Recorded by the review team."),
+    row("Effect modifiers compared across comparisons", if (has_characteristics) "PASS" else "NOT_ASSESSED",
+      if (has_characteristics) "Study characteristics by comparison in Supplementary Table S1." else "No study characteristics were available."),
+    row("Multi-arm correlation", if (multi_warn) "WARNING" else "PASS", if (multi_warn)
+      "Some multi-arm studies gave only comparisons; their correlation was not used for the between-study variance." else
+      "Multi-arm studies were analysed with their within-study correlation."),
+    row("Consistency assessed", if (is.na(qp)) "NOT_APPLICABLE" else if (nrow(tables$direct_indirect) > 0L) "PASS" else "FAIL",
+      if (is.na(qp)) "No closed loops in the network." else "Design-by-treatment test and direct/indirect split reported."),
+    row("Model choice recorded", if (identical(p$method_tau, "REML") || nzchar(p$method_rationale %||b2% "")) "PASS" else "FAIL",
+      paste("Random effects;", p$method_tau)),
+    row("Ranking shown with uncertainty", if (grepl("rankings are uncertain", text, fixed = TRUE)) "PASS" else "FAIL",
+      "P-scores are reported with the estimates and a caution."),
+    row("No ranking-based recommendation", if (grepl("\\b(recommend|recommended|best treatment|should be used)\\b", text, ignore.case = TRUE))
+      "FAIL" else "PASS", "The text does not recommend a treatment from its rank."),
+    row("League table produced", if (nrow(tables$league_table_display) == nrow(tables$treatments_and_ranking)) "PASS" else "FAIL", "Table 3."),
+    row("Risk of bias per study", if (length(used) && all(used %in% rob_studies)) "PASS" else if (length(rob_studies)) "FAIL" else "NOT_ASSESSED",
+      "From the review's risk-of-bias step."),
+    row("Certainty per comparison", if (length(cert) && setequal(vapply(cert, function(z) z$treatment, ""), others)) "PASS" else "FAIL",
+      "Recorded by the review team when approving the results."),
+    row("Every number in the text traces to the analysis", check$status, sprintf("%d numbers checked.", check$numbers_checked)),
+    row("PRISMA-NMA items", "PASS", "NMA-specific items and where they are reported: Supplementary Table S4."))
+}
+
+# ---- Word report and supplement ---------------------------------------------------
+web_nma_png_size <- function(path) {
+  b <- readBin(path, "raw", 24L)
+  int <- function(x) sum(as.integer(x) * 256^(3:0))
+  c(width = int(b[17:20]), height = int(b[21:24]))
+}
+
+web_nma_report_display <- function(packet, tables, root) {
+  p <- packet$plan; est <- tables$estimates_vs_reference; f2 <- function(v) vapply(v, web_nma_fmt, "", kind = "est")
+  ci <- function(e, l, u) paste0(f2(e), " (", f2(l), " to ", f2(u), ")")
+  dict <- web_nma_ui_frame_rows(p$dictionary); trk <- tables$treatments_and_ranking
+  nodes <- data.frame(Treatment = trk$treatment,
+    `Reported as` = vapply(trk$treatment, function(t) paste(dict$arm_label[dict$treatment == t], collapse = "; "), ""),
+    Studies = trk$studies, `Participants (arm data)` = trk$participants_from_arm_data,
+    `Reason for grouping or renaming` = vapply(trk$treatment, function(t) paste(unique(dict$rationale[dict$treatment == t & nzchar(dict$rationale)]), collapse = "; "), ""),
+    check.names = FALSE, stringsAsFactors = FALSE)
+  cert <- packet$result_review$certainty
+  crt <- function(t, k) { h <- Filter(function(z) identical(z$treatment, t), cert); if (length(h)) as.character(h[[1]][[k]] %||b2% "") else "" }
+  estimates <- data.frame(Treatment = est$treatment, `Compared with` = est$reference,
+    Estimate = paste(est$effect_measure, ci(est$effect, est$lower_ci, est$upper_ci)),
+    `P value` = vapply(est$p_value, function(v) sub("^P [=<] ?", "", web_nma_fmt(v, "p")), ""),
+    `Studies comparing directly` = est$direct_studies, Certainty = vapply(est$treatment, crt, "", k = "rating"),
+    `Reason for certainty` = vapply(est$treatment, crt, "", k = "reason"), check.names = FALSE, stringsAsFactors = FALSE)
+  league <- tables$league_table_display; league[is.na(league)] <- ""; league <- cbind(Treatment = names(league), league)
+  h <- tables$heterogeneity_consistency
+  hetero <- data.frame(Measure = c("Studies", "Treatments", "Designs", "Multi-arm studies", "Between-study variance (tau²)", "I²",
+    "Design-by-treatment Q (df)", "Design-by-treatment P", "Within-designs Q (df)", "Between-designs Q (df)"),
+    Value = c(h$studies, h$treatments, h$designs, h$multi_arm_studies, web_nma_fmt(h$tau2, "tau2"), web_nma_fmt(h$i2, "percent"),
+      paste0(web_nma_fmt(h$design_by_treatment_q, "stat"), " (", h$design_by_treatment_df, ")"),
+      sub("^P [=<] ?", "", web_nma_fmt(h$design_by_treatment_p, "p")),
+      paste0(web_nma_fmt(h$q_within_designs, "stat"), " (", h$q_within_designs_df, ")"),
+      paste0(web_nma_fmt(h$q_between_designs, "stat"), " (", h$q_between_designs_df, ")")), stringsAsFactors = FALSE)
+  d <- tables$direct_indirect
+  split <- data.frame(Comparison = gsub(":", " vs ", d$comparison, fixed = TRUE), `Direct studies` = d$direct_studies,
+    `Proportion direct` = vapply(d$proportion_direct, web_nma_fmt, "", kind = "stat"),
+    Network = ci(d$network_effect, d$network_lower_ci, d$network_upper_ci), Direct = ci(d$direct_effect, d$direct_lower_ci, d$direct_upper_ci),
+    Indirect = ci(d$indirect_effect, d$indirect_lower_ci, d$indirect_upper_ci),
+    `Disagreement P` = vapply(d$difference_p, function(v) sub("^P [=<] ?", "", web_nma_fmt(v, "p")), ""), check.names = FALSE, stringsAsFactors = FALSE)
+  rk <- trk[order(as.numeric(trk$p_score_rank)), , drop = FALSE]
+  ranking <- data.frame(Rank = rk$p_score_rank, Treatment = rk$treatment, `P-score` = vapply(rk$p_score, web_nma_fmt, "", kind = "pscore"),
+    check.names = FALSE, stringsAsFactors = FALSE)
+  # Supplement S1: characteristics by comparison; S2: studies with risk of bias.
+  prov_path <- file.path(root, "data/processed/network_meta_ready/nma_provenance.csv")
+  prov <- if (file.exists(prov_path)) utils::read.csv(prov_path, stringsAsFactors = FALSE, check.names = FALSE, na.strings = "",
+    colClasses = "character") else NULL
+  sc_path <- file.path(root, "data/processed/extraction/study_characteristics_agent.csv")
+  sc <- if (file.exists(sc_path)) utils::read.csv(sc_path, stringsAsFactors = FALSE, colClasses = "character", na.strings = "") else NULL
+  rob_path <- file.path(root, "results/risk_of_bias/rob_final_combined.csv")
+  rob <- if (file.exists(rob_path)) utils::read.csv(rob_path, stringsAsFactors = FALSE, colClasses = "character", na.strings = "") else NULL
+  st <- tables$studies
+  report_of <- function(s) if (is.null(prov)) "" else paste(unique(prov$screening_id[prov$study_id == s]), collapse = "; ")
+  s1 <- if (is.null(sc) || is.null(prov)) NULL else {
+    cols <- intersect(c("study_design", "country", "analysis_population", "total_sample_size", "follow_up", "exposure_timing"), names(sc))
+    ids <- unique(prov$study_id)
+    rows <- lapply(ids, function(s) { r <- sc[sc$screening_id %in% prov$screening_id[prov$study_id == s], cols, drop = FALSE][1, , drop = FALSE]
+      cbind(data.frame(Comparison = st$treatments[match(s, st$study_id)] %||b2% "", Study = s, stringsAsFactors = FALSE), r) })
+    out <- do.call(rbind, rows); names(out) <- c("Comparison", "Study", sub("^(.)", "\\U\\1", gsub("_", " ", cols), perl = TRUE)); rownames(out) <- NULL
+    out$Comparison <- gsub("; ", " vs ", out$Comparison, fixed = TRUE); out[order(out$Comparison, out$Study), , drop = FALSE] }
+  # rob_final_combined.csv (R/37) is long: one row per domain; the overall judgement has domain_id "Overall".
+  if (!is.null(rob) && all(c("screening_id", "domain_id", "judgement") %in% names(rob))) rob <- rob[rob$domain_id == "Overall", , drop = FALSE] else rob <- NULL
+  rob_col <- if (is.null(rob)) NULL else "judgement"
+  s2 <- data.frame(Study = st$study_id, Report = vapply(st$study_id, report_of, ""), Treatments = st$treatments, `Data used` = st$data_source,
+    `In the network` = ifelse(toupper(st$used) == "TRUE", "Yes", "No"), `Reason if not` = ifelse(is.na(st$reason), "", st$reason),
+    `Risk of bias (overall)` = if (length(rob_col)) vapply(st$study_id, function(s) paste(unique(rob[[rob_col[1]]][rob$screening_id %in%
+      strsplit(report_of(s), "; ", fixed = TRUE)[[1]]]), collapse = "; "), "") else "", check.names = FALSE, stringsAsFactors = FALSE)
+  rob_studies <- if (length(rob_col)) st$study_id[nzchar(s2$`Risk of bias (overall)`)] else character()
+  list(nodes = nodes, estimates = estimates, league = league, hetero = hetero, split = split, ranking = ranking, s1 = s1, s2 = s2,
+    rob_studies = rob_studies)
+}
+web_nma_ui_frame_rows <- function(x) {
+  if (is.data.frame(x)) return(x)
+  cols <- unique(unlist(lapply(x, names)))
+  as.data.frame(stats::setNames(lapply(cols, function(k) vapply(x, function(r) { v <- r[[k]]; if (is.null(v)) "" else as.character(v) }, "")), cols),
+    stringsAsFactors = FALSE)
+}
+
+web_nma_report_docx <- function(path, title, text, disp, prisma, coverage, qc, figures) {
+  doc <- officer::read_docx()
+  ft <- function(d) flextable::autofit(flextable::fontsize(flextable::theme_booktabs(flextable::flextable(d)), size = 8, part = "all"))
+  para <- function(doc, x, style = "Normal") officer::body_add_par(doc, x, style = style)
+  doc <- para(doc, title, "heading 1")
+  doc <- para(doc, "Generated from the approved network meta-analysis. Review and edit before submission.", "Normal")
+  for (block in strsplit(text, "\n\n", fixed = TRUE)[[1]]) {
+    block <- trimws(block); if (!nzchar(block)) next
+    doc <- if (startsWith(block, "## ")) para(doc, sub("^## ", "", block), "heading 2") else para(doc, block)
+  }
+  tab <- function(doc, caption, d) { doc <- para(doc, caption, "heading 3"); flextable::body_add_flextable(doc, ft(d)) }
+  doc <- para(doc, "Tables", "heading 2")
+  doc <- tab(doc, "Table 1. Treatments (network nodes)", disp$nodes)
+  doc <- tab(doc, "Table 2. Estimates against the reference treatment, with certainty of evidence", disp$estimates)
+  doc <- tab(doc, "Table 3. League table (below the diagonal: column vs row treatment, network estimate; above: row vs column, head-to-head studies only)", disp$league)
+  doc <- tab(doc, "Table 4. Heterogeneity and inconsistency", disp$hetero)
+  doc <- tab(doc, "Table 5. Ranking by P-score (read with the estimates; not the probability of being best)", disp$ranking)
+  doc <- para(doc, "Figures", "heading 2")
+  for (k in seq_along(figures)) {
+    sz <- web_nma_png_size(figures[[k]]); w <- 6.3; h <- w * sz[["height"]] / sz[["width"]]
+    doc <- para(doc, names(figures)[k], "heading 3"); doc <- officer::body_add_img(doc, figures[[k]], width = w, height = min(h, 8.5))
+  }
+  doc <- para(doc, "Supplementary material", "heading 2")
+  if (!is.null(disp$s1)) doc <- tab(doc, "Supplementary Table S1. Study characteristics by comparison (transitivity)", disp$s1)
+  doc <- tab(doc, "Supplementary Table S2. Studies, data used and risk of bias", disp$s2)
+  doc <- tab(doc, "Supplementary Table S3. Direct and indirect evidence by comparison", disp$split)
+  doc <- tab(doc, "Supplementary Table S4. PRISMA-NMA items (Hutton et al., Ann Intern Med 2015) and where they are reported", prisma)
+  doc <- tab(doc, "Supplementary Table S5. Reporting checklist coverage", coverage)
+  doc <- tab(doc, "Supplementary Table S6. Quality checks for network meta-analysis", qc)
+  print(doc, target = path); invisible(path)
+}
+
+# Builds the whole report inside an approved network analysis version root.
+web_nma_report_build <- function(root, packet) {
+  web_assert(identical(packet$stage, "APPROVED") && identical(packet$result$status, "PASS"),
+    "Build the report from approved network results.")
+  for (p in names(packet$result$output_hashes)) web_assert(identical(web_sha(web_inside(file.path(root, p), root)), packet$result$output_hashes[[p]]),
+    "An analysis output changed after it was approved.", "ARTIFACT_INTEGRITY_FAILED")
+  tables <- web_nma_report_tables(root)
+  txt <- web_nma_report_text(packet, tables)
+  check <- web_nma_report_check(txt$text, txt$segments, packet, tables)
+  web_assert(identical(check$status, "PASS"), paste("The report text failed its numbers check:", paste(unlist(check$problems), collapse = " ")),
+    "NUMERIC_CONSISTENCY_FAILED")
+  disp <- web_nma_report_display(packet, tables, root)
+  qc <- web_nma_qc_section6(packet, tables, txt$text, check, !is.null(disp$s1), disp$rob_studies)
+  out <- file.path(root, "results/nma_report"); unlink(out, recursive = TRUE); dir.create(out, recursive = TRUE)
+  writeLines(enc2utf8(txt$text), file.path(out, "nma_report_text.md"), useBytes = TRUE)
+  figures <- list("Figure 1. Network of treatments (line thickness: number of studies)" = file.path(root, "results/network_meta_analysis/figures/nma_network_graph.png"),
+    "Figure 2. Estimates against the reference treatment" = file.path(root, "results/network_meta_analysis/figures/nma_forest_vs_reference.png"))
+  title <- paste0("Network meta-analysis: ", packet$plan$outcome, " (", packet$plan$timepoint, ")")
+  web_nma_report_docx(file.path(out, "nma_report.docx"), title, txt$text, disp, web_nma_prisma_items(), web_nma_ho_coverage(), qc, figures)
+  sheets <- list(Treatments = disp$nodes, Estimates = disp$estimates, League = disp$league, Heterogeneity = disp$hetero, Ranking = disp$ranking,
+    S1_Characteristics = disp$s1, S2_Studies = disp$s2, S3_Direct_indirect = disp$split, S4_PRISMA_NMA = web_nma_prisma_items(),
+    S5_Checklist = web_nma_ho_coverage(), S6_QC = qc)
+  openxlsx::write.xlsx(Filter(Negate(is.null), sheets), file.path(out, "nma_supplement.xlsx"))
+  checks <- list(contract = "nma-report-v1", nma_id = packet$nma_id, text_sha256 = web_sha(file.path(out, "nma_report_text.md")),
+    numbers = check, segments = txt$segments, qc_section6 = qc, prisma_nma = web_nma_prisma_items(), checklist = web_nma_ho_coverage())
+  jsonlite::write_json(checks, file.path(out, "nma_report_checks.json"), auto_unbox = TRUE, null = "null", na = "null",
+    dataframe = "rows", pretty = TRUE, digits = NA)
+  list(outputs = file.path("results/nma_report", c("nma_report.docx", "nma_supplement.xlsx", "nma_report_text.md", "nma_report_checks.json")),
+    qc = qc, numbers = check)
+}

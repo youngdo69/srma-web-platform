@@ -317,7 +317,7 @@ web_nma_network <- function(inputs) {
 # runs R/27N; the finished run becomes a RESULT version; the researcher's
 # approval makes an APPROVED version. Kept in nma_versions so pairwise
 # consumers (manuscript, Final QC, release) are not changed by NMA work.
-web_nma_operations <- function() c(run_network_meta_analysis = "PLAN")
+web_nma_operations <- function() c(run_network_meta_analysis = "PLAN", build_nma_report = "APPROVED")
 web_nma_hash <- function(x) digest::digest(as.character(jsonlite::toJSON(x, auto_unbox = TRUE, null = "null",
   na = "null", dataframe = "rows", digits = NA)), algo = "sha256", serialize = FALSE)
 web_nma_packet_path <- function(root) file.path(root, "config/generated/web_nma.json")
@@ -525,6 +525,11 @@ web_nma_plan <- function(con, settings, actor, project_id, version_id, spec) {
 web_nma_guard <- function(con, settings, actor, project_id, version_id, operation) {
   if (!operation %in% names(web_nma_operations())) return(invisible(TRUE))
   c <- web_nma_context(con, settings, actor, project_id, version_id, TRUE)
+  if (identical(operation, "build_nma_report")) {
+    web_assert(c$packet$stage == "APPROVED", "Build the report from approved network results.", "USER_ACTION_REQUIRED")
+    web_c1_evidence(con, settings, actor, project_id, c$packet$evidence_version)
+    web_science_settings(settings); return(invisible(TRUE))
+  }
   web_assert(c$packet$stage == "PLAN", "Run an approved network analysis plan, not a result.")
   g <- web_query(con, "SELECT id FROM gates WHERE project_id=?p AND version_id=?v AND gate_type='nma_plan' AND status='APPROVED'",
     p = project_id, v = version_id)
@@ -552,19 +557,39 @@ web_nma_accept <- function(con, settings, actor, project_id, version_id, job_id)
   web_nma_save(con, settings, actor, project_id, version_id, root, x, job_id)
 }
 
-web_nma_approve <- function(con, settings, actor, project_id, version_id, confirmed, rationale) {
+web_nma_certainty_ratings <- function() c("High", "Moderate", "Low", "Very low")
+# Certainty of evidence per comparison with the reference: the researcher's
+# judgment (v1 records it; no automatic rating). A reason is needed below High.
+web_nma_check_certainty <- function(certainty, treatments) {
+  web_assert(is.list(certainty) && length(certainty) == length(treatments) && all(vapply(certainty, function(z)
+    is.list(z) && all(c("treatment", "rating", "reason") %in% names(z)), logical(1))),
+    "Rate the certainty of evidence for every comparison with the reference treatment.")
+  cert <- web_nma_rows(certainty, c("treatment", "rating", "reason"))
+  web_assert(setequal(cert$treatment, treatments) && !anyDuplicated(cert$treatment),
+    "Rate the certainty of evidence for every comparison with the reference treatment.")
+  web_assert(all(cert$rating %in% web_nma_certainty_ratings()), "Choose High, Moderate, Low or Very low for each comparison.")
+  need <- cert$rating != "High" & !nzchar(trimws(cert$reason))
+  web_assert(!any(need), paste0("Give a reason for the certainty rating of: ", paste(cert$treatment[need], collapse = ", "), "."))
+  web_assert(all(nchar(cert$reason) <= 1000L), "Keep each certainty reason to 1000 characters or fewer.")
+  web_nma_records(cert[match(treatments, cert$treatment), , drop = FALSE])
+}
+
+web_nma_approve <- function(con, settings, actor, project_id, version_id, confirmed, rationale, certainty = NULL) {
   web_assert(isTRUE(confirmed) && is.character(rationale) && length(rationale) == 1L && !is.na(rationale) && nzchar(trimws(rationale)),
     "Confirm that you checked the network, the warnings and the results, and give a reason.")
   c <- web_nma_context(con, settings, actor, project_id, version_id, TRUE)
   web_assert(c$packet$stage == "RESULT", "Review a finished network analysis result.")
   web_assert(identical(c$packet$result$status, "PASS"), "A run that did not finish cannot be approved.")
+  others <- vapply(c$packet$result$tables$estimates_vs_reference, function(z) as.character(z$treatment), "")
+  certainty <- web_nma_check_certainty(certainty, others)
   g <- web_query(con, "SELECT id,status FROM gates WHERE project_id=?p AND version_id=?v AND gate_type='nma_results'", p = project_id, v = version_id)
   web_assert(nrow(g) == 1L && g$status %in% c("PENDING", "APPROVED"), "This result review was rejected or is unavailable.")
   root <- tempfile("nma-approved-", settings$data_root); dir.create(root); on.exit(unlink(root, recursive = TRUE))
   web_copy_version(con, settings, actor, project_id, version_id, root)
   if (g$status == "PENDING") web_decide_gate(con, actor, project_id, g$id, "APPROVED", rationale)
   x <- c$packet; x$stage <- "APPROVED"
-  x$result_review <- list(gate_id = g$id, actor = actor, rationale = rationale, at = web_now(), warnings_reviewed = TRUE)
+  x$result_review <- list(gate_id = g$id, actor = actor, rationale = rationale, at = web_now(), warnings_reviewed = TRUE,
+    certainty = certainty)
   web_nma_save(con, settings, actor, project_id, version_id, root, x, x$source_job)
 }
 
@@ -573,5 +598,14 @@ web_nma_view <- function(con, settings, actor, project_id, version_id) {
   x$current <- tryCatch({ web_c1_current(con, project_id, x$evidence_version); TRUE }, error = function(e) FALSE)
   x$artifacts <- web_query(con, "SELECT id,logical_name,checksum FROM artifacts WHERE project_id=?p AND job_id=?j AND status='AVAILABLE'",
     p = project_id, j = x$source_job %||b2% "")
+  # The latest finished report built from this approved version.
+  x$report <- NULL
+  if (identical(x$stage, "APPROVED")) {
+    j <- web_query(con, paste("SELECT id,created_at FROM jobs WHERE project_id=?p AND version_id=?v AND operation='build_nma_report'",
+      "AND state='COMPLETE' ORDER BY created_at DESC LIMIT 1"), p = project_id, v = version_id)
+    if (nrow(j)) x$report <- list(job_id = j$id, created_at = j$created_at,
+      artifacts = web_query(con, "SELECT id,logical_name,checksum FROM artifacts WHERE project_id=?p AND job_id=?j AND status='AVAILABLE'",
+        p = project_id, j = j$id))
+  }
   x
 }
