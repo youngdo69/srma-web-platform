@@ -1,5 +1,6 @@
 source(file.path(web_root,"web/ui/evidence.R"))
 source(file.path(web_root,"web/ui/analysis.R"))
+source(file.path(web_root,"web/ui/nma.R"))
 source(file.path(web_root,"web/ui/protocol_certainty.R"))
 source(file.path(web_root,"web/ui/manuscript.R"))
 source(file.path(web_root,"web/ui/final_qc.R"))
@@ -98,13 +99,15 @@ srma_approval_page <- function(gate_type) {
   ifelse(gate_type %in% c("configuration_human_review", "protocol_registration"), "Human Review Required",
     ifelse(startsWith(gate_type, "b2_"), "Screening / Evidence",
       ifelse(gate_type %in% c("analysis_plan", "analysis_results"), "Meta-analysis",
+       ifelse(gate_type %in% c("nma_plan", "nma_results"), "Network Meta-analysis",
         ifelse(gate_type %in% c("manuscript_plan", "manuscript_review"), "Manuscript",
-          ifelse(gate_type == "final_qc", "Final QC", "Human Review Required")))))
+          ifelse(gate_type == "final_qc", "Final QC", "Human Review Required"))))))
 }
 
 srma_approval_name <- function(gate_type) {
   names <- c(configuration_human_review = "Review plan", protocol_registration = "Protocol registration",
     analysis_plan = "Analysis plan", analysis_results = "Analysis results",
+    nma_plan = "Network analysis plan", nma_results = "Network analysis results",
     manuscript_plan = "Manuscript plan", manuscript_review = "Manuscript", final_qc = "Final check")
   gate_type <- as.character(gate_type)
   out <- unname(names[gate_type])
@@ -121,6 +124,7 @@ srma_approval_target <- function(gate_types) {
     "Human Review Required" = list(stage = "Human review", page = page, button = "Review decisions"),
     "Screening / Evidence" = list(stage = "Studies", page = page, button = "Go to studies"),
     "Meta-analysis" = list(stage = "Analysis", page = page, button = "Go to analysis"),
+    "Network Meta-analysis" = list(stage = "Analysis", page = page, button = "Go to network analysis"),
     "Manuscript" = list(stage = "Manuscript", page = page, button = "Go to manuscript"),
     "Final QC" = list(stage = "Final QC", page = page, button = "Go to final check"))
 }
@@ -944,6 +948,7 @@ web_app <- function(settings) {
             web_b2_ui(),
             shiny::tabPanel("Synthesis Overview", shiny::uiOutput("srma_analysis_overview")),
             web_c1_ui(),
+            web_nma_ui(),
             web_pc_ui(),
             shiny::tabPanel("Narrative Manuscript Draft", shiny::uiOutput("srma_narrative_manuscript_ui")),
             web_c2_ui(), srma_qc_simple_ui(), web_c4_ui(), web_c5_ui(), web_c6_ui(),
@@ -982,7 +987,7 @@ web_app <- function(settings) {
       dashboard = c("my_projects"),
       review_setup = c("new_review", "Human Review Required"),
       studies = c("Search / Study Import", "Screening / Evidence"),
-      analysis = c("Synthesis Overview", "Meta-analysis", "Protocol & Certainty"),
+      analysis = c("Synthesis Overview", "Meta-analysis", "Network Meta-analysis", "Protocol & Certainty"),
       manuscript = c("Narrative Manuscript Draft", "Manuscript"),
       review_export = c("Final QC", "Download Center", "Results / Artifacts"),
       settings = c("Security & Audit", "Service Status")
@@ -1002,7 +1007,7 @@ web_app <- function(settings) {
       dashboard = character(),
       review_setup = c("new_review" = "New Review", "Human Review Required" = "Human Decisions"),
       studies = c("Search / Study Import" = "Search & Import", "Screening / Evidence" = "Screening & Evidence"),
-      analysis = c("Synthesis Overview" = "Synthesis Overview", "Meta-analysis" = "Meta-analysis", "Protocol & Certainty" = "Protocol & Certainty"),
+      analysis = c("Synthesis Overview" = "Synthesis Overview", "Meta-analysis" = "Meta-analysis", "Network Meta-analysis" = "Network analysis", "Protocol & Certainty" = "Protocol & Certainty"),
       manuscript = c("Narrative Manuscript Draft" = "Narrative Draft", "Manuscript" = "Manuscript Builder"),
       review_export = c("Final QC" = "Final QC", "Download Center" = "Downloads", "Results / Artifacts" = "Results"),
       settings = c("Security & Audit" = "Security & Audit", "Service Status" = "Service Status")
@@ -2085,6 +2090,7 @@ web_app <- function(settings) {
     },ignoreInit=TRUE)
 
     web_c1_server(input,output,session,request,safe,notice,refresh)
+    web_nma_server(input,output,session,request,safe,notice,refresh)
     web_pc_server(input,output,session,request,safe,notice,refresh)
     web_c2_server(input,output,session,request,safe,notice,refresh)
     srma_qc_attach(input,output,session,request,settings,con)
@@ -2679,6 +2685,7 @@ web_app <- function(settings) {
         extract_data = "Data extraction",
         assess_risk_of_bias = "Risk of bias",
         run_meta_analysis = "Meta-analysis",
+        run_network_meta_analysis = "Network meta-analysis",
         generate_figures = "Figures",
         generate_tables = "Tables",
         generate_manuscript = "Manuscript",

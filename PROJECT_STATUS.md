@@ -893,6 +893,23 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      nma_engine_cipriani2018 takes about 6 minutes (run on demand). All NMA
      tests and the standard set 9/9 PASS. Next valid task: Phase 3 (web
      workflow screens, worker job, version records, progress messages).
+  67. NMA Phase 3 done: web workflow (2026-12-19, NMA workspace,
+     feature/nma). New page Analysis -> Network analysis with the five plain
+     steps (treatments, network picture, similarity judgment, approve and run,
+     results with league table, consistency verdict and ranking caution).
+     New immutable nma_versions table (migrations 021/022), gates nma_plan and
+     nma_results, worker job run_network_meta_analysis running R/27N in the
+     scientific runtime with input fingerprints and output hash checks.
+     Network versions do not count as evidence revisions. Re-pinned
+     engine_entry.R (manifest) and service.R, adapter.R, app.R (overlay);
+     engine snapshot-2dbbea89547ba021. Tests nma_service (real service end to
+     end, one labelled evidence-context seam because READY evidence now needs
+     the AI provider) and nma_ui_plain_language PASS; headless-Chrome
+     walk-through of a demo instance reached an approved result. All NMA
+     tests, related UI tests and the standard set 9/9 PASS. Known, not caused
+     by this work: b2_e2e and c1_fixture cannot reach READY offline (on-page
+     screening edits are disabled). Next valid task: Phase 4 (NMA manuscript,
+     QC, Ho 2022 checklist; dashboard progress for NMA).
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.

@@ -1,6 +1,6 @@
 # Network Meta-Analysis (NMA) — Implementation Plan
 
-Status: **APPROVED by the PM on 2026-12-19** (all recommendations in §10). Phase 0 is done (§11). Benchmark papers chosen (§12). Phase 1 is done (§13), including the Cipriani 2018 benchmark (§14). Phase 2 is done (§15). Phase 3 is next.
+Status: **APPROVED by the PM on 2026-12-19** (all recommendations in §10). Phase 0 is done (§11). Benchmark papers chosen (§12). Phase 1 is done (§13), including the Cipriani 2018 benchmark (§14). Phase 2 is done (§15). Phase 3 is done (§16). Phase 4 is next.
 Workspace: `SRMA-Web-Platform_nma` (branch `feature/nma`). The pairwise copy `SRMA-Web-Platform_modify` stays the stable reference.
 Date: 2026-12-19.
 
@@ -374,3 +374,31 @@ Tests:
 The pairwise route is unchanged.
 
 **Next: Phase 3.** Web workflow: the five screens (§7), a worker job running R/27N, and version records with plain progress messages.
+
+## 16. Phase 3 result (2026-12-19)
+
+The network route now runs in the web app as its own page, **Analysis → Network analysis**, with the five steps of §7.
+
+**Records and approvals**
+- New table `nma_versions` (migrations 021 and 022, SQLite and PostgreSQL), immutable like `analysis_versions`. Kept separate so the pairwise consumers (manuscript, Final QC, release) are not changed.
+- Stages: plan → result → approved. Each plan and each result needs a reasoned Human approval (gate types `nma_plan`, `nma_results`).
+- A network version is not an evidence revision: the "study data changed" rule (`web_c1_current`) ignores it, so pairwise work stays available.
+- Version names: "Network analysis plan", "Network analysis results", "Approved network results".
+
+**Plan checks** (`web/R/nma.R`): rows verified, included and risk-of-bias assessed (same rules as pairwise); one outcome, time point and design; at least three treatments; a connected network (the parts are named otherwise); a reference in the network; a direction for the outcome; REML by default, any other method needs a reason; a recorded similarity (transitivity) judgment with what was checked; a reason for unselected rows. The derived engine inputs are fingerprinted in the plan.
+
+**Run** (`web/adapter/nma.R`, worker job `run_network_meta_analysis`): the inputs are rebuilt from the exact study data version and must equal the approved fingerprint; R/27N runs in the scientific runtime; `web_nma_numeric_contract` checks all outputs; every output file is hashed and checked again when the result is saved. Progress message: "Running the network meta-analysis… large networks can take a few minutes."
+
+**Screens** (`web/ui/nma.R`): only the steps that apply to the selected version are shown. Step 1 suggests arm names from the study details and groups names into treatments (reason required); step 2 draws the network and names disconnected parts; step 3 shows study characteristics by comparison and records the similarity judgment; step 4 approves and runs; step 5 shows estimates against the reference, the forest plot, a league table (network estimates below the diagonal, head-to-head only above), the consistency verdict with the design-by-treatment test and the direct/indirect split, and the ranking with the caution of §7.
+
+**Pinned files:** `web/adapter/engine_entry.R` (manifest) and `web/R/service.R`, `web/R/adapter.R`, `web/ui/app.R` (overlay) were re-pinned; engine `snapshot-2dbbea89547ba021`. `web/R/nma.R`, `web/adapter/nma.R` and `web/ui/nma.R` follow the unpinned pattern of their pairwise counterparts.
+
+**Tests**
+- `nma_service`: the real service end to end (plan, refusals, approval, worker, R/27N subprocess, saved result, approval, immutability). One labelled seam: the evidence-context lookup returns a fixed context for a real imported version recorded as READY, because reaching READY now needs the AI screening provider. The older synthetic B2 fixtures (`b2_e2e`, `c1_fixture`) fail for the same reason; this is not caused by this work.
+- `nma_ui_plain_language`: the four term explanations of §7 are on the page; no developer wording; plain messages, version names and approval pages.
+- Browser walk-through: a demo instance (`web/tests/fixtures/nma_demo_app.R`, own port and data folder) was driven in headless Chrome through all five steps to an approved result.
+- All NMA tests, inpage_approvals, context_bar, dashboard_progress, plain_language, steps_admin and the standard set 9/9 PASS.
+
+**Not yet:** the dashboard progress and the manuscript still count only pairwise results; NMA reporting (PRISMA-NMA, the Ho 2022 checklist) is Phase 4.
+
+**Next: Phase 4.** Manuscript, QC and the Ho 2022 checklist (§12.4).

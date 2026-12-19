@@ -299,6 +299,12 @@ web_decide_gate <- function(con, actor, project_id, gate_id, decision, rationale
     web_c1_current(con,project_id,a$evidence_version_id)
     web_assert(a$stage==if(gate$gate_type=="analysis_plan")"PLAN" else "RESULT","This gate does not match the analysis stage.")
   }
+  if(nrow(gate)&&gate$gate_type %in% c("nma_plan","nma_results")) {
+    a<-web_query(con,"SELECT n.* FROM nma_versions n JOIN gates g ON g.version_id=n.version_id WHERE g.id=?g AND n.project_id=?p",g=gate_id,p=project_id)
+    web_assert(nrow(a)==1L&&is.character(rationale)&&length(rationale)==1L&&!is.na(rationale)&&nzchar(trimws(rationale)),"Give a reason for this network analysis decision.")
+    web_c1_current(con,project_id,a$evidence_version_id)
+    web_assert(a$stage==if(gate$gate_type=="nma_plan")"PLAN" else "RESULT","This approval does not match the network analysis stage.")
+  }
   if(nrow(gate)&&gate$gate_type %in% c("manuscript_plan","manuscript_review")) {
     m<-web_query(con,"SELECT m.* FROM manuscript_versions m JOIN gates g ON g.version_id=m.version_id WHERE g.id=?g AND m.project_id=?p",g=gate_id,p=project_id)
     web_assert(nrow(m)==1&&nzchar(trimws(rationale)),"Explicit manuscript review rationale required.")
@@ -408,11 +414,12 @@ web_view <- function(con, actor, project_id) {
     "AND pv.manifest_json NOT LIKE '%config/project_config.yml%' THEN 'SEED' ELSE 'CANONICAL' END AS kind,",
     "COALESCE(vo.kind,'') AS origin_kind,",
     "COALESCE(ev.stage,'') AS evidence_stage,COALESCE(av.stage,'') AS analysis_stage,",
-    "COALESCE(mv.stage,'') AS manuscript_stage ",
+    "COALESCE(mv.stage,'') AS manuscript_stage,COALESCE(nv.stage,'') AS nma_stage ",
     "FROM project_versions pv LEFT JOIN version_origins vo ON vo.version_id=pv.id ",
     "LEFT JOIN evidence_versions ev ON ev.version_id=pv.id ",
     "LEFT JOIN analysis_versions av ON av.version_id=pv.id ",
     "LEFT JOIN manuscript_versions mv ON mv.version_id=pv.id ",
+    "LEFT JOIN nma_versions nv ON nv.version_id=pv.id ",
     "WHERE pv.project_id=?p ORDER BY pv.version DESC"
   ), p = project_id)
   versions$label <- web_version_label(versions)
@@ -455,13 +462,15 @@ web_version_label <- function(versions) {
     VERIFIED = "Data verified", ROB = "Risk of bias", READY = "Study data ready"))
   analysis <- pick(col("analysis_stage"), c(PLAN = "Analysis plan", RESULT = "Analysis results",
     APPROVED = "Approved results"))
+  network <- pick(col("nma_stage"), c(PLAN = "Network analysis plan", RESULT = "Network analysis results",
+    APPROVED = "Approved network results"))
   manuscript <- pick(col("manuscript_stage"), c(PLAN = "Manuscript plan", DRAFT = "Manuscript draft",
     HUMAN_EDITED = "Edited manuscript", REVIEW_REQUIRED = "Manuscript for approval",
     APPROVED = "Approved manuscript"))
   origin <- pick(col("origin_kind"), c(ACTIVATED = "Approved review plan", MANUAL_DRAFT = "Review plan draft"))
-  what <- ifelse(nzchar(manuscript), manuscript, ifelse(nzchar(analysis), analysis,
+  what <- ifelse(nzchar(manuscript), manuscript, ifelse(nzchar(network), network, ifelse(nzchar(analysis), analysis,
     ifelse(nzchar(evidence), evidence, ifelse(nzchar(origin), origin,
-      ifelse(col("kind") == "SEED", "Research topic", "Review plan")))))
+      ifelse(col("kind") == "SEED", "Research topic", "Review plan"))))))
   # Saved times are UTC; name the day as the researcher's computer sees it.
   created <- col("created_at")
   stamp <- as.POSIXct(sub("Z$", "", created), format = "%Y-%m-%dT%H:%M:%OS", tz = "UTC")

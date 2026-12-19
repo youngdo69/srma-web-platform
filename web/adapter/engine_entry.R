@@ -84,11 +84,12 @@ result <- tryCatch({
   paths <- e$build_project_paths(config, create_directories = TRUE, validate = TRUE)
   source(file.path(request$engine_root,"web/R/evidence.R"))
   source(file.path(request$engine_root,"web/R/analysis.R"))
+  source(file.path(request$engine_root,"web/R/nma.R"))
   source(file.path(request$engine_root,"web/R/manuscript.R"))
   source(file.path(request$engine_root,"web/R/manuscript_render.R"))
   source(file.path(request$engine_root,"web/R/final_qc.R"))
   source(file.path(request$engine_root,"web/R/final_qc_checks.R"))
-  configuration_only <- request$action=="run_final_qc" || request$action %in% names(web_c2_operations()) || request$action %in% names(web_c1_operations()) || request$action %in% names(web_b2_operations()) || request$action %in% c("initialize_project", "prepare_prospero", "prepare_manual_concepts", "activate_initialization", "inspect_configuration", "write_configuration", "database_context", "validate_database_inputs", "generate_search", "retrieve_pubmed")
+  configuration_only <- request$action=="run_final_qc" || request$action %in% names(web_c2_operations()) || request$action %in% names(web_c1_operations()) || request$action %in% names(web_nma_operations()) || request$action %in% names(web_b2_operations()) || request$action %in% c("initialize_project", "prepare_prospero", "prepare_manual_concepts", "activate_initialization", "inspect_configuration", "write_configuration", "database_context", "validate_database_inputs", "generate_search", "retrieve_pubmed")
   inputs <- if (identical(request$action, "prepare_prospero")) "config/project_config.yml" else c("config/project_config.yml", paths$search_terms_file)
   if (!configuration_only) inputs <- c(inputs,
     unlist(paths[paste0(e$get_enabled_databases(config, validate = FALSE), "_search")], use.names = FALSE))
@@ -113,6 +114,9 @@ result <- tryCatch({
   } else if(request$action %in% names(web_c2_operations())) {
     source(file.path(request$engine_root,"web/adapter/manuscript.R"))
     web_c2_canonical(request,config,paths,root,manifest)
+  } else if(request$action %in% names(web_nma_operations())) {
+    source(file.path(request$engine_root,"web/adapter/nma.R"))
+    web_nma_canonical(request,config,paths,root,manifest)
   } else if(request$action %in% names(web_c1_operations())) {
     source(file.path(request$engine_root,"web/adapter/analysis.R"))
     web_c1_canonical(request,config,paths,root,manifest)

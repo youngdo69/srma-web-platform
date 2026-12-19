@@ -1,0 +1,1 @@
+CREATE TRIGGER nma_no_mutation BEFORE UPDATE OR DELETE ON nma_versions FOR EACH ROW EXECUTE FUNCTION guard_audit();

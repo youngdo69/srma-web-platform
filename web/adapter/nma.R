@@ -79,3 +79,68 @@ web_nma_numeric_contract <- function(root, tolerance = 1e-12) {
   list(status = "PASS", tolerance = tolerance, tables = as.list(web_nma_tables()),
     output_sha256 = s$output_sha256)
 }
+
+# Worker job: runs the approved plan. The inputs are rebuilt from the exact
+# study data version and must equal the approved ones before R/27N runs.
+web_nma_canonical <- function(request, config, paths, root, input_manifest) {
+  x <- web_nma_read(root); plan <- x$plan; engine <- request$engine_root
+  web_assert(identical(x$stage, "PLAN"), "Run an approved network analysis plan.")
+  needed <- c("meta", "netmeta", "jsonlite", "readr", "openxlsx", "digest")
+  web_assert(all(vapply(needed, requireNamespace, logical(1), quietly = TRUE)),
+    "The scientific processing environment needs maintenance. Ask your administrator.", "DEPENDENCY_FAILED")
+  source_path <- web_inside(file.path(root, plan$dataset_path), root)
+  web_assert(identical(web_sha(source_path), plan$dataset_sha256), "The study data changed after the plan was saved.")
+  d <- web_c1_csv(source_path); ids <- unlist(plan$row_ids, use.names = FALSE)
+  web_assert(all(ids %in% d$outcome_row_id) && !anyDuplicated(ids), "The plan's data rows are not in the study data.")
+  d <- d[match(ids, d$outcome_row_id), , drop = FALSE]
+  conv <- web_nma_convert(d, web_nma_rows(plan$labels, c("outcome_row_id", "intervention_label", "comparator_label")),
+    plan$effect_measure, if (is.numeric(plan$reported_ci_level)) plan$reported_ci_level else NULL)
+  web_assert(!nrow(conv$issues), "The study data no longer match the approved plan.")
+  inputs <- web_nma_build_inputs(conv, web_nma_rows(plan$dictionary, c("arm_label", "treatment", "rationale")))
+  web_assert(identical(web_nma_hash(inputs), plan$inputs_sha256), "The network inputs differ from the approved plan.")
+  # Each run owns its outputs.
+  for (p in c("results/network_meta_analysis", "results/web_nma", "data/processed/network_meta_ready")) unlink(file.path(root, p), recursive = TRUE)
+  spec <- list(analysis_id = x$nma_id, outcome = plan$outcome, outcome_type = plan$outcome_type,
+    effect_measure = plan$effect_measure, reference_treatment = plan$reference_treatment, small_values = plan$small_values,
+    method_tau = plan$method_tau, confidence_level = plan$confidence_level, zero_event_increment = plan$zero_event_increment)
+  input_hashes <- web_nma_write_inputs(root, inputs, spec)
+  warning_text <- character()
+  withCallingHandlers(sys.source(file.path(engine, "R/27N_run_network_meta_analysis.R"), new.env(parent = globalenv())),
+    warning = function(w) { warning_text <<- c(warning_text, conditionMessage(w)); invokeRestart("muffleWarning") })
+  out <- "results/network_meta_analysis"
+  s <- jsonlite::read_json(file.path(out, "nma_result_summary.json"), simplifyVector = FALSE)
+  dir.create("results/web_nma", recursive = TRUE, showWarnings = FALSE)
+  registry <- list(contract = "web-nma-v1", nma_id = x$nma_id, project_version = request$version_id,
+    evidence_version = x$evidence_version, evidence_manifest_sha256 = x$evidence_manifest_sha256, job_id = request$job_id,
+    engine = request$engine_version, plan_sha256 = web_nma_hash(plan), dataset_sha256 = plan$dataset_sha256,
+    inputs_sha256 = plan$inputs_sha256, input_files_sha256 = input_hashes, status = s$status, message = s$message,
+    R = R.version.string, packages = setNames(lapply(needed, function(p) as.character(utils::packageVersion(p))), needed),
+    engine_script_sha256 = web_sha(file.path(engine, "R/27N_run_network_meta_analysis.R")),
+    adapter_sha256 = web_sha(file.path(engine, "web/adapter/nma.R")), created_at = web_now())
+  if (identical(s$status, "PASS")) {
+    registry$consistency <- web_nma_numeric_contract(root)
+    registry$key_numbers <- s$key_numbers; registry$counts <- s$counts
+    read <- function(name) utils::read.csv(file.path(out, "tables", paste0("nma_", name, ".csv")), check.names = FALSE,
+      stringsAsFactors = FALSE, na.strings = "")
+    registry$tables <- setNames(lapply(c("estimates_vs_reference", "treatments_and_ranking", "heterogeneity_consistency",
+      "direct_indirect", "league_table_display", "network_structure"), read),
+      c("estimates_vs_reference", "treatments_and_ranking", "heterogeneity_consistency", "direct_indirect",
+        "league_table_display", "network_structure"))
+    registry$figures <- list(network = file.path(out, "figures/nma_network_graph.png"), forest = file.path(out, "figures/nma_forest_vs_reference.png"))
+  }
+  registry$warnings <- as.list(unique(c(unlist(s$warnings), warning_text,
+    if (identical(plan$transitivity, "SOME_CONCERNS")) "You recorded some concerns about whether the studies are similar enough. Read indirect comparisons with caution.")))
+  outputs <- c(list.files(out, recursive = TRUE, full.names = TRUE), list.files("data/processed/network_meta_ready", full.names = TRUE),
+    if (file.exists("results/logs/network_meta_analysis_report.txt")) "results/logs/network_meta_analysis_report.txt")
+  outputs <- outputs[!dir.exists(outputs)]
+  registry$output_hashes <- setNames(lapply(outputs, web_sha), outputs)
+  jsonlite::write_json(registry, "results/web_nma/result.json", auto_unbox = TRUE, null = "null", na = "null", dataframe = "rows", pretty = TRUE, digits = NA)
+  outputs <- c(outputs, "results/web_nma/result.json")
+  ok <- identical(s$status, "PASS")
+  web_result(request$action, request$project_id, request$job_id, if (ok) "COMPLETE" else "USER_ACTION_REQUIRED",
+    if (ok) "The network meta-analysis finished. Save the result to review it." else s$message, request$engine_version,
+    code = if (ok) NULL else if (identical(s$status, "NOT_ESTIMABLE")) "ANALYSIS_NOT_ESTIMABLE" else "INPUT_VALIDATION_FAILED",
+    artifacts = lapply(outputs, function(p) list(path = web_inside(file.path(root, p), root), logical_name = basename(p), type = "analysis")),
+    provenance = list(nma_id = x$nma_id, evidence_version = x$evidence_version, plan_sha256 = registry$plan_sha256,
+      R = R.version.string, input_hashes = input_manifest, result_sha256 = web_sha("results/web_nma/result.json")))
+}

@@ -7,7 +7,7 @@ web_c1_write <- function(root,x) jsonlite::write_json(x,file.path(root,"config/g
 web_c1_csv <- function(path) readr::read_csv(path,col_types=readr::cols(.default=readr::col_character()),show_col_types=FALSE,na=character())
 web_c1_current <- function(con,project_id,evidence_version) {
  # A newer evidence revision invalidates active use, but never changes old approvals.
- n<-web_query(con,"SELECT v.id FROM project_versions v LEFT JOIN analysis_versions a ON a.version_id=v.id LEFT JOIN manuscript_versions m ON m.version_id=v.id WHERE v.project_id=?p AND a.version_id IS NULL AND m.version_id IS NULL AND v.version>(SELECT version FROM project_versions WHERE id=?v AND project_id=?p)",p=project_id,v=evidence_version)
+ n<-web_query(con,"SELECT v.id FROM project_versions v LEFT JOIN analysis_versions a ON a.version_id=v.id LEFT JOIN manuscript_versions m ON m.version_id=v.id LEFT JOIN nma_versions n ON n.version_id=v.id WHERE v.project_id=?p AND a.version_id IS NULL AND m.version_id IS NULL AND n.version_id IS NULL AND v.version>(SELECT version FROM project_versions WHERE id=?v AND project_id=?p)",p=project_id,v=evidence_version)
  web_assert(nrow(n)==0L,"Evidence has changed. Finish and approve the new evidence, then create a new analysis plan.","USER_ACTION_REQUIRED")
 }
 web_c1_evidence <- function(con,settings,actor,project_id,version_id,current=TRUE) {
@@ -133,6 +133,8 @@ web_c1_plan <- function(con,settings,actor,project_id,version_id,spec) {
  web_c1_save(con,settings,actor,project_id,version_id,root,x)
 }
 web_c1_guard <- function(con,settings,actor,project_id,version_id,operation) {
+ # Network analysis runs share this guard entry point (worker and submit call it).
+ if(exists("web_nma_operations",mode="function")&&operation %in% names(web_nma_operations()))return(web_nma_guard(con,settings,actor,project_id,version_id,operation))
  if(!operation %in% names(web_c1_operations()))return(invisible(TRUE))
  c<-web_c1_context(con,settings,actor,project_id,version_id,TRUE)
  web_assert(c$packet$stage=="PLAN","Run an explicitly approved analysis plan, not a result version.")

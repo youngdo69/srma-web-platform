@@ -277,3 +277,301 @@ web_nma_write_inputs <- function(root, inputs, spec) {
   files <- list.files(dir)
   invisible(stats::setNames(lapply(file.path(dir, files), function(p) digest::digest(file = p, algo = "sha256")), files))
 }
+
+# ---------------------------------------------------------------------------
+# Network structure, for the "Check the network" step. Counting only; the
+# canonical engine R/27N repeats every check and does all the statistics.
+web_nma_network <- function(inputs) {
+  pairs <- NULL
+  if (!is.null(inputs$arm_data)) for (s in unique(inputs$arm_data$study_id)) {
+    t <- sort(unique(inputs$arm_data$treatment[inputs$arm_data$study_id == s]))
+    if (length(t) >= 2L) { cb <- utils::combn(t, 2L)
+      pairs <- rbind(pairs, data.frame(study_id = s, treatment_1 = cb[1, ], treatment_2 = cb[2, ], stringsAsFactors = FALSE)) }
+  }
+  if (!is.null(inputs$contrast_data)) { k <- inputs$contrast_data
+    a <- pmin(k$treatment_1, k$treatment_2); b <- pmax(k$treatment_1, k$treatment_2)
+    pairs <- rbind(pairs, data.frame(study_id = k$study_id, treatment_1 = a, treatment_2 = b, stringsAsFactors = FALSE)) }
+  treatments <- inputs$treatments
+  edges <- if (is.null(pairs)) data.frame(treatment_1 = character(), treatment_2 = character(), studies = integer()) else {
+    key <- paste(pairs$treatment_1, pairs$treatment_2, sep = "\r")
+    u <- unique(key)
+    data.frame(treatment_1 = sub("\r.*", "", u), treatment_2 = sub(".*\r", "", u),
+      studies = vapply(u, function(z) length(unique(pairs$study_id[key == z])), integer(1)),
+      stringsAsFactors = FALSE, row.names = NULL)
+  }
+  # Connected parts (simple label spreading over the comparisons).
+  part <- stats::setNames(seq_along(treatments), treatments)
+  repeat { changed <- FALSE
+    for (i in seq_len(nrow(edges))) { a <- edges$treatment_1[i]; b <- edges$treatment_2[i]; m <- min(part[[a]], part[[b]])
+      if (part[[a]] != m || part[[b]] != m) { part[part %in% c(part[[a]], part[[b]])] <- m; changed <- TRUE } }
+    if (!changed) break }
+  parts <- unname(lapply(split(names(part), part), sort))
+  studies <- unique(c(inputs$arm_data$study_id, inputs$contrast_data$study_id))
+  list(treatments = treatments, edges = edges, parts = parts, connected = length(parts) == 1L,
+    studies = length(studies))
+}
+
+# ---------------------------------------------------------------------------
+# Service layer. Mirrors the pairwise analysis lineage (web/R/analysis.R):
+# an immutable PLAN version needs explicit Human approval before the worker
+# runs R/27N; the finished run becomes a RESULT version; the researcher's
+# approval makes an APPROVED version. Kept in nma_versions so pairwise
+# consumers (manuscript, Final QC, release) are not changed by NMA work.
+web_nma_operations <- function() c(run_network_meta_analysis = "PLAN")
+web_nma_hash <- function(x) digest::digest(as.character(jsonlite::toJSON(x, auto_unbox = TRUE, null = "null",
+  na = "null", dataframe = "rows", digits = NA)), algo = "sha256", serialize = FALSE)
+web_nma_packet_path <- function(root) file.path(root, "config/generated/web_nma.json")
+web_nma_read <- function(root) jsonlite::read_json(web_nma_packet_path(root), simplifyVector = FALSE)
+web_nma_write <- function(root, x) { dir.create(dirname(web_nma_packet_path(root)), recursive = TRUE, showWarnings = FALSE)
+  jsonlite::write_json(x, web_nma_packet_path(root), auto_unbox = TRUE, null = "null", pretty = TRUE, digits = NA) }
+web_nma_rows <- function(x, fields) {
+  # List of records (from JSON or a data frame) -> character data frame with exactly these fields.
+  if (is.data.frame(x)) x <- lapply(seq_len(nrow(x)), function(i) as.list(x[i, , drop = FALSE]))
+  web_assert(is.list(x) && length(x) > 0L && all(vapply(x, function(r) is.list(r) && all(fields %in% names(r)), logical(1))),
+    "Some entries are incomplete. Reload the page and try again.")
+  out <- as.data.frame(stats::setNames(lapply(fields, function(f) vapply(x, function(r) {
+    v <- r[[f]]; if (is.null(v) || length(v) != 1L || is.na(v)) "" else as.character(v) }, character(1))), fields),
+    stringsAsFactors = FALSE)
+  out
+}
+web_nma_records <- function(d) lapply(seq_len(nrow(d)), function(i) as.list(d[i, , drop = FALSE]))
+web_nma_one <- function(x, what, max = 4000L) web_assert(is.character(x) && length(x) == 1L && !is.na(x) &&
+  nzchar(trimws(x)) && nchar(x) <= max, paste0("Enter ", what, "."))
+web_nma_dataset <- function(c, group) {
+  root <- c$version$root
+  m <- web_c1_csv(file.path(root, "data/processed/meta_analysis_ready/meta_analysis_manifest.csv"))
+  m <- m[m$analysis_group == group, , drop = FALSE]
+  web_assert(nrow(m) == 1L, "Choose a result group from the approved study data.")
+  path <- file.path("data/processed/meta_analysis_ready", basename(m$dataset_file))
+  web_assert(path %in% names(c$version$manifest), "This result group is not part of the approved study data.")
+  list(manifest = m, path = path, data = web_c1_csv(web_inside(file.path(root, path), root)))
+}
+web_nma_characteristics <- function(root) {
+  p <- file.path(root, "data/processed/extraction/study_characteristics_agent.csv")
+  if (file.exists(p)) web_c1_csv(p) else NULL
+}
+
+web_nma_context <- function(con, settings, actor, project_id, version_id, current = FALSE) {
+  v <- web_version_root(con, settings, actor, project_id, version_id)
+  a <- web_query(con, "SELECT * FROM nma_versions WHERE project_id=?p AND version_id=?v", p = project_id, v = version_id)
+  web_assert(nrow(a) == 1L, "Select a network analysis version of this project.")
+  web_assert(file.exists(web_nma_packet_path(v$root)), "Network analysis lineage failed integrity verification.")
+  x <- web_nma_read(v$root)
+  web_assert(identical(x$nma_id, a$nma_id) && identical(x$stage, a$stage) && identical(web_nma_hash(x$plan), a$plan_sha256) &&
+    identical(x$evidence_version, a$evidence_version_id), "Network analysis lineage failed integrity verification.")
+  if (current) web_c1_current(con, project_id, a$evidence_version_id)
+  list(version = v, row = a, packet = x)
+}
+
+web_nma_save <- function(con, settings, actor, project_id, parent_version, root, x, job_id = NULL) {
+  p <- web_authorize(con, actor, project_id); web_nma_write(root, x)
+  web_tx(con, function() {
+    web_exec(con, "UPDATE projects SET title=title WHERE id=?p", p = project_id)
+    web_c1_current(con, project_id, x$evidence_version)
+    if (identical(x$stage, "RESULT") && !is.null(job_id)) {
+      previous <- web_query(con, paste0("SELECT version_id FROM nma_versions WHERE project_id=?p ",
+        "AND parent_version_id=?v AND source_job_id=?j AND stage='RESULT'"), p = project_id, v = parent_version, j = job_id)
+      if (nrow(previous) == 1L) return(list(project_id = project_id, version_id = previous$version_id))
+    }
+    v <- web_import_project(con, settings, actor, p$workspace_id, root, configuration_only = TRUE, transaction = function(con, f) f())
+    web_assert(v$project_id == project_id, "Network analysis project changed.")
+    web_exec(con, "INSERT INTO nma_versions VALUES(?v,?p,?a,?parent,?e,?related,?stage,?hash,?job,?actor,?now)",
+      v = v$version_id, p = project_id, a = x$nma_id, parent = parent_version, e = x$evidence_version,
+      related = NA_character_, stage = x$stage, hash = web_nma_hash(x$plan), job = job_id %||b2% NA_character_,
+      actor = actor, now = web_now())
+    if (x$stage %in% c("PLAN", "RESULT")) {
+      kind <- if (x$stage == "PLAN") "nma_plan" else "nma_results"
+      op <- if (x$stage == "PLAN") "run_network_meta_analysis" else "finalize_nma_results"
+      web_exec(con, "INSERT INTO gates(id,project_id,workspace_id,version_id,gate_type,required_operation,status,created_at) VALUES(?g,?p,?w,?v,?k,?op,'PENDING',?now)",
+        g = web_id(), p = project_id, w = p$workspace_id, v = v$version_id, k = kind, op = op, now = web_now())
+    }
+    web_audit(con, p, paste0("NMA_", x$stage, "_SAVED"), v$version_id, actor,
+      list(nma_id = x$nma_id, evidence = x$evidence_version, plan_sha256 = web_nma_hash(x$plan), job = job_id))
+    v
+  })
+}
+
+# What the network screens need from an approved study data version.
+web_nma_catalog <- function(con, settings, actor, project_id, version_id) {
+  c <- web_c1_evidence(con, settings, actor, project_id, version_id); root <- c$version$root
+  m <- web_c1_csv(file.path(root, "data/processed/meta_analysis_ready/meta_analysis_manifest.csv"))
+  m <- m[m$effect_measure %in% c("OR", "RR", "MD", "SMD", "HR"), , drop = FALSE]
+  sc <- web_nma_characteristics(root)
+  groups <- lapply(m$analysis_group, function(g) {
+    s <- web_nma_dataset(c, g); d <- s$data
+    keep <- intersect(c("outcome_row_id", "study_id", "screening_id", "outcome_name", "final_timepoint",
+      "harmonized_analysis_window", "design_class", "meta_input_type", "final_effect_measure"), names(d))
+    list(rows = d[keep], suggestions = web_nma_label_suggestions(d, sc))
+  })
+  names(groups) <- m$analysis_group
+  versions <- web_query(con, paste("SELECT n.version_id,n.stage,v.version FROM nma_versions n JOIN project_versions v",
+    "ON v.id=n.version_id WHERE n.project_id=?p AND n.evidence_version_id=?e ORDER BY v.version DESC"), p = project_id, e = version_id)
+  list(groups = m, data = groups, evidence_version = version_id, versions = versions,
+    characteristics = if (is.null(sc)) NULL else sc[intersect(c("screening_id", "study_design", "country",
+      "analysis_population", "total_sample_size", "follow_up", "exposure_timing", "year"), names(sc))])
+}
+
+# Builds and checks a plan without saving it. Returns plain messages so the
+# screens can show "what to fix" before anything is recorded.
+web_nma_prepare <- function(c, spec) {
+  web_assert(is.list(spec), "Complete the network analysis plan.")
+  s <- web_nma_dataset(c, spec$group %||b2% "")
+  ids <- unlist(spec$row_ids, use.names = FALSE)
+  web_assert(is.character(ids) && length(ids) >= 2L && !anyNA(ids) && !anyDuplicated(ids), "Choose at least two data rows, each once.")
+  web_assert(all(ids %in% s$data$outcome_row_id), "Some chosen rows are not in this result group.")
+  d <- s$data[match(ids, s$data$outcome_row_id), , drop = FALSE]
+  measure <- unique(d$final_effect_measure)
+  web_assert(length(measure) == 1L && identical(measure, s$manifest$effect_measure),
+    "The chosen rows use different effect measures. Reconcile them in the study data first.", "USER_ACTION_REQUIRED")
+  ci <- spec$reported_ci_level
+  if (any(d$meta_input_type == "reported_effect")) web_assert(is.numeric(ci) && length(ci) == 1L,
+    "Some rows give a reported effect. State the confidence level of the reported intervals.")
+  conv <- web_nma_convert(d, web_nma_rows(spec$labels, c("outcome_row_id", "intervention_label", "comparator_label")),
+    measure, if (is.numeric(ci)) ci else NULL)
+  list(source = s, rows = d, measure = measure, conv = conv)
+}
+
+web_nma_check <- function(con, settings, actor, project_id, version_id, spec) {
+  c <- web_c1_evidence(con, settings, actor, project_id, version_id)
+  p <- web_nma_prepare(c, spec)
+  out <- list(issues = p$conv$issues, names = web_nma_arm_labels(p$conv), dictionary_problems = character(),
+    network = NULL, effect_measure = p$measure)
+  if (nrow(p$conv$issues) || is.null(spec$dictionary)) return(out)
+  dict <- web_nma_rows(spec$dictionary, c("arm_label", "treatment", "rationale"))
+  out$dictionary_problems <- web_nma_check_dictionary(dict, p$conv)
+  if (length(out$dictionary_problems)) return(out)
+  inputs <- tryCatch(web_nma_build_inputs(p$conv, dict), error = function(e) e)
+  if (inherits(inputs, "error")) { out$dictionary_problems <- conditionMessage(inputs); return(out) }
+  out$network <- web_nma_network(inputs)
+  sc <- web_nma_characteristics(c$version$root)
+  prov <- inputs$provenance
+  out$similarity <- if (is.null(sc)) NULL else {
+    cols <- intersect(c("study_design", "country", "analysis_population", "total_sample_size", "follow_up", "exposure_timing"), names(sc))
+    st <- unique(prov[c("study_id", "screening_id")])
+    by <- vapply(st$study_id, function(z) paste(sort(unique(prov$treatment[prov$study_id == z & prov$source == "arm"])), collapse = " vs "), character(1))
+    k <- prov$source == "comparison"; if (any(k)) by[st$study_id %in% prov$study_id[k] & !nzchar(by)] <-
+      vapply(st$study_id[st$study_id %in% prov$study_id[k] & !nzchar(by)], function(z) paste(unique(prov$treatment[prov$study_id == z & k]), collapse = "; "), character(1))
+    cbind(data.frame(Comparison = by, Study = st$study_id, stringsAsFactors = FALSE),
+      sc[match(st$screening_id, sc$screening_id), cols, drop = FALSE], row.names = NULL)
+  }
+  out
+}
+
+web_nma_plan <- function(con, settings, actor, project_id, version_id, spec) {
+  c <- web_c1_evidence(con, settings, actor, project_id, version_id); root0 <- c$version$root
+  fields <- c("group", "row_ids", "labels", "dictionary", "reference_treatment", "small_values", "method_tau",
+    "method_rationale", "reported_ci_level", "transitivity", "transitivity_note", "exclusions", "rationale")
+  web_assert(is.list(spec) && all(setdiff(fields, c("reported_ci_level", "method_rationale")) %in% names(spec)) &&
+    all(names(spec) %in% fields) && !anyDuplicated(names(spec)), "Complete the displayed network analysis plan; extra fields are not allowed.")
+  p <- web_nma_prepare(c, spec)
+  web_assert(!nrow(p$conv$issues), paste(unique(p$conv$issues$message), collapse = " "), "USER_ACTION_REQUIRED")
+  dict <- web_nma_rows(spec$dictionary, c("arm_label", "treatment", "rationale"))
+  inputs <- web_nma_build_inputs(p$conv, dict)
+  net <- web_nma_network(inputs)
+  web_assert(length(net$treatments) >= 3L, "A network needs at least three treatments. With two treatments, use Meta-analysis.", "USER_ACTION_REQUIRED")
+  web_assert(net$connected, paste0("Some treatments are not connected to the rest: ",
+    paste(vapply(seq_along(net$parts), function(i) sprintf("(%d) %s", i, paste(net$parts[[i]], collapse = ", ")), character(1)), collapse = "; "),
+    ". Analyse the parts separately or add a linking study."), "USER_ACTION_REQUIRED")
+  web_assert(is.character(spec$reference_treatment) && length(spec$reference_treatment) == 1L &&
+    spec$reference_treatment %in% net$treatments, "Choose the reference treatment from the network.")
+  web_assert(identical(spec$small_values, "GOOD") || identical(spec$small_values, "BAD"),
+    "Say whether lower values of the outcome are better or worse.")
+  web_assert(is.character(spec$method_tau) && length(spec$method_tau) == 1L && spec$method_tau %in% c("REML", "DL", "ML"),
+    "Choose how the between-study variance is estimated.")
+  if (!identical(spec$method_tau, "REML")) web_nma_one(spec$method_rationale, "a reason for not using the standard method (REML)")
+  else spec$method_rationale <- ""
+  web_assert(spec$transitivity %in% c("SIMILAR", "SOME_CONCERNS"), "Record whether the studies are similar enough to compare indirectly.")
+  web_nma_one(spec$transitivity_note, "what you checked when judging whether the studies are similar")
+  web_nma_one(spec$rationale, "the reason for this analysis (for example the protocol section)")
+  # Rows must be verified, included and risk-of-bias assessed, as for pairwise analysis.
+  verified <- c$packet$tables$Target_Outcome_Verification
+  rows <- lapply(p$rows$outcome_row_id, function(id) { hit <- Filter(function(a) identical(a$outcome_row_id, id), verified)
+    web_assert(length(hit) == 1L, "Unknown extraction row."); hit[[1]] })
+  web_assert(all(vapply(rows, function(a) !is.null(a$.verified_by) && a$verification_status %in% c("Verified", "Corrected") &&
+    identical(a$human_include_in_planned_analysis, "Yes") && a$screening_id %in% unlist(c$packet$included_reports), logical(1))),
+    "Use only included, independently verified extraction rows.")
+  rob <- web_c1_csv(file.path(root0, "results/risk_of_bias/rob_final_combined.csv"))
+  web_assert(all(p$rows$screening_id %in% rob$screening_id), "Some selected reports lack Human-reviewed risk of bias.")
+  d <- p$rows
+  for (k in c("outcome", "time point", "study design")) {
+    values <- switch(k, outcome = d$outcome_name, "time point" = web_c1_analysis_timepoints(d), "study design" = d$design_class)
+    web_assert(length(values) > 0L && all(!is.na(values) & nzchar(values)) && length(unique(values)) == 1L,
+      paste0("The chosen rows differ in ", k, ". Choose rows with one ", k, ", or reconcile them in the study data."), "USER_ACTION_REQUIRED")
+  }
+  omitted <- setdiff(p$source$data$outcome_row_id, d$outcome_row_id)
+  ex <- spec$exclusions
+  web_assert(is.list(ex) && setequal(names(ex) %||b2% character(), omitted) && all(vapply(ex, function(a)
+    is.character(a) && length(a) == 1L && !is.na(a) && nzchar(trimws(a)), logical(1))), "Give a reason for leaving out the unselected rows.")
+  binary <- inputs$outcome_type == "BINARY"
+  lab <- web_nma_rows(spec$labels, c("outcome_row_id", "intervention_label", "comparator_label"))
+  plan <- list(group = spec$group, row_ids = as.list(d$outcome_row_id),
+    labels = web_nma_records(lab[match(d$outcome_row_id, lab$outcome_row_id), , drop = FALSE]),
+    dictionary = web_nma_records(dict), reference_treatment = spec$reference_treatment, small_values = spec$small_values,
+    method_tau = spec$method_tau, method_rationale = spec$method_rationale,
+    reported_ci_level = if (is.numeric(spec$reported_ci_level)) spec$reported_ci_level else NULL,
+    confidence_level = 0.95, zero_event_increment = if (binary) 0.5 else NULL,
+    transitivity = spec$transitivity, transitivity_note = spec$transitivity_note, exclusions = ex, rationale = spec$rationale,
+    outcome = unique(d$outcome_name), timepoint = unique(web_c1_analysis_timepoints(d)), design = unique(d$design_class),
+    outcome_type = inputs$outcome_type, effect_measure = inputs$effect_measure, treatments = as.list(net$treatments),
+    study_ids = as.list(unique(d$study_id)), report_ids = as.list(d$screening_id),
+    dataset_path = p$source$path, dataset_sha256 = web_sha(file.path(root0, p$source$path)), inputs_sha256 = web_nma_hash(inputs))
+  x <- list(nma_id = web_id(), evidence_version = version_id, evidence_manifest_sha256 = web_c1_hash(c$version$manifest),
+    stage = "PLAN", plan = plan, created_at = web_now(), actor = actor)
+  root <- tempfile("nma-plan-", settings$data_root); dir.create(root); on.exit(unlink(root, recursive = TRUE))
+  web_copy_version(con, settings, actor, project_id, version_id, root)
+  web_nma_save(con, settings, actor, project_id, version_id, root, x)
+}
+
+web_nma_guard <- function(con, settings, actor, project_id, version_id, operation) {
+  if (!operation %in% names(web_nma_operations())) return(invisible(TRUE))
+  c <- web_nma_context(con, settings, actor, project_id, version_id, TRUE)
+  web_assert(c$packet$stage == "PLAN", "Run an approved network analysis plan, not a result.")
+  g <- web_query(con, "SELECT id FROM gates WHERE project_id=?p AND version_id=?v AND gate_type='nma_plan' AND status='APPROVED'",
+    p = project_id, v = version_id)
+  web_assert(nrow(g) == 1L, "Approve this network analysis plan before running it.", "USER_ACTION_REQUIRED")
+  web_c1_evidence(con, settings, actor, project_id, c$packet$evidence_version)
+  web_science_settings(settings); invisible(TRUE)
+}
+
+web_nma_accept <- function(con, settings, actor, project_id, version_id, job_id) {
+  c <- web_nma_context(con, settings, actor, project_id, version_id, TRUE)
+  j <- web_scoped_job(con, actor, project_id, version_id, job_id, names(web_nma_operations()))
+  web_assert(c$packet$stage == "PLAN" && j$state == "COMPLETE", "Save only a finished run of this exact plan.")
+  old <- web_query(con, "SELECT version_id FROM nma_versions WHERE project_id=?p AND source_job_id=?j AND stage='RESULT'", p = project_id, j = job_id)
+  if (nrow(old)) return(list(project_id = project_id, version_id = old$version_id))
+  root <- tempfile("nma-result-", settings$data_root); dir.create(root); on.exit(unlink(root, recursive = TRUE))
+  web_copy_version(con, settings, actor, project_id, version_id, root); web_overlay_job(con, settings, actor, project_id, version_id, job_id, root)
+  reg <- jsonlite::read_json(file.path(root, "results/web_nma/result.json"), simplifyVector = FALSE)
+  web_assert(identical(reg$plan_sha256, web_nma_hash(c$packet$plan)) && identical(reg$evidence_version, c$packet$evidence_version) &&
+    identical(reg$nma_id, c$packet$nma_id) && identical(reg$job_id, job_id) && identical(reg$project_version, version_id),
+    "The result does not belong to this plan, study data or run.")
+  for (p in names(reg$output_hashes)) web_assert(identical(web_sha(web_inside(file.path(root, p), root)), reg$output_hashes[[p]]),
+    "An analysis output changed after the run.")
+  x <- c$packet; x$stage <- "RESULT"; x$result <- reg; x$source_job <- job_id; x$source_plan_version <- version_id
+  x$job_provenance <- web_parse(j$result_json)$provenance
+  web_nma_save(con, settings, actor, project_id, version_id, root, x, job_id)
+}
+
+web_nma_approve <- function(con, settings, actor, project_id, version_id, confirmed, rationale) {
+  web_assert(isTRUE(confirmed) && is.character(rationale) && length(rationale) == 1L && !is.na(rationale) && nzchar(trimws(rationale)),
+    "Confirm that you checked the network, the warnings and the results, and give a reason.")
+  c <- web_nma_context(con, settings, actor, project_id, version_id, TRUE)
+  web_assert(c$packet$stage == "RESULT", "Review a finished network analysis result.")
+  web_assert(identical(c$packet$result$status, "PASS"), "A run that did not finish cannot be approved.")
+  g <- web_query(con, "SELECT id,status FROM gates WHERE project_id=?p AND version_id=?v AND gate_type='nma_results'", p = project_id, v = version_id)
+  web_assert(nrow(g) == 1L && g$status %in% c("PENDING", "APPROVED"), "This result review was rejected or is unavailable.")
+  root <- tempfile("nma-approved-", settings$data_root); dir.create(root); on.exit(unlink(root, recursive = TRUE))
+  web_copy_version(con, settings, actor, project_id, version_id, root)
+  if (g$status == "PENDING") web_decide_gate(con, actor, project_id, g$id, "APPROVED", rationale)
+  x <- c$packet; x$stage <- "APPROVED"
+  x$result_review <- list(gate_id = g$id, actor = actor, rationale = rationale, at = web_now(), warnings_reviewed = TRUE)
+  web_nma_save(con, settings, actor, project_id, version_id, root, x, x$source_job)
+}
+
+web_nma_view <- function(con, settings, actor, project_id, version_id) {
+  c <- web_nma_context(con, settings, actor, project_id, version_id); x <- c$packet
+  x$current <- tryCatch({ web_c1_current(con, project_id, x$evidence_version); TRUE }, error = function(e) FALSE)
+  x$artifacts <- web_query(con, "SELECT id,logical_name,checksum FROM artifacts WHERE project_id=?p AND job_id=?j AND status='AVAILABLE'",
+    p = project_id, j = x$source_job %||b2% "")
+  x
+}
