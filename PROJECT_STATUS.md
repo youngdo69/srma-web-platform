@@ -1005,9 +1005,41 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      113 marked Not retrieved (Version 13), AI eligibility started on 3.
      Test note: b2_e2e (and b2_reconciliation) use the old on-page screening
      edits, which are disabled, and stub the worker runtime; stale backlog.
-     Later improvement: the AI plan draft should name eligible intervention
-     classes explicitly. The full-text PDF upload and bulk control sit under
-     "Step 5 — Human Numeric Verification", which is a misleading heading.
+     AI eligibility ran on the 3 reports only (all Include, High; the same
+     AI had excluded Mynors-Wallis at title/abstract). Full text: 3 Include
+     with Study IDs; finalized (Version 21). AI extraction ran; its numbers
+     needed Human correction against the PDFs (Philipp response events
+     missing; Hollyman given as an ordinal scale). Human extraction rule:
+     latest time point within 6-8 weeks, randomised denominators, missing
+     outcomes counted as non-response. Values: Philipp week 8 (derived from
+     % x ITT n) Hypericum 76/106, imipramine 70/110, placebo 29/47 (three
+     rows); Mynors-Wallis week 6 HRSD<=7 amitriptyline 9/31, placebo 1/30;
+     Hollyman week 6 "greatly improved" 37/90 vs 23/88. Linde 2015 data
+     list Mynors-Wallis as 16/31 vs 9/30, which mixes week-12 HRSD (16) and
+     week-12 BDI (9) rows of Table V; the other two studies match Linde.
+     Single-reviewer verification (reason recorded). RoB 2 AI proposals
+     accepted: Philipp Some concerns, Mynors-Wallis High, Hollyman High.
+     Evidence READY (Version 64). Network analysis in the web app: Hypericum
+     vs placebo OR 2.15 (0.69 to 6.72), TCA vs placebo OR 1.89 (0.84 to
+     4.27), tau2 0.276, I2 59%; identical to an independent netmeta run on
+     the same data. With Linde's Mynors-Wallis values the same network gives
+     OR 2.07 (1.06 to 4.08) and 1.65 (1.03 to 2.64). Certainty Very low for
+     both (Claude for the PM). Report built: 21 numbers match, 14 QC checks
+     Done. AI cost: screening gpt-6-luna 1178 calls, about 1.28M input and
+     0.14M output tokens; plan draft, eligibility, extraction and RoB used
+     few calls on 3 reports (exact usage not logged in one place).
+     More generic fixes from the pilot: plain messages for the focused-
+     verification prerequisites (df9306c); network plan accepts a named
+     time window when studies report different time points (991d8d0, test
+     nma_time_window) and its report check (24ef3e9).
+     Later improvements (logged, not done): AI plan draft should name
+     eligible intervention classes; full-text PDF upload and bulk control sit
+     under "Step 5 — Human Numeric Verification" (misleading heading); added
+     outcome rows have identical labels until filled; RoB needs 18 separate
+     Human entries (a reviewed bulk accept of AI judgements would follow the
+     minimal-decisions principle); focused verification needs the paid AI
+     scope advice; NMA arm-name suggestions can arrive after the user types.
+     Next valid task: PM reviews the pilot result; then Phase 6 (merge).
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.
