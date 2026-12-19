@@ -1,0 +1,80 @@
+--- a/R/40_validate_manuscript_numerics_citations_consistency.R
++++ b/R/40_validate_manuscript_numerics_citations_consistency.R
+@@ -2204,6 +2204,30 @@
+ }
+ 
+ 
++# The verified data keep provenance copies of the same denominator (for example
++# intervention_total, human_verified_intervention_total, final_intervention_total).
++# Count each group once: drop empty columns, and treat columns whose names differ
++# only by a provenance prefix and whose values are identical as one column.
++# Copies with different values stay separate, so no total is derived from them.
++distinct_denominator_columns <- function(study_data, cols) {
++  values <- lapply(cols, function(col) safe_num(study_data[[col]]))
++  filled <- vapply(values, function(v) any(!is.na(v)), logical(1))
++  cols <- cols[filled]
++  values <- values[filled]
++  base <- sub(
++    "^(final|human_verified|verified|original_pdf|original_ai|original|extracted|raw)_",
++    "",
++    normalize_count_colname(cols)
++  )
++  kept <- character(0)
++  for (b in unique(base)) {
++    idx <- which(base == b)
++    same <- all(vapply(idx, function(i) identical(values[[i]], values[[idx[[1L]]]]), logical(1)))
++    kept <- c(kept, if (same) cols[[idx[[1L]]]] else cols[idx])
++  }
++  kept
++}
++
+ study_effect_files <- if (dir.exists(r27_root)) {
+   list.files(
+     r27_root,
+@@ -2331,10 +2355,13 @@
+ 
+   # Use both sources of evidence. The explicit vocabulary remains useful,
+   # while the generic rule allows completely different group labels.
+-  denominator_cols <- unique(
+-    c(
+-      explicit_denominator_cols,
+-      generic_group_denominator_cols
++  denominator_cols <- distinct_denominator_columns(
++    study_data,
++    unique(
++      c(
++        explicit_denominator_cols,
++        generic_group_denominator_cols
++      )
+     )
+   )
+ 
+@@ -2452,6 +2479,28 @@
+     call. = FALSE
+   )
+ }
++
++# Provenance copies count once; empty columns are ignored; differing copies and
++# equal-valued arms of different groups are kept apart.
++copy_test <- data.frame(
++  a_total = c(10, 20), b_total = c(10, 20), final_a_total = c(10, 20),
++  human_verified_b_total = c(10, 20), a_n = c(NA, NA), final_c_total = c(1, 2), c_total = c(1, 3)
++)
++if (
++  !identical(
++    distinct_denominator_columns(copy_test, c("a_total", "b_total", "final_a_total", "human_verified_b_total", "a_n")),
++    c("a_total", "b_total")
++  ) ||
++    !identical(
++      distinct_denominator_columns(copy_test, c("final_c_total", "c_total")),
++      c("final_c_total", "c_total")
++    )
++) {
++  stop(
++    "Internal provenance-copy denominator self-test failed.",
++    call. = FALSE
++  )
++}
+ 
+ 
+ # Add numerical bullet lines from frozen R/38 Results as auditable text facts.

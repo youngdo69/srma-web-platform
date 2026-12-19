@@ -127,7 +127,24 @@ safe_file_component <- function(x) {
     ""
   )
 
-  tolower(x)
+  x <- tolower(x)
+
+  # Cap the length (Windows MAX_PATH, 260 characters): a long analysis label
+  # keeps a readable prefix plus a stable hash of the full slug, so distinct
+  # groups stay distinct. R/26, R/27 and R/28 must apply the identical rule.
+  long <- !is.na(x) & nchar(x) > 48L
+  if (any(long)) {
+    x[long] <- paste0(
+      sub("[_.-]+$", "", substr(x[long], 1L, 39L)),
+      "_",
+      substr(
+        vapply(x[long], digest::digest, character(1), algo = "md5", serialize = FALSE),
+        1L, 8L
+      )
+    )
+  }
+
+  x
 }
 
 now_text <- function() {

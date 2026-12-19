@@ -14,7 +14,11 @@ web_c1_numeric_contract <- function(root,summary,studies) {
  }
  fig<-web_c1_csv(file.path(tables,"figure_manifest.csv"))
  web_assert(nrow(fig)==1&&fig$figure_source=="R/27_CANONICAL_FOREST","Unexpected figure annotation source.","ARTIFACT_GENERATION_FAILED")
- path<-function(p)web_inside(if(startsWith(p,root))p else file.path(root,p),root)
+ # Manifest paths may be absolute with "/" while root uses "\\" on Windows;
+ # compare normalized separators so an absolute path is never re-rooted.
+ slash<-function(z)gsub("\\\\","/",z)
+ path<-function(p){a<-slash(p);r<-slash(root)
+  web_inside(if(startsWith(tolower(a),tolower(r))||grepl("^([A-Za-z]:)?/",a))p else file.path(root,p),root)}
  web_assert(identical(web_sha(path(fig$source_r27_forest_pdf)),web_sha(path(fig$pdf_file))),"Forest figure differs from the canonical model output.","ARTIFACT_GENERATION_FAILED")
  web_assert(identical(web_sha(path(fig$source_r27_summary)),web_sha(path(summary$summary_path))),"Figure references a different result summary.","ARTIFACT_GENERATION_FAILED")
  list(status="PASS",tolerance=1e-12,registry_table_fields=as.list(names(map)),study_fields=as.list(c("study_effect","study_lower_ci","study_upper_ci","random_effect_weight_percent")),figure_sha256=web_sha(path(fig$pdf_file)),figure_annotation_source_sha256=web_sha(path(fig$source_r27_summary)),figure_path=substring(path(fig$pdf_file),nchar(root)+2L))

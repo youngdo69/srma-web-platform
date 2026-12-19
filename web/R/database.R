@@ -76,7 +76,7 @@ web_database_status <- function(con, settings, actor, project_id, version_id) {
   web_assert(nrow(web_query(con,"SELECT id FROM project_versions WHERE id=?v AND project_id=?p",v=version_id,p=project_id))==1L,
     "This project version is not available.")
   job <- web_query(con, "SELECT id,state,message FROM jobs WHERE project_id=?p AND version_id=?v AND operation='validate_database_inputs' ORDER BY created_at DESC LIMIT 1", p = project_id, v = version_id)
-  if (!nrow(job)) return(data.frame(Status = "This version has not been checked. Run database preflight."))
+  if (!nrow(job)) return(data.frame(Status = "This version has not been checked yet. Click Check database searches."))
   if (!job$state %in% c("COMPLETE", "USER_ACTION_REQUIRED")) return(data.frame(Status = job$message))
   artifacts <- web_query(con, "SELECT * FROM artifacts WHERE project_id=?p AND version_id=?v AND job_id=?j AND artifact_type='database_preflight' AND status='AVAILABLE'", p = project_id, v = version_id, j = job$id)
   csv <- artifacts[grepl("\\.csv$", artifacts$logical_name), , drop = FALSE]

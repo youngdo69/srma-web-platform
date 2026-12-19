@@ -41,10 +41,17 @@ web_settings <- function(engine_root = Sys.getenv("SRMA_ENGINE_ROOT", getwd()),
        public_url = Sys.getenv("SRMA_PUBLIC_URL", ""),
        trusted_auth_proxy = identical(Sys.getenv("SRMA_TRUSTED_AUTH_PROXY"), "1"),
        auth_header = Sys.getenv("SRMA_AUTH_HEADER", "HTTP_X_SRMA_USER"),
-       timeout = 120, max_attempts = 2L)
+       # Background scientific operations such as PubMed EFetch can
+       # legitimately take several minutes. Keep the limit operator-configurable
+       # while providing a 15-minute local-development default.
+       timeout = {
+         value <- suppressWarnings(as.integer(Sys.getenv("SRMA_WEB_JOB_TIMEOUT", "900")))
+         if (length(value) != 1L || is.na(value) || value < 60L) 900L else value
+       },
+       max_attempts = 2L)
 }
 web_registry <- function() {
-  names <- c("initialize_project", "generate_search", "retrieve_pubmed", "validate_database_inputs",
+  names <- c("initialize_project", "prepare_prospero", "generate_search", "retrieve_pubmed", "validate_database_inputs",
     "merge_deduplicate", "prepare_screening", "finalize_screening", "register_fulltext",
     "finalize_included_studies", "extract_data", "assess_risk_of_bias", "run_meta_analysis",
     "generate_figures", "generate_tables", "generate_manuscript", "run_final_qc", "build_release_package",
@@ -53,11 +60,11 @@ web_registry <- function() {
      replay_safe = n %in% c("validate_search", "validate_database_inputs"),
      label = if (n == "validate_search") "Check search strategies" else "Not enabled in this release",
      progress = "Checking search strategies…")), names)
-  labels <- c(initialize_project = "Prepare review configuration", generate_search = "Generate database searches",
-    retrieve_pubmed = "Retrieve PubMed records", validate_database_inputs = "Check database inputs")
+  labels <- c(initialize_project = "Prepare review configuration", prepare_prospero = "Prepare PROSPERO registration",
+    generate_search = "Generate database searches", retrieve_pubmed = "Retrieve PubMed records", validate_database_inputs = "Check database inputs")
   for (name in names(labels)) {
     registry[[name]]$label <- labels[[name]]
-    registry[[name]]$blocked_reason <- "This step needs validated scientific runtime and canonical workflow integration before it can be enabled. Your saved inputs are retained."
+    registry[[name]]$blocked_reason <- "This step is not set up on this computer yet. Your saved inputs are kept; ask your administrator."
   }
   configured <- nzchar(Sys.getenv("SRMA_SCIENTIFIC_RSCRIPT")) && file.exists(Sys.getenv("SRMA_SCIENTIFIC_RSCRIPT")) &&
     nzchar(Sys.getenv("SRMA_SCIENTIFIC_LIBRARY")) && dir.exists(Sys.getenv("SRMA_SCIENTIFIC_LIBRARY"))
@@ -65,16 +72,29 @@ web_registry <- function() {
     registry[[op]]$enabled <- configured
     registry[[op]]$replay_safe <- FALSE
     registry[[op]]$progress <- paste0(registry[[op]]$label,"…")
-    registry[[op]]$blocked_reason <- "Configure the validated scientific runtime and provider credential; saved work is retained."
+    registry[[op]]$blocked_reason <- "This step is not set up yet (analysis software or AI service key missing). Your work is saved; ask your administrator."
   }
+  registry$prepare_prospero$enabled <- configured
+  registry$prepare_prospero$replay_safe <- FALSE
+  registry$prepare_prospero$progress <- "Preparing the PROSPERO registration draft…"
+  registry$prepare_prospero$blocked_reason <- "This step is not set up yet (analysis software missing). Your work is saved; ask your administrator."
   registry$validate_database_inputs$progress <- "Checking database inputs…"
   if(exists("web_b2_operations",mode="function"))for(op in names(web_b2_operations())) {
     label<-gsub("_"," ",op,fixed=TRUE)
     registry[[op]]<-list(enabled=TRUE,replay_safe=FALSE,label=label,progress=paste0(label,"…"))
   }
-  if(exists("web_c1_operations",mode="function"))for(op in names(web_c1_operations()))registry[[op]]<-list(enabled=TRUE,replay_safe=FALSE,label="Run approved analysis and generate figures/tables",progress="Running the approved canonical analysis…")
+  if(exists("web_c1_operations",mode="function"))for(op in names(web_c1_operations()))registry[[op]]<-list(enabled=TRUE,replay_safe=FALSE,label="Run approved analysis and generate figures/tables",progress="Running the approved analysis…")
   if(exists("web_c2_operations",mode="function"))for(op in names(web_c2_operations()))registry[[op]]<-list(enabled=TRUE,replay_safe=FALSE,label=gsub("_"," ",op),progress="Preparing author-review manuscript output…")
-  registry$run_final_qc<-list(enabled=TRUE,replay_safe=TRUE,label="Inspect final scientific consistency",progress="Checking exact manuscript, sources and artifacts…")
+  registry$run_final_qc<-list(enabled=TRUE,replay_safe=TRUE,label="Final consistency check",progress="Checking the manuscript against your data and files…")
+  if(exists("web_r40_operation",mode="function"))
+    registry[[web_r40_operation()]]<-list(enabled=TRUE,replay_safe=FALSE,
+      label="Check numbers and citations",progress="Checking numbers and citations…")
+  if(exists("web_dossier_operations",mode="function"))for(op in names(web_dossier_operations()))
+    registry[[op]]<-list(enabled=TRUE,replay_safe=FALSE,label="Prepare validation files",
+      progress="Preparing the validation files from approved records…")
+  if(exists("web_r40_full_operation",mode="function"))
+    registry[[web_r40_full_operation()]]<-list(enabled=TRUE,replay_safe=TRUE,
+      label="Check the manuscript",progress="Checking the manuscript against your approved data…")
   registry
 }
 web_result <- function(operation, project_id, job_id, status, message, engine_version,
@@ -123,4 +143,8 @@ web_no_file_secrets <- function(path,engine_root) {
     tail<-tail(bytes,max(nchar(secrets,type="bytes")))
   }
   invisible(TRUE)
+}
+
+`%||%` <- function(x, y) {
+  if (is.null(x) || length(x) == 0L) y else x
 }

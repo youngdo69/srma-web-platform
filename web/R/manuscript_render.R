@@ -1,6 +1,45 @@
 # Deterministic presentation of approved values; no statistics or event aggregation.
 web_c2_facts <- function(source,engine) {
- e<-web_c2_defs(engine,38);facts<-list()
+  # How extracted numbers were verified is a reportable methods fact. A single-
+  # reviewer verification (explicitly chosen in the web UI) must reach the
+  # Methods/Limitations drafting as a limitation; independent verification is
+  # the default for rows without a recorded mode.
+  verification_fact <- web_c2_verification_mode_fact(source)
+  if (identical(source$route,"NARRATIVE")) {
+    # No generic numeric-looking AI/evidence table values enter narrative facts.
+    rows <- source$narrative$rows
+    facts <- list()
+    for(r in rows) {
+      if(identical(r$decision,"NOT_REPORTED")) {
+        web_assert(!nzchar(r$fact_id) && !nzchar(r$numeric_summary),
+          "Not-reported narrative result must never create a numeric fact.")
+        next
+      }
+      web_assert(r$decision %in% c("CONFIRMED","CORRECTED") &&
+        nzchar(r$fact_id) && nzchar(r$numeric_summary) &&
+        nzchar(r$verified_by) && nzchar(r$pdf_sha256) &&
+        nzchar(r$source_location),
+        "Unverified numerical narrative data reached the manuscript fact registry.")
+      web_assert(is.null(facts[[r$fact_id]]),"Duplicate narrative numeric fact key.")
+      facts[[r$fact_id]] <- list(value=r$numeric_summary,
+        rendered=r$numeric_summary,version=source$evidence_version,
+        field=paste0("narrative_numeric_reviews.",r$result_id),
+        provenance=list(result_id=r$result_id,study_id=r$study_id,
+          screening_id=r$screening_id,pdf_sha256=r$pdf_sha256,
+          source_digest=r$source_digest,source_location=r$source_location,
+          verified_by=r$verified_by,decision=r$decision))
+    }
+    if(!is.null(verification_fact))facts[["PROCESS.extraction_verification"]]<-verification_fact
+    return(facts)
+  }
+  e<-web_c2_defs(engine,38);facts<-list()
+  if(!is.null(verification_fact))facts[["PROCESS.extraction_verification"]]<-verification_fact
+  g<-source$certainty
+  if(is.list(g) && length(g$entries)) {
+    txt<-paste0("GRADE certainty (approved): ",paste(vapply(g$entries,function(e)paste0(as.character(e$outcome),
+      " = ",as.character(e$certainty)),character(1)),collapse="; "),". Discuss risk of bias and certainty using these ratings.")
+    facts[["PROCESS.certainty_grade"]]<-list(value=txt,rendered=txt,version=source$evidence_version,field="certainty.entries")
+  }
  add<-function(key,value,version,field){if(length(value)==1&&!is.null(value)&&!is.na(value))facts[[key]]<<-list(value=value,rendered=if(is.numeric(value))e$format_num(value) else as.character(value),version=version,field=field)}
  for(v in names(source$analyses)) {
   a<-source$analyses[[v]]
@@ -31,7 +70,30 @@ web_c2_expand <- function(text,x) {
  text
 }
 web_c2_system_blocks <- function(x,engine) {
- e<-web_c2_defs(engine,38);results<-character();methods<-character()
+  if(identical(x$source$route,"NARRATIVE")) {
+    web_assert(identical(x$source$narrative$finalization_scope,
+      "NARRATIVE_ANALYSIS_LOCKED; NOT_CANONICAL_R26"),
+      "Narrative source has not been finalized.")
+    rows <- x$source$narrative$rows
+    lines <- vapply(rows,function(r)paste0(
+      "- ",r$study_label,"; original PDF endpoint: ",r$original_outcome,
+      "; original PDF timepoint: ",
+      if(nzchar(r$reported_timepoint))r$reported_timepoint else "not specified in source",
+      "; Human-approved analysis variable: ",r$common_variable,
+      "; analysis timepoint: ",r$analysis_timepoint,
+      "; PDF location: ",r$source_location,"; result: ",
+      if(identical(r$decision,"NOT_REPORTED"))
+        "not reported (Human PDF check)" else
+        paste0("{{FACT:",r$fact_id,"}}")),character(1))
+    methods <- c("Structured narrative synthesis of Human-confirmed study/outcome/timepoint sets.",
+      "Results originate from saved registered PDFs and exact source-bound Human verification.",
+      "No pooled effect or canonical R/26 statistical inference was performed.")
+    if(isTRUE(x$source$narrative$unresolved_rob))methods <- c(methods,
+      "Risk of bias remains unresolved; this is not an approved publication result.")
+    return(list(Results=paste(lines,collapse="\n\n"),
+      Methods=if(is.null(x$source$statistical_methods))paste(methods,collapse="\n\n")))
+  }
+  e<-web_c2_defs(engine,38);results<-character();methods<-character()
  for(v in names(x$source$analyses)) {
   a<-x$source$analyses[[v]];row<-as.data.frame(Filter(function(v)length(v)==1,a$result$summary),stringsAsFactors=FALSE)
   # Human-approved role/outcome label replaces only an internal engine group identifier.
@@ -45,10 +107,35 @@ web_c2_system_blocks <- function(x,engine) {
  if(length(db))methods<-c(paste("Configured database inputs:",paste(toupper(db),collapse=", "),"."),methods)
  tables<-x$source$evidence$tables
  if(length(tables$Reviewer_1)&&length(tables$Reviewer_1)==length(tables$Reviewer_2)&&all(vapply(seq_along(tables$Reviewer_1),function(i){a<-tables$Reviewer_1[[i]]$.actor;b<-tables$Reviewer_2[[i]]$.actor;!is.null(a)&&!is.null(b)&&a!=b},logical(1))))methods<-c(methods,"Title and abstract eligibility decisions were recorded by independent Human reviewers before conflict resolution.")
- list(Results=paste(results[nzchar(results)],collapse="\n\n"),Methods=paste(unique(methods),collapse="\n\n"))
+ list(Results=paste(results[nzchar(results)],collapse="\n\n"),
+   Methods=if(is.null(x$source$statistical_methods))paste(unique(methods),collapse="\n\n"))
 }
 web_c2_check <- function(x,engine) {
- issues<-character();add<-function(m)issues<<-c(issues,m);e<-web_c2_defs(engine,39);n<-web_c2_defs(engine,40)
+  issues<-character();add<-function(m)issues<<-c(issues,m);e<-web_c2_defs(engine,39);n<-web_c2_defs(engine,40)
+  if(identical(x$source$route,"NARRATIVE")) {
+    nr <- x$source$narrative
+    if(!identical(nr$finalization_scope,"NARRATIVE_ANALYSIS_LOCKED; NOT_CANONICAL_R26") ||
+        !identical(nr$source_version,x$evidence_version))
+      add("Narrative approval/version binding is invalid")
+    if(isTRUE(nr$unresolved_rob)) add("Human-reviewed risk of bias remains pending")
+    rr <- nr$rows
+    if(!length(rr) || anyDuplicated(vapply(rr,function(r)r$result_id,character(1))))
+      add("Narrative result inventory missing or duplicated")
+    for(r in rr) {
+      if(grepl("AUTHOR REQUIRED",r$study_label,fixed=TRUE))
+        add("Study citation/identification needs author completion")
+      if(identical(r$decision,"NOT_REPORTED")) {
+        if(nzchar(r$numeric_summary)||nzchar(r$fact_id))
+          add("Unreported result contains a numeric fact")
+      } else {
+        f <- x$source$facts[[r$fact_id]]
+        if(is.null(f) || !identical(f$rendered,r$numeric_summary) ||
+            !identical(f$provenance$pdf_sha256,r$pdf_sha256) ||
+            !identical(f$provenance$result_id,r$result_id))
+          add("Narrative fact token lacks exact Human/PDF provenance")
+      }
+    }
+  }
  if(!setequal(names(x$sections),web_c2_sections()))add("Required manuscript sections are missing")
  if(!length(x$source$references$records))add("Verified references required")
  refs<-vapply(x$source$references$records,`[[`,character(1),"pmid");allcite<-character()
@@ -92,7 +179,9 @@ web_c2_check <- function(x,engine) {
 web_c2_render <- function(x,engine,strict=TRUE) {
  if(strict)web_assert(web_c2_check(x,engine)$status=="PASS","Resolve manuscript pre-check issues.","INPUT_VALIDATION_FAILED")
  e<-web_c2_defs(engine,39);blocks<-web_c2_system_blocks(x,engine);parts<-c(paste0("# ",x$spec$title))
- for(k in web_c2_sections())parts<-c(parts,paste0("## ",k),blocks[[k]],web_c2_expand(x$sections[[k]]$text %||b2% "[AUTHOR REQUIRED]",x))
+ for(k in web_c2_sections())parts<-c(parts,paste0("## ",k),
+    if(!is.null(blocks[[k]]))web_c2_expand(blocks[[k]],x) else NULL,
+    web_c2_expand(x$sections[[k]]$text %||b2% "[AUTHOR REQUIRED]",x))
  text<-paste(parts,collapse="\n\n");order<-e$extract_pmids(text)
  refs<-setNames(x$source$references$records,vapply(x$source$references$records,`[[`,character(1),"pmid"))
  web_assert(all(order %in% names(refs)),"Unverified reference in manuscript.","CITATION_VALIDATION_FAILED")
@@ -104,4 +193,158 @@ web_c2_render <- function(x,engine,strict=TRUE) {
 
 web_c2_artifact_labels <- function(x) {
  setNames(vapply(seq_along(x$source$artifacts),function(i){a<-x$source$artifacts[[i]];plan<-x$source$analyses[[a$analysis_version]]$plan;paste(if(a$type=="table")"Table" else "Figure",i,"—",plan$role,plan$outcome,plan$timepoint)},character(1)),names(x$source$artifacts))
+}
+
+# Markdown, the numbering map, and the layout data form the render source.
+# The index records stable section labels and version-local paragraph order.
+web_c2_source_index <- function(markdown,layout) {
+  lines<-strsplit(markdown,"\n",fixed=TRUE)[[1L]]
+  headings<-which(grepl("^#{1,6} ",lines))
+  stopifnot(length(headings)>0L,headings[[1L]]==1L)
+  ends<-c(headings[-1L],length(lines)+1L)
+  assets<-c(layout$tables,layout$figures)
+  lapply(seq_along(headings),function(i) {
+    first<-headings[[i]];end<-ends[[i]]
+    title<-sub("^#+ ","",lines[[first]])
+    body<-if(end>first+1L)trimws(paste(lines[seq.int(first+1L,end-1L)],collapse="\n")) else ""
+    blocks<-strsplit(body,"\n[[:blank:]]*\n+",perl=TRUE)[[1L]]
+    list(id=paste0("section-",i),heading=title,level=nchar(sub(" .*", "",lines[[first]])),
+      paragraphs=lapply(seq_along(blocks),function(k) {
+        b<-blocks[[k]]
+        mentions<-regmatches(b,gregexpr("(?i)\\b(?:table|figure) [0-9]+\\b",b,perl=TRUE))[[1L]]
+        linked<-Filter(function(a)any(tolower(a$label) %in% tolower(mentions)),assets)
+        list(id=paste0("section-",i,"-paragraph-",k),sha256=web_c2_hash(b),
+          citations=as.list(web_revision_citations(b)),
+          display_assets=as.list(mentions),asset_ids=lapply(linked,`[[`,"id"))
+      }))
+  })
+}
+
+web_c2_source_layout <- function(assets,out) {
+  label<-function(title)sub("^((?:Table|Figure) [0-9]+).*", "\\1",title,perl=TRUE)
+  tables<-lapply(seq_along(assets$tables),function(i) {
+    tab<-assets$tables[[i]]
+    list(id=paste0("table-",i),label=label(tab$title),title=tab$title,origin=tab$origin,
+      columns=lapply(tab$data,function(col)as.list(as.character(col))))
+  })
+  figures<-lapply(seq_along(assets$figures),function(i) {
+    fig<-assets$figures[[i]]
+    n<-paste0("render-figure-",i,".png")
+    dest<-file.path(out,n)
+    web_assert(file.copy(fig$path,dest),"Cannot freeze the rendered publication figure.")
+    list(id=paste0("figure-",i),file=n,label=label(fig$title),title=fig$title,origin=fig$origin,sha256=web_sha(dest))
+  })
+  list(publication=!is.null(assets),tables=tables,figures=figures)
+}
+
+web_c2_source_write <- function(out,x,layout) {
+  md<-file.path(out,"manuscript.md"); citations<-file.path(out,"citation_map.json")
+  source<-list(schema="SRMA_MANUSCRIPT_SOURCE_V1",source_sha256=x$source_sha256,
+    manuscript_id=x$manuscript_id,evidence_version=x$evidence_version,
+    reference_sha256=x$reference_sha256,markdown_sha256=web_sha(md),citations_sha256=web_sha(citations),
+    sections=web_c2_source_index(web_revision_read_md(md),layout),layout=layout)
+  dest<-file.path(out,"manuscript_source.json")
+  jsonlite::write_json(source,dest,auto_unbox=TRUE,null="null",pretty=TRUE)
+  web_sha(dest)
+}
+
+web_c2_source_read <- function(path,x,md,citations) {
+  web_assert(isTRUE(file.info(path)$size<=20e6),"Canonical manuscript source exceeds its size limit.")
+  a<-jsonlite::read_json(path,simplifyVector=FALSE)
+  web_assert(identical(a$schema,"SRMA_MANUSCRIPT_SOURCE_V1") && identical(a$source_sha256,x$source_sha256) &&
+    identical(a$manuscript_id,x$manuscript_id) && identical(a$evidence_version,x$evidence_version) &&
+    identical(a$reference_sha256,x$reference_sha256) && identical(a$markdown_sha256,web_sha(md)) &&
+    identical(a$citations_sha256,web_sha(citations)) &&
+    identical(web_c2_hash(a$sections),web_c2_hash(web_c2_source_index(web_revision_read_md(md),a$layout))) &&
+    is.logical(a$layout$publication) && length(a$layout$publication)==1L && !is.na(a$layout$publication),
+    "The canonical manuscript source does not match the frozen archive.","ARTIFACT_INTEGRITY_FAILED")
+  a
+}
+
+web_c2_source_assets <- function(layout,files,out) {
+  if(!isTRUE(layout$publication))return(NULL)
+  tables<-lapply(layout$tables,function(tab) {
+    values<-lapply(tab$columns,function(col)vapply(col,function(v)if(is.null(v))NA_character_ else v,character(1)))
+    list(title=tab$title,data=as.data.frame(values,check.names=FALSE),origin=tab$origin)
+  })
+  figures<-lapply(layout$figures,function(fig) {
+    web_assert(grepl("^render-figure-[0-9]+[.]png$",fig$file) && fig$file %in% names(files) &&
+      identical(web_sha(files[[fig$file]]),fig$sha256),"The frozen figure is missing or unverified.")
+    dest<-file.path(out,fig$file)
+    web_assert(file.copy(files[[fig$file]],dest) && identical(web_sha(dest),fig$sha256),"Cannot stage the frozen figure.")
+    list(title=fig$title,path=dest,origin=fig$origin)
+  })
+  list(tables=tables,figures=figures)
+}
+
+web_c2_render_word <- function(markdown,engine,dest,publication_assets=NULL) {
+  markdown<-web_c2_strip_coverage(markdown)
+  production<-is.list(publication_assets)
+  e<-web_c2_defs(engine,41)
+  needed<-c("officer","flextable");web_assert(all(vapply(needed,requireNamespace,logical(1),quietly=TRUE)),"Editable Word dependencies unavailable.","DEPENDENCY_FAILED")
+  doc<-officer::read_docx();styles<-e$available_paragraph_styles(doc);e$style_map<-list(title=e$pick_paragraph_style(styles,c("Title","graphic title","heading 1")),heading1=e$pick_paragraph_style(styles,c("heading 1")),heading2=e$pick_paragraph_style(styles,c("heading 2")),heading3=e$pick_paragraph_style(styles,c("heading 3")),normal=e$pick_paragraph_style(styles,"Normal"))
+  # 9BCD.5: The body contains only cross-references to Tables/Figures.
+  # Actual assets are appended at the very end, AFTER References.
+  in_abstract<-FALSE
+  for(block in web_c2_word_blocks(e,markdown)) {
+    if(identical(block$type,"heading")) {
+      heading<-trimws(as.character(block$text))
+      if(identical(heading,"Abstract"))in_abstract<-TRUE
+      if(identical(heading,"Keywords"))in_abstract<-FALSE
+    }
+    value<-trimws(as.character(block$text %||b2% ""))
+    if(production && in_abstract && !identical(block$type,"heading") &&
+       grepl("^(Background|Methods|Results|Conclusions|Conclusion|PROSPERO):[[:space:]]*",value)) {
+      label<-sub("^([^:]+):.*$","\\1",value)
+      detail<-sub("^[^:]+:[[:space:]]*","",value)
+      doc<-officer::body_add_fpar(doc,officer::fpar(
+        officer::ftext(paste0(label,": "),prop=officer::fp_text(bold=TRUE)),
+        officer::ftext(detail)),style=e$style_map$normal)
+    } else doc<-e$add_manuscript_block(doc,block)
+  }
+  if(production)
+    doc<-web_c2_9e_append_endmatter(doc,publication_assets,e)
+  # Preserve frozen scientific outputs; no recalculation or image manipulation.
+  print(doc,target=dest)
+  if(production)web_c2_9e_format_docx(dest)
+  web_no_file_secrets(dest,engine)
+  invisible(dest)
+}
+
+# Verification mode of every verified extraction record (study and outcome rows).
+web_c2_verification_modes <- function(source) {
+  tables <- (source$evidence %||b2% list())$tables %||b2% list()
+  unlist(lapply(c("Target_Study_Verification","Target_Outcome_Verification"),function(t)
+    lapply(tables[[t]] %||b2% list(),function(r)
+      if(nzchar(as.character(r$.verified_by %||b2% "")))
+        as.character(r$.verification_mode %||b2% "INDEPENDENT") else NULL)),use.names=FALSE)
+}
+
+# Methods sentence on extraction verification: the recorded workflow, and a
+# stated departure when the protocol (data_extraction) planned more reviewers.
+web_c2_extraction_text <- function(source, plan=NULL) {
+  modes <- web_c2_verification_modes(source)
+  if(!length(modes))return("How extracted values were verified is not recorded in the project evidence.")
+  n <- length(modes); single <- sum(modes=="SINGLE_REVIEWER")
+  planned <- suppressWarnings(as.integer(plan$reviewers %||b2% NA))
+  text <- if(single==n) paste0("All ",n," verified extraction records were verified by the same reviewer who entered them; ",
+      "no independent second reviewer was involved.")
+    else if(single>0L) paste0(single," of ",n," verified extraction records were verified by the same reviewer who entered them; ",
+      "the remaining ",n-single," were verified by a second, independent reviewer.")
+    else paste0("All ",n," verified extraction records were verified by a second, independent reviewer.")
+  if(single>0L && isTRUE(planned>=2L))
+    text <- paste0(text," This departs from the protocol, which planned independent extraction by ",planned,
+      " reviewers, and is reported as a limitation.")
+  text
+}
+
+web_c2_verification_mode_fact <- function(source) {
+  modes <- web_c2_verification_modes(source)
+  if(!length(modes))return(NULL)
+  single <- sum(modes=="SINGLE_REVIEWER")
+  text <- if(single>0L) paste0("Extraction verification: ",single," of ",length(modes),
+    " verified extraction records were verified by the same person who extracted them",
+    " (single-reviewer verification; no independent second reviewer). Report this in Methods and as a limitation.")
+    else paste0("Extraction verification: all ",length(modes)," verified extraction records were verified by a second, independent reviewer.")
+  list(value=text,rendered=text,version=source$evidence_version,field="evidence.verification_mode")
 }

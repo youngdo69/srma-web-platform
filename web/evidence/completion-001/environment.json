@@ -2,13 +2,13 @@
   "current_R": "4.3.3",
   "required_R": "4.6.1",
   "locked_packages": 106,
-  "configured_scientific_runner_present": false,
-  "configured_scientific_library_present": false,
+  "configured_scientific_runner_present": true,
+  "configured_scientific_library_present": true,
   "provider_credential_present": false,
   "development_namespace_inventory": {
     "renv": {
-      "namespace_available": false,
-      "version": null
+      "namespace_available": true,
+      "version": "1.3.1"
     },
     "rentrez": {
       "namespace_available": false,
@@ -19,16 +19,16 @@
       "version": null
     },
     "httr2": {
+      "namespace_available": true,
+      "version": "1.1.2"
+    },
+    "officer": {
       "namespace_available": false,
       "version": null
     },
-    "officer": {
-      "namespace_available": true,
-      "version": "0.6.4"
-    },
     "flextable": {
-      "namespace_available": true,
-      "version": "0.9.4"
+      "namespace_available": false,
+      "version": null
     },
     "yaml": {
       "namespace_available": true,
@@ -48,15 +48,15 @@
     },
     "stringr": {
       "namespace_available": true,
-      "version": "1.5.1"
+      "version": "1.6.0"
     },
     "digest": {
       "namespace_available": true,
       "version": "0.6.34"
     },
     "openxlsx": {
-      "namespace_available": false,
-      "version": null
+      "namespace_available": true,
+      "version": "4.2.8.1"
     }
   },
   "renv_synchronization": "NOT_EXECUTED: canonical isolated runtime unavailable",

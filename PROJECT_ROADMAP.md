@@ -1,3 +1,37 @@
+# PM Governance Rule — 2026-11-24
+
+Manage Universal Software Development and Project-specific Scientific Validation
+as independent work. The software acceptance and Release Candidate criteria are
+verified behavior, reproducibility, integrity, and the applicable operational
+checks. Track each manuscript's completion and submission readiness in its own
+research project. Use its existing Web workflow and Human Decision
+processes for Protocol, search evidence, Study Selection, Outcome, RoB, GRADE,
+R/40 Scientific QC, and final Manuscript Approval. Preserve researcher authority
+over scientific judgments and record those decisions with verifiable provenance.
+
+Change Toolkit code only for an objectively reproduced shared software defect
+or a reusable feature requirement explicitly approved by the PM. Each new
+development proposal must describe the reproducible defect or feature need,
+the limitation of the existing implementation, applicability across projects,
+the minimum code change, the targeted test using a project-neutral fixture,
+and the expected AI, API, and validation costs. Preserve approved Scientific R
+calculations, Canonical Data, Versions, Provenance, and Human Decisions. Keep
+validation scoped to the affected behavior and avoid unnecessary repeat tests,
+full pipeline reruns, and project-specific hardcoding. Paid AI calls require
+explicit approval.
+
+# PM Universal Toolkit development policy — 2026-11-23
+
+- Preserve the reusable P5-UX Evidence Mapping, Human Confirmation, version and checksum validation, approval history, and fail-closed behavior.
+- Scope new Toolkit work to behavior that multiple independent SR-MA projects can reuse. Select applicable behavior from each project's protocol, configuration, and canonical evidence. Keep disease, study design, intervention, outcome, study identity, and PDF page values in project inputs.
+- Investigate a defect observed in one project as a Toolkit task only when its cause lies in shared architecture. Fix the shared cause and verify the affected behavior with a project-neutral fixture.
+- Handle interpretation of individual papers, verification of individual PDF pages, and assessment of outcome eligibility in the researcher's project review. End development and repeat validation centered on these individual items.
+- Preserve canonical approvals and scientific provenance. Keep Human input, AI calls, code changes, and validation runs to the minimum required for the shared behavior.
+
+# RC28.25.9BCD.6.3.11 authorization — 2026-11-21
+
+The feature-branch follow-up to the verified RC28.25.9BCD.6.3.10 stable checkpoint is limited to approved canonical evidence reuse and the Final QC review interface. Preserve the scientific engine, existing approvals and release gates. This task does not advance reference-review or deployment phases.
+
 # PM WEB-015/016/017 authorization — 2026-09-30
 
 WEB-015 through WEB-017 are authorized as the final Web-platform hardening, beta-integration and production-release sequence. Optimize for a user-friendly Web service and minimal repeat validation. The canonical scientific engine is treated as the established source of truth and is not broadly retested; only Web changes receive targeted validation. Final delivery will be a complete integrated source archive plus Git bundle.
@@ -39,7 +73,9 @@ The objective of this project is to develop a reusable, reproducible, and user-f
 
 The current systematic review on SGLT2 inhibitors in patients undergoing cardiac surgery will serve as the reference implementation.
 
-The project must first complete one real systematic review and meta-analysis from beginning to end before full universalization and frontend development.
+The reference review supplies workflow examples and requirements. Software
+development and release decisions use the software acceptance criteria, while
+the reference manuscript follows its own scientific review and approval process.
 
 ---
 
@@ -47,11 +83,11 @@ The project must first complete one real systematic review and meta-analysis fro
 
 This project follows a hybrid development strategy:
 
-1. Complete the current SGLT2 inhibitor–cardiac surgery systematic review and meta-analysis as a working reference implementation.
+1. Advance the reference systematic review through its Scientific Workflow and Human Decision processes.
 2. Introduce only the minimum configuration layer needed to prevent further topic-specific hardcoding.
 3. Expand the configuration schema gradually as real workflow requirements emerge.
-4. Universalize the complete workflow only after the current review reaches final manuscript completion.
-5. Validate the universal harness using a second, methodologically different review topic.
+4. Universalize supported workflows as shared requirements and verification evidence become available.
+5. Validate the universal harness with methodologically different, representative project fixtures.
 6. Develop the user-facing frontend only after the configuration schema and pipeline are stable.
 
 The project must not attempt premature full universalization before the complete SR-MA workflow has been tested.
@@ -60,7 +96,8 @@ The project must not attempt premature full universalization before the complete
 
 ## 3. Authoritative Development Sequence
 
-The required development order is:
+Use the phases below to track software prerequisites. Phase 2 tracks the
+reference project's scientific work and can proceed alongside software phases.
 
 ### Phase 1 — Minimal Configuration Layer
 
@@ -103,11 +140,11 @@ The required development order is:
 
 ### Phase 4 — Cross-Topic Validation
 
-31. Select a second SR-MA topic that differs meaningfully from the reference review.
+31. Select a representative project configuration and fixture that differ meaningfully from the reference workflow.
 32. Create a new project configuration without changing generic R code.
-33. Run the complete pipeline with the second topic.
+33. Verify the supported software workflow with the second configuration and fixture.
 34. Document failures, assumptions, and topic-specific dependencies.
-35. Revise the harness until both topics run successfully.
+35. Resolve reproduced shared defects and verify the affected routes with project-neutral targeted tests.
 
 ### Phase 5 — Frontend Development
 
@@ -141,9 +178,10 @@ The required development order is:
 
 ---
 
-## 4. Current Project Status
+## 4. Reference Review Snapshot
 
-The project is currently in the reference-review implementation phase.
+This snapshot records the early reference-review workflow. Consult
+`PROJECT_STATUS.md` for the current software and project validation status.
 
 Completed or substantially developed:
 
@@ -208,9 +246,10 @@ Do not overdesign the configuration schema based on hypothetical future requirem
 
 ## 7. Development Rules
 
-### 7.1 Do Not Skip the Reference Implementation
+### 7.1 Preserve the Reference Workflow
 
-Do not pause the current review to build the complete universal frontend or complete universal configuration schema.
+Preserve the reference review's approved workflow and data while independent
+Toolkit development and software validation proceed.
 
 ### 7.2 Prevent New Hardcoding
 
@@ -240,11 +279,8 @@ The multi-agent screening approach is deferred and is not part of the current pr
 
 ### 7.5 Avoid Premature Frontend Development
 
-Do not build the final Shiny frontend until:
-
-* the reference manuscript is complete
-* the configuration schema is stable
-* a second topic has been tested
+Base final Shiny frontend scope on a stable configuration schema and verified
+behavior across representative project fixtures.
 
 ### 7.6 Maintain Backward Compatibility
 
@@ -275,7 +311,7 @@ When development choices conflict, use this priority order:
 1. Scientific validity
 2. Reproducibility
 3. Protection against erroneous study exclusion or data loss
-4. Completion of the current reference SR-MA
+4. Continuity of approved research workflows
 5. Maintainability
 6. Reusability
 7. Automation
@@ -291,7 +327,7 @@ The project will be considered a universal SR-MA harness only when:
 
 1. A new review project can be initialized without editing generic R scripts.
 2. Topic-specific information is supplied through configuration or structured frontend input.
-3. At least two substantially different SR-MA topics complete the workflow successfully.
+3. At least two substantially different SR-MA project configurations pass the supported software workflow using representative fixtures or approved study inputs.
 4. Database-specific search strategies can be generated and validated.
 5. Records can be imported, standardized, merged, and deduplicated.
 6. Screening and full-text review workbooks can be generated.
@@ -310,10 +346,10 @@ Before generating, editing, or refactoring project code:
 
 1. Read this file.
 2. Identify the current development phase.
-3. Do not advance to a later phase unless the required earlier phase is complete or the user explicitly directs otherwise.
+3. Apply the prerequisites for the relevant software phase and track project scientific milestones independently.
 4. Preserve the current reference-review workflow.
 5. Do not introduce unnecessary abstractions.
-6. Do not replace working human-review steps with AI-agent decisions unless explicitly requested.
+6. Preserve researcher authority over scientific judgments. Use automation to support and record those judgments.
 7. Clearly identify any proposed change that alters filenames, directories, schemas, or downstream compatibility.
 8. When suggesting a next task, align it with the authoritative development sequence in this document.
 

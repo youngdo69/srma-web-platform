@@ -14,7 +14,7 @@ shiny::testServer(web_app(s), {
  project<-DBI::dbGetQuery(con,"SELECT id FROM projects")$id
  version<-DBI::dbGetQuery(con,"SELECT id FROM project_versions")$id
  session$setInputs(project=project,version=version);session$flushReact()
- stopifnot(grepl("Synthetic UI review",output$overview),grepl("Current Action",output$workspace_ui$html))
+ stopifnot(!grepl("Current Action|Project Overview|Workflow Progress",output$workspace_ui$html))
  session$setInputs(edit=1);session$flushReact()
  session$setInputs(title="Edited synthetic UI review",save=2);session$flushReact()
  stopifnot(DBI::dbGetQuery(con,"SELECT COUNT(*) AS n FROM project_versions")$n==2L,

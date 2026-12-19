@@ -341,6 +341,7 @@ mime_type_for_file <- function(path) {
 source("R/utils/config_utils.R")
 source("R/utils/path_utils.R")
 source("R/utils/llm_provider_utils.R")
+source("R/utils/publication_forest.R")
 
 load_project_env(".env")
 
@@ -3832,62 +3833,82 @@ run_pooled_analysis <- function(
     "forest_plot.pdf"
   )
 
-  grDevices::pdf(
-    forest_file,
-    width = 8.5,
-    height = max(
-      6,
-      2.8 +
-        0.45 *
-          nrow(
-            analysis_data
-          )
-    )
+  # Manuscript figure: publication layout (R/utils/publication_forest.R),
+  # drawn from the same yi/sei and checked against the fitted model. A PNG
+  # twin lets the Word manuscript embed it. If it cannot be drawn exactly,
+  # the plain metafor plot below is kept (PDF only, as before).
+  publication_drawn <- srma_publication_forest(
+    yi = analysis_data$yi,
+    sei = analysis_data$sei,
+    study_labels = labels,
+    measure = measure,
+    data = analysis_data,
+    model = fitted_model,
+    files = c(forest_file, sub("[.]pdf$", ".png", forest_file)),
+    title = safe_chr(state$purpose),
+    arm_labels = srma_forest_arm_labels(config, analysis_data),
+    prediction = (model_k >= 5L)
   )
 
-  if (
-    is_ratio_measure(
-      measure
-    )
-  ) {
-
-    metafor::forest(
-      fitted_model,
-      atransf = exp,
-      xlab = measure,
-      slab = labels,
-      header = c(
-        "Study",
-        measure
-      ),
-      addpred = (
-        model_k >= 5L
+  if (!publication_drawn) {
+    unlink(sub("[.]pdf$", ".png", forest_file))
+    grDevices::pdf(
+      forest_file,
+      width = 8.5,
+      height = max(
+        6,
+        2.8 +
+          0.45 *
+            nrow(
+              analysis_data
+            )
       )
     )
 
-  } else {
-
-    metafor::forest(
-      fitted_model,
-      xlab = measure,
-      slab = labels,
-      header = c(
-        "Study",
+    if (
+      is_ratio_measure(
         measure
-      ),
-      addpred = (
-        model_k >= 5L
+      )
+    ) {
+
+      metafor::forest(
+        fitted_model,
+        atransf = exp,
+        xlab = measure,
+        slab = labels,
+        header = c(
+          "Study",
+          measure
+        ),
+        addpred = (
+          model_k >= 5L
+        )
+      )
+
+    } else {
+
+      metafor::forest(
+        fitted_model,
+        xlab = measure,
+        slab = labels,
+        header = c(
+          "Study",
+          measure
+        ),
+        addpred = (
+          model_k >= 5L
+        )
+      )
+    }
+
+    graphics::title(
+      main = safe_chr(
+        state$purpose
       )
     )
+
+    grDevices::dev.off()
   }
-
-  graphics::title(
-    main = safe_chr(
-      state$purpose
-    )
-  )
-
-  grDevices::dev.off()
 
   model_output_file <- file.path(
     state$result_directory,

@@ -590,6 +590,7 @@ project_id <- safe_chr(
     config,
     c(
       "project.id",
+      "project.project_id",
       "project_id"
     ),
     basename(repo_root)
@@ -2728,24 +2729,34 @@ if (nrow(numeric_sentences) == 0L) {
 # 9. Semantic map of numeric claims to canonical facts
 # ============================================================
 
-facts_prompt <- apply(
-  canonical_facts,
-  1,
-  function(row) {
+# Each source line is listed once and referenced by ID. A results-block line
+# (for example a wide table row) can yield dozens of facts; repeating the full
+# line for every fact multiplies the prompt size without adding information.
+fact_source_text <- as.character(canonical_facts$source_text)
+fact_source_text[is.na(fact_source_text)] <- ""
+fact_sources <- unique(fact_source_text)
+fact_source_ids <- sprintf("S%04d", seq_along(fact_sources))
+
+facts_prompt <- vapply(
+  seq_len(nrow(canonical_facts)),
+  function(i) {
     paste0(
-      row[["fact_id"]],
+      canonical_facts$fact_id[[i]],
       " | group=",
-      row[["analysis_group"]],
+      canonical_facts$analysis_group[[i]],
       " | metric=",
-      row[["metric"]],
+      canonical_facts$metric[[i]],
       " | value=",
-      row[["canonical_value"]],
-      row[["unit"]],
-      " | source_text=",
-      row[["source_text"]]
+      format(canonical_facts$canonical_value[[i]]),
+      if (is.na(canonical_facts$unit[[i]])) "" else canonical_facts$unit[[i]],
+      " | source=",
+      fact_source_ids[[match(fact_source_text[[i]], fact_sources)]]
     )
-  }
+  },
+  character(1)
 )
+
+fact_sources_prompt <- paste0(fact_source_ids, " | ", fact_sources)
 
 sentences_prompt <- if (
   nrow(numeric_sentences) > 0L
@@ -2781,9 +2792,14 @@ numeric_system <- paste(
 numeric_user <- paste0(
   "PROJECT TITLE:\n",
   project_title,
-  "\n\nCANONICAL FACTS:\n",
+  "\n\nCANONICAL FACTS (source=ID refers to SOURCE LINES below):\n",
   paste(
     facts_prompt,
+    collapse = "\n"
+  ),
+  "\n\nSOURCE LINES:\n",
+  paste(
+    fact_sources_prompt,
     collapse = "\n"
   ),
   "\n\nMANUSCRIPT SENTENCES WITH NUMBERS:\n",

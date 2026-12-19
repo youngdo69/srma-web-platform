@@ -1,0 +1,15 @@
+{
+  "description": "Models and prices offered in the app for the paid R/40 manuscript check. Prices are in micro-USD per million tokens. Edited by the operator only; the browser never supplies prices. prompt_cache_retention (optional, in_memory or 24h) keeps the provider's prompt cache longer for re-checks; gpt-5.5 supports 24h with no cache-write charge (OpenAI prompt-caching guide, read 2026-12-06).",
+  "rate_source": "OpenAI API pricing page (https://developers.openai.com/api/docs/pricing), gpt-5.5 rows for prompts under 272K tokens, fetched 2026-12-06",
+  "models": [
+    {
+      "model": "gpt-5.5-2026-04-23",
+      "label": "GPT-5.5",
+      "context_tokens": 1050000,
+      "max_output_tokens": 32000,
+      "prompt_cache_retention": "24h",
+      "standard": {"input": 5000000, "cached_input": 500000, "output": 30000000},
+      "flex": {"input": 2500000, "cached_input": 250000, "output": 15000000}
+    }
+  ]
+}

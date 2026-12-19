@@ -111,6 +111,22 @@ slugify <- function(x) {
 
 normalize_key <- function(x) slugify(x)
 
+# File-name slug only (matching keys keep the full slugify). Same length rule as
+# safe_file_component() in R/26-R/28: over 48 characters -> 39-character prefix
+# + 8-hex md5 of the full slug, so publication paths stay under Windows MAX_PATH.
+file_slug <- function(x) {
+  x <- slugify(x)
+  long <- !is.na(x) & nchar(x) > 48L
+  if (any(long)) {
+    x[long] <- paste0(
+      sub("[_.-]+$", "", substr(x[long], 1L, 39L)),
+      "_",
+      substr(vapply(x[long], digest::digest, character(1), algo = "md5", serialize = FALSE), 1L, 8L)
+    )
+  }
+  x
+}
+
 unique_nonblank <- function(x) {
   x <- trimws(as.character(x))
   unique(x[!is.na(x) & nzchar(x)])
@@ -984,7 +1000,7 @@ for (i in seq_len(nrow(r27_registry))) {
 
       output_base <- file.path(
         figures_dir,
-        paste0("forest_", slugify(analysis_group))
+        paste0("forest_", file_slug(analysis_group))
       )
 
       target_pdf <- paste0(output_base, ".pdf")
@@ -1135,7 +1151,7 @@ for (summary_path in additional_summary_files) {
 
       source_pdf <- file.path(workspace, "forest_plot.pdf")
       source_png <- file.path(workspace, "forest_plot.png")
-      target_base <- file.path(figures_dir, paste0("forest_additional_", slugify(analysis_group)))
+      target_base <- file.path(figures_dir, paste0("forest_additional_", file_slug(analysis_group)))
       target_pdf <- paste0(target_base, ".pdf")
       target_png <- paste0(target_base, ".png")
 

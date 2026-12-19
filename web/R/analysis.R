@@ -19,6 +19,15 @@ web_c1_evidence <- function(con,settings,actor,project_id,version_id,current=TRU
  if(current)web_c1_current(con,project_id,version_id)
  c
 }
+# The analysis timepoint of a web-harmonized set is the Human Step 3 decision
+# (harmonized_analysis_window). Each paper keeps its own reported timepoint in
+# final_timepoint, so requiring those to be identical blocked every multi-study
+# pool whose papers worded the window differently. Legacy sets without a
+# complete harmonized window keep the previous final_timepoint rule.
+web_c1_analysis_timepoints <- function(d) {
+  w<-if("harmonized_analysis_window" %in% names(d))as.character(d$harmonized_analysis_window) else character()
+  if(length(w)==nrow(d)&&nrow(d)>0L&&all(!is.na(w)&nzchar(trimws(w))))trimws(w) else d$final_timepoint
+}
 web_c1_catalog <- function(con,settings,actor,project_id,version_id) {
  c<-web_c1_evidence(con,settings,actor,project_id,version_id);root<-c$version$root
  m<-web_c1_csv(file.path(root,"data/processed/meta_analysis_ready/meta_analysis_manifest.csv"))
@@ -27,6 +36,10 @@ web_c1_catalog <- function(con,settings,actor,project_id,version_id) {
  parents$label<-character(nrow(parents));keep<-logical(nrow(parents))
  for(i in seq_len(nrow(parents))){px<-web_c1_context(con,settings,actor,project_id,parents$version_id[i])$packet;keep[i]<-px$plan$role %in% c("PRIMARY","SECONDARY");parents$label[i]<-paste("Version",parents$version[i],px$plan$role,px$plan$outcome,px$plan$timepoint)}
  parents<-parents[keep,,drop=FALSE]
+ # Prefill the plan timepoint with the harmonized analysis window when uniform.
+ for(i in seq_len(nrow(m))){rel<-file.path("data/processed/meta_analysis_ready",basename(m$dataset_file[i]))
+  tp<-unique(web_c1_analysis_timepoints(web_c1_csv(web_inside(file.path(root,rel),root))))
+  if(length(tp)==1L&&nzchar(tp))m$timepoint[i]<-tp}
  list(groups=m,group_rows=group_rows,parents=parents,methods=web_c1_methods(),rows=web_b2_table(c$packet$tables$Target_Outcome_Verification),evidence_version=version_id)
 }
 web_c1_context <- function(con,settings,actor,project_id,version_id,current=FALSE) {
@@ -43,6 +56,11 @@ web_c1_save <- function(con,settings,actor,project_id,parent_version,root,x,job_
  web_tx(con,function(){
   web_exec(con,"UPDATE projects SET title=title WHERE id=?p",p=project_id)
   web_c1_current(con,project_id,x$evidence_version)
+  if(identical(x$stage,"RESULT") && !is.null(job_id)) {
+   previous<-web_query(con,paste0("SELECT version_id FROM analysis_versions WHERE project_id=?p ",
+     "AND parent_version_id=?v AND source_job_id=?j AND stage='RESULT'"),p=project_id,v=parent_version,j=job_id)
+   if(nrow(previous)==1L)return(list(project_id=project_id,version_id=previous$version_id))
+  }
   v<-web_import_project(con,settings,actor,p$workspace_id,root,configuration_only=TRUE,transaction=function(con,f)f())
   web_assert(v$project_id==project_id,"Analysis project changed.")
   web_exec(con,"INSERT INTO analysis_versions VALUES(?v,?p,?a,?parent,?e,?related,?stage,?hash,?job,?actor,?now)",v=v$version_id,p=project_id,a=x$analysis_id,parent=parent_version,e=x$evidence_version,related=x$plan$parent_version %||b2% NA_character_,stage=x$stage,hash=web_c1_hash(x$plan),job=job_id %||b2% NA_character_,actor=actor,now=web_now())
@@ -74,7 +92,7 @@ web_c1_plan <- function(con,settings,actor,project_id,version_id,spec) {
  studies<-vapply(rows,function(a)a$study_id %||b2% "",character(1));web_assert(all(nzchar(studies))&&!anyDuplicated(studies),"Resolve dependent or overlapping reports before pooling.","USER_ACTION_REQUIRED")
  rob<-web_c1_csv(file.path(root0,"results/risk_of_bias/rob_final_combined.csv"));web_assert(all(d$screening_id %in% rob$screening_id),"Some selected reports lack Human-reviewed risk of bias.")
  for(k in c("outcome","timepoint","design")) {
-  values<-switch(k,outcome=d$outcome_name,timepoint=d$final_timepoint,design=d$design_class)
+  values<-switch(k,outcome=d$outcome_name,timepoint=web_c1_analysis_timepoints(d),design=d$design_class)
   web_assert(length(values)>0&&all(!is.na(values)&nzchar(values))&&length(unique(values))==1&&identical(unique(values),spec[[k]]),paste("Resolve inconsistent",k,"in the evidence before analysis."),"USER_ACTION_REQUIRED")
  }
  measures<-unique(d$final_effect_measure);web_assert(length(measures)==1&&measures %in% c("RR","OR","HR","RD","MD","SMD")&&identical(measures,m$effect_measure),"Effect measures need Human reconciliation.")

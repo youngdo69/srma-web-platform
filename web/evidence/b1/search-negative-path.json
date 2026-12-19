@@ -1,6 +1,6 @@
 {
-  "web_test_R": "R version 4.3.3 (2024-02-29)",
-  "scientific_runtime": "R version 4.6.1 (2026-06-24)",
+  "web_test_R": "R version 4.3.3 (2024-02-29 ucrt)",
+  "scientific_runtime": "R version 4.6.1 (2026-06-24 ucrt)",
   "synthetic_terms": true,
   "provider": "openai",
   "credential_available_in_operator_environment": false,
@@ -12,11 +12,16 @@
   "downloaded_records": 0,
   "generation_provenance": {
     "input_hashes": {
-      "config/project_config.yml": "4dcdf67b60a89eb2c4c464852fac4484eab468db25b5525e707d0f8e564f241c",
-      "config/search_terms.yml": "c6444d383823b7d394903bf85627775c7bd9f735c6b7945c0822d4296dae985c",
-      "search_strategies/pubmed_search.txt": "4043179674b494a851b6d79c2ef99af2cc26f5b9ab9bc3bdcdfc7c4821a9a551"
+      "config/project_config.yml": "72a705031836a8e6fa18c528b18138cad7e5094fda3c97f63f7ad04f7ae96cae",
+      "config/search_terms.yml": "f36dbc4aafd0dbbc0b5a5a4ba898d5495642af01c94276e692938e934fd56c80",
+      "search_strategies/pubmed_search.txt": "6abe30023cf0a69fdd88684640daefe6ff46415df9518137ef182913fc43099d"
     },
-    "engine_script_sha256": "4b21e496311d7a82aa151403753472c2cdacf68387651a9fcf4bd4d6a56d3d20",
-    "R": "R version 4.6.1 (2026-06-24)"
+    "engine_script_sha256": "2e94f5672d085c327449d890edd343a16c01d027bf914c9bc663b1c9f82f9f55",
+    "search_quality": "REVIEW_REQUIRED",
+    "query_sha256": "36ab1b91bc986f57650c13cafda6792b384a3bfd63a9295caab61b78a3816cd2",
+    "query_md5": "593029099aae61536792642da7fed4c9",
+    "R": "R version 4.6.1 (2026-06-24 ucrt)",
+    "web_overlay_sha256": "0ac94330dca5301bf13d6bb4e0758f5b5795fb5e8d2f3f402b7ad915bfbf5d2a",
+    "web_overlay_release": "RC28.19_PDF_DISCOVERY_SIMPLE_UI"
   }
 }

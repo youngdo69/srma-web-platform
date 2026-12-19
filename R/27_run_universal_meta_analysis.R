@@ -131,7 +131,24 @@ safe_file_component <- function(x) {
     ""
   )
 
-  tolower(x)
+  x <- tolower(x)
+
+  # Cap the length (Windows MAX_PATH, 260 characters): a long analysis label
+  # keeps a readable prefix plus a stable hash of the full slug, so distinct
+  # groups stay distinct. R/26, R/27 and R/28 must apply the identical rule.
+  long <- !is.na(x) & nchar(x) > 48L
+  if (any(long)) {
+    x[long] <- paste0(
+      sub("[_.-]+$", "", substr(x[long], 1L, 39L)),
+      "_",
+      substr(
+        vapply(x[long], digest::digest, character(1), algo = "md5", serialize = FALSE),
+        1L, 8L
+      )
+    )
+  }
+
+  x
 }
 
 first_existing_column <- function(data, candidates) {
@@ -279,6 +296,7 @@ value_from_candidates <- function(data, candidates) {
 
 source("R/utils/config_utils.R")
 source("R/utils/path_utils.R")
+source("R/utils/publication_forest.R")
 
 config <- load_project_config(
   "config/project_config.yml",
@@ -886,6 +904,9 @@ make_study_labels <- function(data) {
       "citation",
       "author_year",
       "study_name",
+      # Human-assigned report-to-study ID (e.g. "Author 2026"); preferred over
+      # the internal screening record ID for publication figures.
+      "study_id",
       "screening_id"
     )
   )
@@ -1555,55 +1576,98 @@ run_one_group <- function(manifest_row) {
     file = model_text_file
   )
 
-  grDevices::pdf(
-    forest_file,
-    width = 8.5,
-    height = max(
-      6,
-      2.5 +
-        0.45 * nrow(
-          analysis_data
-        )
-    )
-  )
+  # The same forest plot is drawn to PDF (canonical) and PNG. The PNG lets the
+  # Word manuscript embed the figure without an external PDF renderer
+  # (pdftoppm), which is usually absent on researcher PCs.
+  draw_forest <- function() {
+    if (is_ratio_measure(measure)) {
 
-  if (is_ratio_measure(measure)) {
+      metafor::forest(
+        model,
+        atransf = exp,
+        xlab = measure,
+        slab = analysis_data$study_label_for_meta,
+        header = c(
+          "Study",
+          measure
+        ),
+        addpred = TRUE
+      )
 
-    metafor::forest(
-      model,
-      atransf = exp,
-      xlab = measure,
-      slab = analysis_data$study_label_for_meta,
-      header = c(
-        "Study",
-        measure
-      ),
-      addpred = TRUE
-    )
+    } else {
 
-  } else {
+      metafor::forest(
+        model,
+        xlab = measure,
+        slab = analysis_data$study_label_for_meta,
+        header = c(
+          "Study",
+          measure
+        ),
+        addpred = TRUE
+      )
+    }
 
-    metafor::forest(
-      model,
-      xlab = measure,
-      slab = analysis_data$study_label_for_meta,
-      header = c(
-        "Study",
-        measure
-      ),
-      addpred = TRUE
+    # Readable title: the outcome part of the analysis group without the
+    # internal "role__" prefix and the "| timepoint | measure | role" suffix.
+    title_outcome <- trimws(sub(" [|].*$", "", sub("^[a-z]+__", "", group_name)))
+    if (!nzchar(title_outcome)) title_outcome <- group_name
+    graphics::title(
+      main = paste0(
+        title_outcome,
+        "\n",
+        role
+      )
     )
   }
 
-  graphics::title(
-    main = paste0(
-      group_name,
-      "\n",
-      role
-    )
+  # Manuscript figure: publication layout (R/utils/publication_forest.R),
+  # drawn from the same yi/sei and checked against the canonical model.
+  # If it cannot be drawn exactly, the plain metafor plot is kept.
+  forest_png <- sub("[.]pdf$", ".png", forest_file)
+  title_outcome_pub <- trimws(sub(" [|].*$", "", sub("^[a-z]+__", "", group_name)))
+  if (!nzchar(title_outcome_pub)) title_outcome_pub <- group_name
+
+  publication_drawn <- srma_publication_forest(
+    yi = analysis_data$yi,
+    sei = analysis_data$sei,
+    study_labels = analysis_data$study_label_for_meta,
+    measure = measure,
+    data = data,
+    model = model,
+    files = c(forest_file, forest_png),
+    title = paste0(title_outcome_pub, "\n", role),
+    arm_labels = srma_forest_arm_labels(config, data),
+    prediction = TRUE
   )
 
-  grDevices::dev.off()
+  if (!publication_drawn) {
+    grDevices::pdf(
+      forest_file,
+      width = 8.5,
+      height = max(
+        6,
+        2.5 +
+          0.45 * nrow(
+            analysis_data
+          )
+      )
+    )
+
+    draw_forest()
+    grDevices::dev.off()
+
+    forest_height <- max(
+          6,
+          2.5 +
+            0.45 * nrow(
+              analysis_data
+            )
+        )
+    grDevices::png(forest_png, width = 8.5, height = forest_height, units = "in", res = 200)
+    draw_forest()
+    grDevices::dev.off()
+  }
 
   summary_row
 }
