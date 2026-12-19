@@ -1,6 +1,6 @@
 # Network Meta-Analysis (NMA) — Implementation Plan
 
-Status: **APPROVED by the PM on 2026-12-19** (all recommendations in §10). Phase 0 is done (§11). Benchmark papers chosen (§12). Phase 1 is done (§13), including the Cipriani 2018 benchmark (§14). Phase 2 is done (§15). Phase 3 is done (§16). Phase 4 is done (§17). Phase 5 is next (needs PM decision 4).
+Status: **APPROVED by the PM on 2026-12-19** (all recommendations in §10). Phase 0 is done (§11). Benchmark papers chosen (§12). Phase 1 is done (§13), including the Cipriani 2018 benchmark (§14). Phase 2 is done (§15). Phase 3 is done (§16). Phase 4 is done (§17). Phase 5 (Linde 2015 replication, Decision 4) is in progress: pilot first (§12.5).
 Workspace: `SRMA-Web-Platform_nma` (branch `feature/nma`). The pairwise copy `SRMA-Web-Platform_modify` stays the stable reference.
 Date: 2026-12-19.
 
@@ -189,7 +189,7 @@ The PM approved all recommendations:
 - Decision 3: third-arm extraction in the web layer.
 - Decision 5: researcher-recorded certainty per comparison.
 
-Decision 4, the real NMA question for Phase 5, is still open. It is asked before Phase 5.
+Decision 4 (recorded 2026-12-19): Phase 5 replicates benchmark ② Linde 2015 through the web app. The PM approved the AI extraction cost of a 3–5 study pilot first; the cost of the full replication is estimated from the pilot and approved separately.
 
 ## 11. Phase 0 result (2026-12-19)
 
@@ -289,7 +289,17 @@ Used as a list of what a complete NMA report contains. Only the structure is use
 
 ### 12.5 Phase 5 candidates
 
-Decision 4 is still open. A replication of ② or ③ through the web app is one option. It would use the paper's own included studies and compare the toolkit's results with the published ones. It needs PM approval of the topic and of the AI extraction cost, as in §6.
+Decision 4: ② Linde 2015 replication (PM, 2026-12-19).
+
+**Pilot (approved: AI cost of 3–5 studies).** Included studies whose full text is open in PubMed Central:
+
+| Linde id | Study | Arms in the NMA | Full text |
+|---|---|---|---|
+| 24 | Mynors-Wallis 1995, BMJ (PMID 7873952) | TCA vs placebo (the problem-solving arm is not part of the network) | PMC2548821 |
+| 31 | Hollyman 1988, J R Coll Gen Pract (PMID 3076905) | TCA vs placebo | PMC1711591 |
+| 55 | Philipp 1999, BMJ (PMID 10591711) | TCA vs hypericum vs placebo (three arms) | PMC28296 |
+
+Blashki 1971 (PMC1795147) is also open, but the PDF site refused automated download; it can be added by hand. The answer key for each study is the arm-level `Linde2015` data in `netmeta`: AI extraction, human verification and the arm table are compared with it study by study. The PDFs are kept in `local-data/linde-pilot-pdfs` and are not committed.
 
 ### 12.6 Copies of the papers
 

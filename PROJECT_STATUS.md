@@ -932,6 +932,14 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      - A browser walk-through (demo from step 5) worked.
      - All NMA tests, the related UI tests and the standard set (9/9) pass.
      Next valid task: Phase 5, which needs PM decision 4.
+  69. NMA Phase 5 started (2026-12-19). PM decision 4: replicate Linde 2015
+     through the web app; AI cost of a 3-5 study pilot approved. Pilot
+     studies with open full text: Mynors-Wallis 1995, Hollyman 1988, Philipp
+     1999 (three arms). PDFs are in local-data/linde-pilot-pdfs and are not
+     committed; Blashki 1971 refused automated download. Plan section 12.5.
+     The pilot also needs other paid AI steps: plan drafting, screening,
+     eligibility and risk of bias. Next valid task: PM confirms those, then
+     run the pilot in the web app.
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.
