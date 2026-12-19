@@ -799,6 +799,18 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      clone. Other PCs: plain "git clone" / "git pull origin main" now work;
      .env, package libraries, local-data and the launcher scripts are not in
      git and must be copied separately.
+  62. NMA implementation plan written (2026-12-19, NMA workspace only,
+     branch feature/nma). New file docs/NMA_IMPLEMENTATION_PLAN.md, in the
+     PM governance format: feature need, current limits checked in code
+     (two-arm extraction, pairwise-only R/27 and web_c1_methods, netmeta not
+     in renv.lock, QC NMA checks NOT_ASSESSED, overlay allow-list in
+     service.R), v1 scope (frequentist netmeta, multi-arm, consistency,
+     league table, P-scores with caution), arm-level data model, new files
+     (R/27N, web/R/nma.R, web/adapter/nma.R, web/ui/nma.R), project-neutral
+     fixture tests (netmeta smokingcessation and Senn2013), costs, plain-
+     language screens, phases 0-6, risks. No code changed. Next valid task:
+     PM decisions listed in section 10 of the plan; then Phase 0
+     (dependency check for netmeta with meta 8.5-0).
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.
