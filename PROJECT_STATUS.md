@@ -1098,6 +1098,159 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      reshape2) in its R 4.6 library before using Network analysis; the lock
      change means a new engine release acceptance there; the paid R/40 check
      is a separate PM approval.
+     Result: 9 standard + 12 NMA + 10 related tests PASS; PR #4 created and
+     merged into main (merge commit 364d4a2). Next valid task: update the
+     _modify workspace (pull main, install the new packages), then the PM
+     decides on the paid R/40 check for this toolkit change.
+  73. One working copy (2026-12-20, PM decision). Instead of updating _modify,
+     SRMA-Web-Platform_nma is now the only working copy. The NMA pilot data
+     moved to local-data\nma-pilot (opened with "Start SRMA (NMA pilot
+     archive).bat"; Start-/Stop-SRMA-NMA.ps1 take -DataName). _modify's data
+     was copied into local-data\nma with the existing -CopyOriginalData
+     launcher (61,043 files, every folder identical in count and size; 17
+     projects, 4 not deleted, as in _modify); the DB gained the NMA tables
+     by migration. Checked in the app: the SGLT2 review opens and its Word
+     manuscript (Version 459) is downloadable; the pilot archive opens on
+     another port. _modify is kept unchanged as a frozen backup.
+  74. Paid R/40 check of the SGLT2 manuscript, Version 459 (2026-12-20, PI
+     approved the in-app dialog in chat: GPT-5.5 flex, at most USD 6.21).
+     - First click finished NOT_ASSESSED with no provider call (validation
+       files not prepared); nothing billed.
+     - Evidence package (R/38) failed: "GRADE assessment names an analysis
+       outside this manuscript". Cause: the 6 GRADE entries point to analysis
+       versions approved 2026-12-04; the analyses were re-approved 2026-12-13
+       (forest template only) with identical results. Fix e1e2aa7
+       (`web_dossier_grade_analysis` in web/R/r40_dossier.R): a GRADE entry
+       follows its analysis to the one re-approved version with the same
+       group and role, the same plan sha256 and an equal result summary;
+       otherwise it still fails. Test `r40_grade_carry_forward.R` PASS;
+       standard 9/9 PASS.
+     - R/38 and R/39 prepared and approved (notes entered by Claude on behalf
+       of the PI; 25 citations re-verified in PubMed, all PASS).
+     - Result (job d65a641326b1443544694e889e45fff4, 2 AI steps, USD 0.98;
+       project total USD 16.72): numeric, citation, coverage, structure,
+       statistical methods and all pairwise checks PASS. FAIL: cross-section
+       semantics, narrative study results and narrative interpretation, all
+       from one Discussion sentence ("the absence of observed events in
+       sparse cardiac-surgery trials" for ketoacidosis), while the frozen
+       evidence records events (Oosterom-Eijmael 2026 1/392 vs 0/392; Ruste
+       2026 2/117 vs 0/392). A real manuscript error, not a toolkit defect.
+       Pending as expected: PRISMA, reference and GRADE approvals (human
+       steps).
+     Next valid task: PI decides on the corrected sentence (Revise
+     manuscript), then one more paid check (about USD 1), then the human
+     steps, author approval, Final QC and export. Known open item: the
+     Protocol & Certainty screen still keys prior GRADE by analysis version.
+  75. Discussion corrected (2026-12-20, PI decision: correct and stop, no
+     paid re-check). In the app (Revise manuscript, Wording, entered by Claude
+     (AI) on behalf of the PI) the ketoacidosis sentence now reads:
+     "Ketoacidosis was reported in two studies with few events (1/392 versus
+     0/392 in a randomized trial [14] and 2/117 versus 0/392 in an
+     observational cohort [18]), which did not permit quantitative synthesis;
+     these sparse data cannot establish safety." Version 461
+     (bd3113424e280edcabcdd1e18be78b98) holds the new Word file; the old
+     sentence is gone. R/40 for Version 461 has not been run (PI decision).
+     Next: the PM approves the Phase 7 plan (docs/NMA_IMPLEMENTATION_PLAN.md
+     §18: NMA in the main manuscript, R/40 NMA rules, network geometry).
+  76. Phase 7.1 network geometry (2026-12-20; PM approved plan §18.4 as
+     recommended: web layer only, MIXED route in scope). The toolkit now tells
+     star or chain networks, loops only inside multi-arm studies, and closed
+     loops formed by different studies apart, and labels every comparison
+     direct only, indirect only, or direct and indirect (from the engine's
+     split). Used on the network step, the results and certainty steps, the
+     report Methods/Results text (traced numbers), Table 2, and a new QC check
+     that the inconsistency df equals R/27N's test. Details:
+     docs/NMA_IMPLEMENTATION_PLAN.md §18.5. Also fixed: step 5's
+     direct/indirect table failed to render when a comparison had no indirect
+     estimate. New test nma_geometry; 12 NMA tests and the standard 9 PASS;
+     checked in the browser on the NMA pilot archive (app stopped after).
+     Next valid task: Phase 7.2, NMA in the main manuscript (NETWORK and
+     MIXED routes; the first AI draft needs the in-app cost approval).
+  77. Phase 7.2 NMA in the main manuscript (2026-12-20). An approved
+     network meta-analysis enters the manuscript, on its own or after
+     pairwise analyses. Saving the plan freezes the network tables, figures,
+     report text and supplement, each hash-checked. Methods and Results
+     carry the report's traced text. Five tables and two figures are
+     renumbered after the existing ones. The abstract, title, keywords, AI
+     writing rules and numeric check also cover networks. The Manuscript page
+     names the networks it will include and moves from a network-analysis
+     version to its study-data version. Details:
+     docs/NMA_IMPLEMENTATION_PLAN.md §18.6. Tests: nma_service section 7
+     (new), 12 NMA, standard 9 and manuscript/R/40 tests PASS;
+     manuscript_revision fails identically on the committed code
+     (pre-existing). Checked in the browser on the NMA pilot; Generate not
+     clicked (paid).
+     Next valid task: Phase 7.3, network facts in the R/38 dossier. The
+     first AI draft (Phase 7.5) needs the PI's cost approval.
+  78. Phase 7.3 network facts for R/40 (2026-12-20).
+     Probe: the pinned R/40 numeric step reads every numeric line of R/38's
+     results_factual_blocks.md as a fact and does not hash-check that file,
+     so network facts appended to it are checked by unchanged R/40.
+     The evidence package job appends one fact block per approved network
+     (sizes, geometry, model, transitivity, estimates with evidence type and
+     certainty, league, P-scores, heterogeneity, split or "could not be
+     assessed", report text) and adds nma_facts.csv. In a mixed review, groups
+     analysed only by a network leave the staged R/38 synthesis plan (recorded
+     in the binding). Network-only reviews stop with a plain message until
+     Phase 7.4. Details: docs/NMA_IMPLEMENTATION_PLAN.md §18.7.
+     Tests: nma_service section 8 (new), NMA/R/40/manuscript tests and the
+     standard 9 PASS. Not yet run on a real mixed project.
+     Note: the dossier producer changed, so earlier R/38 dossiers (SGLT2
+     project) must be prepared and approved again before the next check.
+     Next valid task: Phase 7.4, R/40 network rules and the network-only
+     route.
+  79. Phase 7.4 R/40 for network meta-analyses (2026-12-20). Rule matrix
+     r40-submission-matrix-v3 with nine NMA rules (NMA_PRISMA deterministic,
+     wording guards, semantic rules with exact quotes). Approved frozen
+     networks form the NMA profile and the input contract's networks item.
+     The statistical methods register adds network records. Network-only
+     manuscripts are checked by a new Web route: deterministic checks, then
+     the same journalled, budgeted AI steps. Details:
+     docs/NMA_IMPLEMENTATION_PLAN.md §18.8. Tests: new nma_r40 PASS;
+     NMA/manuscript/QC/R/40 tests and the standard 9 PASS, except failures
+     that are identical on the committed code (qc_r40_phase_b,
+     qc_p4_decision_lineage, qc_pdf_followup, qc_researcher_review_rc1,
+     manuscript_revision).
+     Next valid task: Phase 7.5 on the NMA pilot. The paid draft and check
+     wait for the PM's cost approval.
+  80. Phase 7.5 NMA pilot end to end (2026-12-20). Paid draft (Version 71)
+     and paid R/40 checks on the network-only route. Generic fixes for the
+     defects found: reference relevance, draft submission without pairwise
+     analyses, Version bar on the Network page, title and Methods/Results
+     wording, network gate on the result's parent, R/40 evidence (PRISMA
+     counts, Human decisions, executed search record), numeric scope and a
+     disclosed Protocol deviation. Last check: all numeric, count, methods and
+     eight of nine NMA rules PASS; METHODS_PROTOCOL lacked the search-date
+     evidence (fixed, not re-checked); one AI quoting slip on transitivity.
+     R/40 cost so far about USD 0.58. Details: docs/NMA_IMPLEMENTATION_PLAN.md
+     §18.9. Tests: NMA/manuscript/QC/R/40 tests and the standard 9 PASS, except
+     the pre-existing manuscript_revision and qc_r40_phase_b failures.
+     Next valid task: one more paid check (PM cost approval), then the release
+     approvals for a network-only review.
+  81. English/Korean display switch (2026-12-20). A two-button switch in the
+     header (English / 한국어) changes the on-screen labels, guidance, status
+     and confirmation messages; the choice is kept in the browser. Manuscripts,
+     generated files, file names and researcher-entered notes stay English.
+     The dictionary is web/ui/i18n_ko.json (exact texts, sentence patterns and
+     phrase fragments); web/ui/i18n.R translates the page in the browser and
+     restores the English text when switched back. NMA activity in Security &
+     Audit now reads in plain words. A crawl of all 16 pages in Korean mode
+     leaves only file names, the manuscript heading and researcher notes in
+     English. Tests: new ui_language PASS; standard 9, nma_r40 and
+     nma_ui_plain_language PASS; b1_ui, b1_review_ui, b1_pipeline_ui, c2_ui,
+     c3_ui, manuscript_revision and b1_security fail identically without this
+     change (pre-existing).
+  82. Final R/40 check of the NMA pilot (2026-12-20). The first final run
+     (job 6946aff0) passed every content rule but was not recorded as
+     complete: the receipt did not carry the executed NMA_PRISMA check
+     (fixed generically in f007e35, test in nma_r40). The re-run (job
+     ff504021, Version 71, flex, USD 0.106) is complete: 25 PASS, no FAIL;
+     the 8 non-applicable pairwise/R38/R39 rules are NOT_ASSESSED by design,
+     and the Human release approvals (author approval, PRISMA selection,
+     references, certainty) are pending. Author approval is now open in
+     the Manuscript page. R/40 cost on the pilot: about USD 0.82.
+     The toolkit is merged into main as its final version.
+     Next valid task: the Human release approvals of the pilot (PM).
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.
@@ -2293,7 +2446,7 @@ Expected functions:
 
 ## Last Updated
 
-2026-12-19
+2026-12-20
 
 ## Updated By
 

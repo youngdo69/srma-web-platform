@@ -35,6 +35,41 @@ web_r40_r38_prior_inputs <- function(x,packet_sha,protocol_sha) {
 web_r40_item <- function(status,reason,binding=NULL)
   list(status=status,reason=reason,binding=binding)
 
+# The approved network meta-analyses frozen in the manuscript (plan §18): each
+# network version is still approved, and every frozen file and the report's
+# traced text re-verify in the manuscript version's snapshot. NULL if invalid.
+# The results gate is recorded on the RESULT version that an APPROVED network
+# version was made from (its parent), not on the APPROVED version itself.
+web_r40_network_gate_approved <- function(con,pid,gate_id,version_id) {
+  g<-web_query(con,paste("SELECT g.status FROM gates g JOIN nma_versions a ON a.project_id=g.project_id",
+    "AND g.version_id IN (a.version_id,a.parent_version_id) WHERE g.project_id=?p AND g.id=?g AND a.version_id=?v",
+    "AND g.gate_type='nma_results'"),p=pid,g=gate_id,v=version_id)
+  nrow(g)==1L && identical(g$status,"APPROVED")
+}
+web_r40_network_binding <- function(con,settings,pid,vid,x) {
+  nets<-x$source$networks
+  if(!length(nets))return(NULL)
+  tryCatch({
+    v<-web_query(con,"SELECT snapshot_locator,manifest_json FROM project_versions WHERE id=?v AND project_id=?p",v=vid,p=pid)
+    stopifnot(nrow(v)==1L)
+    root<-web_inside(file.path(settings$data_root,v$snapshot_locator),settings$data_root)
+    manifest<-web_parse(v$manifest_json)
+    out<-lapply(names(nets),function(id) {
+      n<-nets[[id]]
+      row<-web_query(con,"SELECT stage FROM nma_versions WHERE project_id=?p AND version_id=?v AND evidence_version_id=?e",
+        p=pid,v=id,e=x$evidence_version)
+      stopifnot(nrow(row)==1L,identical(row$stage,"APPROVED"),
+        web_r40_network_gate_approved(con,pid,srma_qc_one(n$result_review$gate_id),id),
+        all(vapply(n$files,function(f)identical(manifest[[f$path]],f$sha256),logical(1))))
+      r<-web_nma_manuscript_read(root,n)
+      stopifnot(identical(r$checks$numbers$status,"PASS"),identical(r$checks$nma_id,n$nma_id))
+      list(version_id=id,nma_id=n$nma_id,report_job_id=n$report_job_id,gate_id=n$result_review$gate_id,
+        files_sha256=web_c2_hash(n$files),geometry=srma_qc_one(n$geometry$class))
+    })
+    setNames(out,names(nets))
+  },error=function(e)NULL)
+}
+
 web_r40_pubmed_path <- function() "results/manuscript/production/drafting/pubmed_reference_reverification.xml"
 
 web_r40_evidence_approval <- function(packet,ancestry,field,event,evidence_version,packet_sha256,read_evidence) {
@@ -140,6 +175,10 @@ web_r40_input_contract <- function(con,settings,pid,vid,x,payload,snapshot,polic
     any(vapply(srma_qc_link_list(e$tables$Target_Outcome_Verification),function(r)isTRUE(r$.web_harmonized_result),logical(1)))
   frozen<-isTRUE(snapshot$meta$selection_final) && srma_qc_link_sha(packet_sha)
   ids<-sort(names(x$source$analyses))
+  networks<-web_r40_network_binding(con,settings,pid,vid,x)
+  # Network-only manuscripts have no pairwise R/38 groups: the Web network route
+  # checks them (plan §18.8).
+  network_only<-!length(ids) && length(x$source$networks)>0L
   analysis_ok<-length(ids)>0L && frozen && setequal(ids,payload$verified_analysis_ids) &&
     identical(snapshot$links$analysis$approval,"APPROVED")
   no_pool<-frozen && isTRUE(snapshot$meta$narrative_final) && identical(methods,c("CORE","NARRATIVE_SWIM")) &&
@@ -249,9 +288,12 @@ web_r40_input_contract <- function(con,settings,pid,vid,x,payload,snapshot,polic
     study_selection=if(is.list(approved_selection))web_r40_item("PASS","Finalized study selection is bound.",approved_selection) else
       web_r40_item("NOT_ASSESSED","The exact Human Finalized Study Selection approval is unavailable."),
     outcome_harmonization=if(is.list(harmonized) && frozen)web_r40_item("PASS","Human outcome harmonization is bound.",harmonized) else
-      if(!needed_harmonization && analysis_ok)web_r40_item("NOT_APPLICABLE","The approved quantitative input contains no harmonized outcomes.") else
+      if(!needed_harmonization && (analysis_ok || network_only && is.list(networks)))
+        web_r40_item("NOT_APPLICABLE","The approved quantitative input contains no harmonized outcomes.") else
       web_r40_item("NOT_ASSESSED","Applicability or approval of outcome harmonization is pending."),
     analyses=if(analysis_ok)web_r40_item("PASS","Executed analyses match approved versions.",scope$analysis_sha256) else
+      if(network_only && is.list(networks))web_r40_item("NOT_APPLICABLE","This manuscript reports network meta-analyses only; they are bound under networks.",
+        list(networks_sha256=web_c2_hash(networks))) else
       if(no_pool && !length(ids))web_r40_item("NOT_APPLICABLE","The verified finalized synthesis plan specifies no pooling.",
         list(evidence_version=ev,sha256=web_c2_hash(e$synthesis_plan),evidence_sha256=packet_sha)) else
       web_r40_item("NOT_ASSESSED","The exact approved executions or an approved no-pooling plan are missing."),
@@ -259,8 +301,12 @@ web_r40_input_contract <- function(con,settings,pid,vid,x,payload,snapshot,polic
       web_r40_item("PASS","Author review and available decision history are bound.",approval_trace) else
       web_r40_item("NOT_ASSESSED","Exact author approval or an applicable decision record is pending.",approval_trace),
     r38=if(is.list(r38))web_r40_item("PASS","Approved R/38 dossier and input hashes verified.",r38) else
+      if(network_only && is.list(networks))web_r40_item("NOT_APPLICABLE","R/38 prepares pairwise and narrative evidence only; the network facts are checked by the Web network route.",
+        list(networks_sha256=web_c2_hash(networks))) else
       web_r40_item("NOT_ASSESSED","A complete approved R/38 dossier is missing or unverified.",as.list(unname(r38_paths))),
     r39=if(is.list(r39))web_r40_item("PASS","Approved R/39 dossier matches R/38 and the registered manuscript.",r39) else
+      if(network_only && is.list(networks))web_r40_item("NOT_APPLICABLE","The Web network route reads the registered manuscript archive directly.",
+        list(networks_sha256=web_c2_hash(networks))) else
       web_r40_item("NOT_ASSESSED","A complete approved R/39 dossier is missing or unverified.",as.list(unname(r39_paths))),
     qc_policy=web_r40_item("PASS","The pinned scientific QC policy is verified.",
       c(policy[c("id","version","sha256")],list(web_ruleset=web_c3_ruleset(),
@@ -270,6 +316,9 @@ web_r40_input_contract <- function(con,settings,pid,vid,x,payload,snapshot,polic
       payload$verified_analysis_ids %||b2% character())
   },error=function(e)list(status="NOT_ASSESSED",gaps=list("source_verification"))) else
     list(status="NOT_ASSESSED",gaps=list("approved_protocol_or_frozen_evidence"))
+  if(length(x$source$networks))items$networks<-if(is.list(networks))
+    web_r40_item("PASS","Approved network meta-analyses and their frozen files re-verified.",networks) else
+    web_r40_item("NOT_ASSESSED","An approved network meta-analysis of this manuscript is withdrawn, changed or unverified.")
   items$statistical_methods<-web_r40_item(statistical$status,
     if(identical(statistical$status,"PASS"))"Statistical methods are bound to approved protocol and verified execution records." else
       "Required statistical methods evidence is unavailable, incomplete, or inconsistent.",statistical)

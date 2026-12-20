@@ -462,3 +462,304 @@ The approved network results now produce a checked report: **Analysis → Networ
 
 **Next: Phase 5** needs PM decision 4.
 
+
+## 18. Phase 7 plan: NMA in the main manuscript and in R/40 (2026-12-20, draft for PM approval)
+
+**PM direction (2026-12-20):** the toolkit is universal only when an NMA review ends the same way as a pairwise review: an AI-written, complete manuscript checked by R/40. R/40 needs NMA rules (PRISMA-NMA, transitivity and consistency reporting, ranking wording). The toolkit must also tell networks with closed loops apart from networks without them.
+
+### 18.1 Network geometry (closed loops or not)
+
+The toolkit already handles part of this:
+- The report says "The network had no closed loops, so inconsistency could not be assessed" when the design-by-treatment test has no result (`web/adapter/nma_report.R`).
+- QC marks consistency NOT_APPLICABLE in that case.
+
+It does not yet classify the network explicitly. Phase 7.1 adds a classification, computed from the approved engine inputs. No engine change is needed: it counts independent loops in the comparison graph, and a loop formed only by one multi-arm trial does not count.
+
+| Class | Meaning | What changes |
+|---|---|---|
+| No closed loops (star or chain) | Every comparison between active treatments is indirect only | Inconsistency cannot be assessed. The text must not claim that consistency was tested. Transitivity becomes the key assumption, and the page asks for it more firmly. Certainty: incoherence cannot be judged. |
+| Loops only inside multi-arm trials | Loops exist, but only within single trials | Same as above: within-trial loops are consistent by construction. |
+| Closed loops from independent studies | Direct and indirect evidence can be compared | The global test and the direct/indirect split are required and reported. "No evidence of inconsistency" is never written as "consistent". |
+
+For every comparison the toolkit also labels the evidence as direct only, indirect only, or mixed. The labels come from the direct/indirect split table. They appear on step 2 (network), step 5 (results), in the report and in the R/40 facts.
+
+### 18.2 Phases
+
+| Phase | Work | Paid AI |
+|---|---|---|
+| 7.1 | Geometry class and per-comparison evidence type: step 2 and 5 screens, report text, QC §6, certainty prompt. Tests use project-neutral fixtures: a star network, Linde 2015 and Cipriani 2018. | None |
+| 7.2 | Manuscript route NETWORK, plus MIXED (pairwise and network outcomes in one manuscript). The manuscript source takes the approved network versions. Methods and Results are deterministic, built from the existing number-traced segments. The Word file gets the network graph, league table, forest plot, ranking and the PRISMA-NMA supplement. The AI writes the Title, Abstract, Introduction, Discussion and Limitations from verified references, as for pairwise, with NMA rules in the prompt: no recommendation from rank, indirect evidence named, consistency wording by geometry class. | Drafting, through the existing cost dialog |
+| 7.3 | Evidence package for R/40: frozen NMA facts (estimates and CIs against the reference, league cells, P-scores, global test, split results, geometry class, transitivity judgment, certainty). They are written as a hashed file in the R/38 dossier and bound like the other inputs. It starts with a probe of whether the pinned R/40 numeric step accepts NMA numbers. If it does not, NMA numbers are checked by the web number trace, and the pinned step checks only the pairwise numbers. | None |
+| 7.4 | R/40 ruleset `r40-submission-matrix-v3` with profile NMA. The rules are listed in 18.3. Each rule is deterministic where possible; the semantic part runs in the existing bound AI step. | Checks, through the existing cost dialog |
+| 7.5 | Acceptance: tests, then one paid end-to-end run on the NMA pilot archive (the PM approves the cost at the dialog). | One run |
+
+### 18.3 R/40 NMA rules
+
+| Rule | Checks |
+|---|---|
+| NMA_PRISMA | PRISMA-NMA items (Hutton 2015) present: geometry description, network figure, inconsistency methods, ranking methods, and the treatment-node definitions. |
+| NMA_GEOMETRY | The text matches the computed class and the counts of treatments, studies, comparisons and loops. It makes no claim of a consistency test for a network without loops. |
+| NMA_ESTIMATES_CI | Every network estimate and CI in the text, tables and figures equals the approved result (number trace and AI quote check). |
+| NMA_DIRECT_INDIRECT | "Head-to-head" or "direct" claims appear only where direct evidence exists. |
+| NMA_TRANSITIVITY | The reported transitivity judgment and effect modifiers match the recorded Human Decision. |
+| NMA_CONSISTENCY | Inconsistency statements match the global test and the split. Absence of evidence is not stated as proof. NOT_APPLICABLE for networks without loops. |
+| NMA_RANKING | Ranking is stated with its uncertainty. A P-score is not called a probability of being best. No recommendation is made from rank alone. |
+| NMA_CERTAINTY | The certainty per comparison equals the approved ratings. |
+| NMA_DIRECTION | The direction and interpretation of each comparison match the outcome direction in the plan. |
+
+### 18.4 Decisions for the PM
+
+1. **Where the change lives.** Recommended: only in the web layer. The pinned R/38–R/40 scripts stay unchanged, so no new engine release or engine acceptance is needed. The alternative is a new engine release with NMA support inside R/38 and R/40.
+2. **MIXED route in this phase.** Recommended: yes. Real reviews often have pairwise outcomes and one network outcome.
+3. **Cost.** No paid call until 7.2's first draft and 7.5's check. Each is approved at the in-app dialog.
+
+### 18.5 Phase 7.1 result (2026-12-20)
+
+PM approved §18.4 as recommended: web layer only, MIXED route in scope.
+
+**Classification** (`web_nma_geometry` in `web/R/nma.R`). It is computed from each study's treatments (its design):
+- before the run, from the plan inputs (step 2);
+- after the run, from the R/27N studies table of the version, read and hash-checked by the results view (`web_nma_result_geometry`), together with the direct/indirect split.
+
+| Quantity | Definition |
+|---|---|
+| Independent loops | Edges − treatments + parts of the comparison graph |
+| Inconsistency df | Sum over distinct designs of (treatments − 1), minus (treatments − parts) |
+
+Classes: no closed loops (star, with its centre, or chain), loops only inside multi-arm studies, and closed loops formed by different studies.
+
+**Evidence per comparison.**
+- Indirect only: no study compares the pair.
+- Direct only: every directly compared pair when there are no loops between different designs.
+- Closed-loop networks: read from the engine's split. A proportion direct below 1 is "Direct and indirect", so the labels agree with Supplementary Table S3.
+
+A design-based rule was compared with netmeta's split and disagrees for multi-arm designs:
+- netsplit reports a "mixed" proportion for loops inside a single three-arm trial.
+- A pair in two designs can have a tiny indirect share (0.9998).
+
+The engine split is therefore authoritative for closed-loop networks. Networks without such loops are fixed to direct only.
+
+**Where the class shows**
+- **Step 2:** a plain sentence. A star network names its centre.
+- **Step 5:**
+  - an Evidence column in the estimates table;
+  - the consistency verdict for networks without loops;
+  - in the certainty step, an Evidence column and a note that incoherence cannot be judged.
+- **Report Methods:** the geometry description. The inconsistency methods are stated only for closed-loop networks; otherwise the text says inconsistency could not be assessed and the indirect comparisons rest on transitivity.
+- **Report Results:**
+  - the counts of comparisons with the reference by evidence type;
+  - a class-specific sentence (star-shaped with its centre, no loops, loops only within multi-arm studies, or N independent loops followed by the tests).
+  - All numbers stay traced.
+- **Table 2:** an Evidence column.
+- **QC §6:** a new check, "Network geometry agrees with the analysis": the inconsistency df must equal R/27N's design-by-treatment df, and the treatment count must match. "Consistency assessed" now follows the class.
+
+**Checks against the engine**
+- The df equals netmeta's `decomp.design` df for star, chain, multi-arm-only, triangle, AB+ABC and ABC+ABD networks.
+- Linde 2015: 9 loops, df 19, 21 designs. Its study 130 has no responses and is excluded by the engine; the view uses only the used studies.
+
+**Fixed along the way:** step 5's direct/indirect table did not render when a comparison had no indirect estimate. `vapply` over character values gave the data frame empty row names. That P value is now blank.
+
+**Tests**
+- New `nma_geometry` (sci), 6 parts:
+  1. classes from designs;
+  2. agreement with R/27N df and split;
+  3. report text, trace, Table 2 and QC per class;
+  4. a df mismatch fails QC;
+  5. plain screen sentences;
+  6. the hash-checked view path refuses a changed table.
+- `nma_manuscript_numbers` now also sources `web/R/nma.R`, as the worker does.
+- 12 NMA tests and the standard 9 pass.
+- Browser check on the NMA pilot archive: step 5 shows the Evidence column and the verdict; a rebuilt report passes 24 traced numbers and the new geometry check.
+
+**Next: Phase 7.2.** NMA in the main manuscript (NETWORK and MIXED routes).
+
+### 18.6 Phase 7.2 result (2026-12-20)
+
+An approved network meta-analysis now enters the main manuscript, alone (network route) or after pairwise analyses (mixed route). Code: the "Network results in the main manuscript" section of `web/R/nma.R`, with hooks in the pinned `web/R/manuscript.R`, `web/adapter/manuscript.R` and `web/ui/manuscript.R` (overlay hashes refreshed).
+
+**Which networks.**
+- The manuscript sources list the approved networks built on the chosen study-data version. Only the latest approved version per group, outcome and time point is listed.
+- A network needs its finished report (Network analysis, step 6). Otherwise the Manuscript page says to prepare it, and saving the plan stops with the same plain message.
+- Choosing a network-analysis version in the Version bar moves the Manuscript page to the study-data version it used.
+- Generate includes every listed network. The plan field `networks` is optional, so older plans stay valid.
+
+**Freezing.** When the plan is saved, these files are copied into the plan, each one hash-checked:
+- the 8 engine tables and 2 figures, against the approved result's output hashes;
+- the report text, checks and supplement, against the report job's artifact checksums.
+
+The report checks must agree with its text: the text hash matches, all numbers PASS, the network id is the same, and QC §6 has no FAIL. Reading the frozen files re-checks every hash and rebuilds the text from its traced segments.
+
+**In the manuscript**
+- **Methods:** "### Network meta-analysis", the report's Methods text. Its table and figure references are renumbered. In a network-only review the pairwise statistics paragraph is left out.
+- **Results:** "### Network meta-analysis results", the report's Results text, after any pairwise syntheses.
+- **Tables:** five tables follow the existing ones: treatments; estimates against the reference with evidence type and certainty; league table; heterogeneity and consistency; ranking. Each title names the outcome; the time point is added only when the outcome name does not already state it.
+- **Figures:** the network graph and the forest plot against the reference.
+- **Supplement:** the report's supplementary workbook as `network_supplement.xlsx`. Its tables are cited as Supplementary Table S1–S6, or N<i>-S<k> when there are several networks.
+- **Abstract:**
+  - Methods: a deterministic sentence.
+  - Results: the estimates against the reference, with the study and treatment counts.
+  - Conclusion: which treatments differed from the reference, and that the rankings were uncertain and do not by themselves support a recommendation.
+- **Title and keywords:** "and network meta-analysis" (network route) and "network meta-analysis".
+- **AI Introduction/Discussion:**
+  - The context route is NETWORK_META_ANALYSIS or PAIRWISE_AND_NETWORK_META_ANALYSIS.
+  - Added rules: indirect evidence is named as such; a ranking is no recommendation; a P-score is not the probability of being best; never "consistent" when consistency could not be assessed; transitivity is stated when inconsistency cannot be assessed.
+- **Numeric check:** the numbers the AI prose may repeat are the report's traced numbers plus its fixed significance threshold.
+
+**Tests**
+- `nma_service` has a new section 7, covering:
+  - the catalog and freezing, including a refused wrong id;
+  - renumbered tables and figures;
+  - the text with no stray report heading or reference;
+  - every digit in the text is traced;
+  - the abstract, title and numeric sources;
+  - a changed frozen CSV is refused;
+  - the time point is not repeated.
+- 12 NMA tests, the standard 9 and the manuscript/R/40 tests pass, apart from `manuscript_revision`, which fails the same way on the committed code. `manuscript_acceptance` failed once while its files were being edited mid-run and passes on a clean re-run.
+- Browser check (pilot): choosing Version 67 moves to Version 64. The page reads "Your approved study data and approved network results (Network meta-analysis: Response to treatment at approximately 6 to 8 weeks) are ready." Generate was not clicked: it is a paid AI step.
+
+**Not yet covered:**
+- networks in the narrative route;
+- the R/38 dossier facts for networks (Phase 7.3);
+- R/40 NMA rules (Phase 7.4);
+- the first AI draft end to end (Phase 7.5, with cost approval).
+
+**Next: Phase 7.3.**
+
+### 18.7 Phase 7.3 result (2026-12-20)
+
+**Probe: the pinned R/40 numeric step.** No change to R/38 or R/40 is needed for network numbers.
+- R/40 turns every line of R/38's `results_factual_blocks.md` that contains a number into a fact. The AI numeric mapping and the audit then compare manuscript sentences with those facts.
+- Neither R/40 nor the web input contract checks the hash of that file against the R/38 state. The web contract binds the dossier job's artifacts by checksum, and a Human approves them.
+- So network facts appended to that file are checked by the unchanged R/40 numeric step. A deterministic test reproduces R/40's number pattern: every number of the manuscript's network Methods, Results and abstract is one of the appended facts.
+
+**Network facts** (`web_nma_dossier_facts` in `web/R/nma.R`). They come from the manuscript's frozen network records, each file hash-checked again. Numbers use the report's own format. One block per network covers:
+- size: studies, treatments, directly compared pairs, multi-arm studies, participants;
+- the computed geometry, independent loops and inconsistency df;
+- the model, effect measure, reference and outcome direction;
+- the transitivity judgement, a Human decision, with its note;
+- each estimate against the reference, with its CI, P value, evidence type and certainty rating and reason;
+- every league cell;
+- P-scores and ranks, stated as not a probability of being best;
+- heterogeneity;
+- the design-by-treatment and split tests (closed-loop networks only), or the statement that inconsistency could not be assessed;
+- the evidence-type counts;
+- the report's own number-traced Methods and Results text, without table references.
+
+The same facts are kept as a table, `nma_facts.csv` (network, kind, item, metric, value, text), for the network rules of Phase 7.4.
+
+**R/38 evidence package** (`web/R/r40_dossier.R`)
+- **Mixed review:** a synthesis group analysed only by an approved network is left out of the staged synthesis plan that R/38 reads. Pairwise R/38 groups need a pairwise analysis. The binding records the left-out groups and the original evidence hash. Pairwise-only bindings are unchanged.
+- **After R/38 succeeds:** the network block is appended (UTF-8) to `results_factual_blocks.md` and `nma_facts.csv` is added to the dossier job. The provenance records the networks, the original R/38 file hash, and the block and facts hashes.
+- **Network-only review:** R/38 has no groups. The job stops with a plain message; the full check for network-only reviews comes in Phase 7.4.
+- **Producer change:** the producer code changed, so earlier R/38 dossiers are no longer current. They are prepared and approved again before the next manuscript check.
+
+**Tests:** `nma_service` has a new section 8 covering:
+- the fact kinds and wording;
+- the R/40 number probe;
+- which groups leave the R/38 plan;
+- the append, with the hashes recorded.
+
+`nma_service`, `nma_geometry`, `nma_manuscript_numbers`, `r40_dossier`, `qc_r40_input_contract`, `manuscript_acceptance`, `r40_grade_carry_forward` and the standard 9 pass. A real mixed R/38 run has not been done: there is no mixed project yet.
+
+**Next: Phase 7.4.**
+- the R/40 network rules;
+- the network-only route, since the pilot archive is network-only.
+
+### 18.8 Phase 7.4 result (2026-12-20)
+
+**NMA profile** (`web/R/qc_adaptive.R`)
+- Each approved network frozen in the manuscript is an `NMA` method entry. Its validator is `WEB_NETWORK_CONSISTENCY`, and its validation passes when the approved result was frozen.
+- A synthesis-plan group analysed by a network is that network's entry, not a pairwise plan.
+- NMA declared any other way stays blocked, as before: an analysis labelled NMA, or a protocol plan without a frozen network.
+
+**Statistical methods register** (pinned `web/R/statistical_methods.R`, overlay refreshed)
+- Each network adds four records in the report's wording: model, software, inconsistency (by geometry class) and ranking.
+- R/40's STATISTICAL_METHODS_REPORTING checks them against the Methods.
+- They are left out of the pairwise statistics paragraph, so the text is not repeated.
+
+**Input contract** (`web/R/qc_r40_inputs.R`)
+- A new `networks` item. Each network version is still approved, its frozen files match the manuscript snapshot, and the report's traced text re-verifies.
+- In a network-only manuscript, `analyses`, `r38` and `r39` are NOT_APPLICABLE, with the reason recorded, and outcome harmonization is not applicable when no outcome was harmonized.
+
+**Rule matrix `r40-submission-matrix-v3`** (`web/R/qc_r40_full.R`): the nine rules of §18.3.
+- NMA_PRISMA is deterministic. It checks the title, the geometry description, a network figure, the node definitions, the inconsistency methods and the ranking methods.
+- Two deterministic guards can only fail:
+  - ranking stated as a probability of being best, a best treatment or a recommendation (negated sentences excepted);
+  - consistency claimed for a network without closed loops.
+- The other rules are semantic, with exact quotes. For mixed reviews they run in the pinned R/40 AI step, and the evidence quotes come from the network fact block in the R/38 Results blocks.
+- NMA_CONSISTENCY is NOT_APPLICABLE when no network has closed loops.
+- In a network-only review the pairwise rules are NOT_APPLICABLE.
+- NMA counts as supported only when the networks item passes.
+
+**Network-only Web route** (`web/R/qc_r40_network.R`)
+- The pinned R/38 has no network groups, so the pinned R/40 cannot run. This route keeps R/40's contract.
+- Deterministic checks:
+  - every number in the network text is a network fact;
+  - citations follow first-citation order, match the citation map and come from the verified library;
+  - every table and figure is cited in the text;
+  - no internal identifiers appear.
+- Any deterministic failure stops before the AI steps, so nothing is spent.
+- AI step 01 maps every other numeric sentence to network facts. Numbers must match the cited facts, and literature numbers need a citation.
+- AI step 02 checks cross-section semantics and the semantic rules, each PASS needing exact manuscript and evidence quotes.
+- Both steps use the existing journal, approval, budget and cost dialog. The result has the same shape as R/40's, marked `route = WEB_NETWORK`.
+
+**Title:** mixed reviews also name the network meta-analysis (PRISMA-NMA item 1).
+
+**Tests**
+- New `nma_r40` covers:
+  - guards and PRISMA items;
+  - citations, coverage and identifiers;
+  - the profile and the methods register;
+  - the v3 matrix;
+  - the network-only route end to end with a mock transport. One case shows that an untraced number blocks the AI, and another that a wrong mapped number is a finding.
+- A bug found by the test is fixed: headings joined to the following sentence had dropped it from the numeric mapping.
+- `qc_adaptive` and `qc_protocol_requirements` pass with the stricter rule for unfrozen NMA.
+- Still failing, all identically on the committed code (pre-existing): `qc_r40_phase_b` (the known status check), `qc_p4_decision_lineage`, `qc_pdf_followup`, `qc_researcher_review_rc1` and `manuscript_revision`.
+- All other NMA, manuscript, QC and R/40 tests and the standard 9 pass.
+
+**Next: Phase 7.5.** On the pilot: approve the protocol, save the manuscript plan (free), then generate the draft and run the check after the PM approves the cost.
+
+### 18.9 Phase 7.5 result (2026-12-20)
+
+The pilot (3 trials; TCA, Hypericum, placebo; one 3-arm trial) was run end to end in the Web app: manuscript plan, paid draft, network report and paid R/40 checks on the network-only route.
+
+**Defects found and fixed generically** (commits 5f09715, 96ca0e8, 608b31e)
+- References: too few records matched the topic. Relevance now also accepts a record that matches the first topic concept and one other concept (not animal-only), for Human review; the queries always pair concepts with the first block.
+- Draft submission failed with no pairwise analysis (missing watermark). Generation also accepts approved networks.
+- The Version bar moved a network version to its evidence version on every page; it now moves only on the Manuscript page, and always when the page is opened.
+- Wording: the title names the review once ("a systematic review and network meta-analysis"); PICO words are lower-cased in the rationale; the two-tool risk-of-bias wording is used only with two tools; network-only manuscripts get a risk-of-bias paragraph without numbers; the table sentence names the network tables; a time point already in the outcome name is not repeated; each certainty rating states its reason.
+- R/40: the network gate may sit on the result's parent version; the citation check accepts the reference-library object; the dossier is not applicable to network-only manuscripts.
+- R/40 evidence: the frozen PRISMA counts, the Human-recorded registration and amendment decisions, the risk-of-bias tool and the executed search record (databases, last search date, rebuilt from the signed search records) are supplied as evidence.
+- R/40 numeric mapping covers the Abstract, Results and Discussion only, as in the pinned R/40; guideline editions and item numbers are names, not results.
+- R/40 semantics: a Protocol deviation the Methods disclose, with what was done, is correctly reported (PRISMA 2020 item 24c); only an undisclosed or misstated deviation fails METHODS_PROTOCOL. Rule definitions are unchanged.
+
+**Last check (Version 71, job 9b2a3ddc, flex, USD 0.149)**
+- All deterministic checks, numeric claims, study counts, statistical methods reporting and eight of the nine NMA rules PASS; the disclosed extraction deviation is no longer a finding.
+- METHODS_PROTOCOL was NOT_ASSESSED: the last search date had no evidence. Fixed in 608b31e; not yet re-checked.
+- NMA_TRANSITIVITY: the AI judged PASS but its manuscript quote joined two passages, so the exact-quote check withheld the PASS (a one-off AI quoting slip; the earlier run passed it).
+- PRISMA_SELECTION, REFERENCE_APPROVAL, GRADE_APPROVAL and INPUT_HUMAN_CONFIRMATION wait for the Human approvals of the release stage.
+- R/40 cost on the pilot so far: about USD 0.58 over seven runs.
+
+**Tests:** new cases in `reference_concept_queries`, `nma_service` and `nma_r40`; the NMA, manuscript, QC and R/40 tests and the standard 9 pass. `manuscript_revision` and `qc_r40_phase_b` still fail as before (pre-existing).
+
+**Next:** one more paid check after the PM approves the cost; then the release approvals (PRISMA, references, certainty) for a network-only review.
+
+### 18.10 Display language (2026-12-20)
+
+The PM asked for an English/Korean mode before the final check. Korean mode translates only what the researcher reads on screen: labels, guidance, status, notices and confirmation dialogs. Manuscripts, generated files and file names stay English, because they are the review's outputs.
+
+- `web/ui/i18n.R` adds the header switch and a browser-side translator. It keeps each original English text, so switching back restores the page exactly. Manuscript text is marked as not to be translated.
+- `web/ui/i18n_ko.json` holds the Korean dictionary: exact texts, patterns for sentences with numbers or names, and phrase fragments.
+- Test: `web/tests/ui_language.R`.
+
+### 18.11 Final R/40 check (2026-12-20)
+
+The first final run of Version 71 passed every content rule, but it was not recorded as complete. The reason: NMA_PRISMA is deterministic, not a semantic rule, so the receipt never copied its executed result. `web_r40_proof_rule_ids` now carries a required NMA_PRISMA over (commit f007e35). A check is bound to the Web code fingerprint, so the fix needed one re-run.
+
+Re-run (job ff504021, flex, USD 0.106):
+- 25 rules PASS and none FAIL. This includes METHODS_PROTOCOL, NMA_TRANSITIVITY and CROSS_SECTION_SEMANTICS.
+- The pairwise, R/38 and R/39 rules do not apply to a network-only manuscript.
+- The release approvals (author, PRISMA selection, references, certainty) wait for the Human.
+- Author approval is open.
+- Total R/40 cost on the pilot is about USD 0.82.
+

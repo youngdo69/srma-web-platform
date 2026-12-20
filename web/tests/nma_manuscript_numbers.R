@@ -4,6 +4,7 @@
 # (24 studies, 4 treatments, 2 three-arm studies). Scientific runtime.
 source("web/tests/fixtures/nma_fixture.R")
 `%||b2%` <- function(x, y) if (is.null(x) || !length(x) || is.na(x[1])) y else x
+source("web/R/nma.R")  # network geometry (web_nma_geometry)
 source("web/adapter/nma_report.R")
 data(smokingcessation)
 s <- smokingcessation; s$study <- sprintf("S%02d", seq_len(nrow(s)))

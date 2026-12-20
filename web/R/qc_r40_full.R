@@ -1,5 +1,19 @@
 web_r40_full_operation <- function() "validate_bound_r40"
-web_r40_full_ruleset <- function() "r40-submission-matrix-v2"
+web_r40_full_ruleset <- function() "r40-submission-matrix-v3"
+
+# Network meta-analysis rules (plan §18.3). NMA_PRISMA and the guards in
+# web_r40_network_guards are deterministic; the others are semantic checks with
+# exact quotes from the manuscript and the frozen network facts.
+web_r40_network_rules <- function() c(
+  NMA_PRISMA="PRISMA-NMA items are present: the title identifies a network meta-analysis; the network geometry is described with a network figure; the treatment nodes are defined; inconsistency and ranking methods are stated.",
+  NMA_GEOMETRY="The text matches the computed network geometry and the counts of treatments, studies and directly compared pairs; no consistency test is claimed for a network without closed loops formed by different studies.",
+  NMA_ESTIMATES_CI="Every network estimate and confidence interval in the text equals the approved network result.",
+  NMA_DIRECT_INDIRECT="'Head-to-head' or 'direct' claims appear only for comparisons with direct evidence; comparisons informed only indirectly are described as indirect.",
+  NMA_TRANSITIVITY="The reported transitivity judgement and its basis match the recorded Human decision.",
+  NMA_CONSISTENCY="Inconsistency statements match the design-by-treatment and split tests; absence of evidence of inconsistency is not stated as proof of consistency.",
+  NMA_RANKING="Rankings are stated with their uncertainty; a P-score is not called a probability of being best; no treatment is recommended from its rank alone.",
+  NMA_CERTAINTY="The certainty of evidence stated for each comparison equals the approved rating.",
+  NMA_DIRECTION="The direction and interpretation of each comparison match the effect measure, the reference treatment and the recorded outcome direction.")
 web_r40_full_artifact <- function() "r40_bound_inspection.json"
 
 web_r40_rule <- function(id, basis, outcome="NOT_ASSESSED", execution="BLOCKED", source=NULL,
@@ -25,7 +39,9 @@ web_r40_validation_plan <- function(settings,contract,adaptive,links,meta,protoc
   }
   methods<-setdiff(unlist(adaptive$profiles,use.names=FALSE),"CORE")
   no_pool<-identical(methods,"NARRATIVE_SWIM") && identical(inputs$analyses$status,"NOT_APPLICABLE")
-  supported<-length(methods)>0L && all(methods %in% c("NARRATIVE_SWIM","PAIRWISE_META"))
+  # NMA is supported for approved networks bound by the input contract.
+  supported<-length(methods)>0L && all(methods %in% c("NARRATIVE_SWIM","PAIRWISE_META","NMA")) &&
+    (!"NMA" %in% methods || identical(inputs$networks$status,"PASS"))
   rules<-c(rules,list(
     web_r40_rule("SYNTHESIS_ROUTE","Use the synthesis route selected by the approved Protocol and frozen evidence.",
       if(supported && identical(inputs$protocol$status,"PASS"))"PASS" else "NOT_ASSESSED",
@@ -72,11 +88,23 @@ web_r40_validation_plan <- function(settings,contract,adaptive,links,meta,protoc
   additional<-protocol_bound && exempt(protocol$additional_analyses) && identical(inputs$analyses$status,"PASS") &&
     !any(vapply(analyses,function(a)a$plan$role %in% c("SUBGROUP","SENSITIVITY") || isTRUE(a$plan$exploratory),logical(1)))
   rules<-c(rules,lapply(names(pooling),function(id) {
-    na<-no_pool || (id=="PAIRWISE_ADDITIONAL_ANALYSES" && additional)
-    web_r40_rule(id,if(no_pool)inputs$analyses$reason else if(na)protocol$additional_analyses$rationale else pooling[[id]],
+    network_only<-identical(methods,"NMA") && identical(inputs$analyses$status,"NOT_APPLICABLE")
+    na<-no_pool || network_only || (id=="PAIRWISE_ADDITIONAL_ANALYSES" && additional)
+    web_r40_rule(id,if(no_pool || network_only)inputs$analyses$reason else if(na)protocol$additional_analyses$rationale else pooling[[id]],
       execution=if(na)"REUSED" else "BLOCKED",source=if(na)inputs$analyses$binding,
       applicability=if(na)"NOT_APPLICABLE" else "REQUIRED")
   }))
+  if("NMA" %in% methods) {
+    nets<-contract$binding$inputs$networks$binding
+    loops<-any(vapply(nets %||b2% list(),function(n)identical(n$geometry,"CLOSED_LOOPS"),logical(1)))
+    nmr<-web_r40_network_rules()
+    rules<-c(rules,lapply(names(nmr),function(id) {
+      na<-identical(id,"NMA_CONSISTENCY") && is.list(nets) && !loops
+      web_r40_rule(id,if(na)"No network has closed loops formed by different studies, so inconsistency could not be assessed." else nmr[[id]],
+        execution=if(na)"REUSED" else "BLOCKED",source=if(na)lapply(nets,`[[`,"geometry"),
+        applicability=if(na)"NOT_APPLICABLE" else "REQUIRED")
+    }))
+  }
   if(all(c("PAIRWISE_META","NARRATIVE_SWIM") %in% methods))rules<-c(rules,list(
     web_r40_rule("MIXED_CONSISTENCY","Compare both synthesis strands for incompatible numbers, citations or interpretations.")))
   ids<-vapply(rules,`[[`,character(1),"id")
@@ -442,6 +470,13 @@ web_r40_full_worker_execute <- function(settings,canonical_id,version_id,job_id,
     part<-contract$binding$inputs$revision$binding
     native$revision_sha256<-part$fingerprint;native$section_sha256<-part$section_sha256
     complete<-web_r40_revision_complete(rules,native)
+  } else if(identical(unlist(plan$binding$profiles,use.names=FALSE),"NMA")) {
+    # Network-only manuscript: the Web network route (no pinned R/38 groups).
+    native<-web_r40_network_run(con,settings,attempt$actor,j$project_id,version_id,pre,plan,check_lease)
+    hash<-native$canonical$manuscript_sha256
+    rules<-web_r40_execution_rules(plan,native,hash,canonical_id,list(job_id=job_id,version_id=version_id,
+      manuscript_sha256=hash,native_sha256=web_c2_hash(native)))
+    complete<-web_r40_execution_complete(rules,native)
   } else {
     proof<-web_c3_collect_inputs(con,settings,attempt$actor,j$project_id,version_id,pre$packet,work)
     methods<-unlist(plan$binding$profiles,use.names=FALSE)
@@ -455,6 +490,11 @@ web_r40_full_worker_execute <- function(settings,canonical_id,version_id,job_id,
     rules<-web_r40_execution_rules(plan,native,hash,canonical_id,list(job_id=job_id,version_id=version_id,
       manuscript_sha256=hash,native_sha256=web_c2_hash(native)))
     complete<-web_r40_execution_complete(rules,native)
+  }
+  # Deterministic network rules (PRISMA-NMA items, wording guards), every route.
+  if("NMA" %in% unlist(plan$binding$profiles,use.names=FALSE) && !identical(word$result,"FAIL")) {
+    rules<-web_r40_network_apply(rules,con,settings,attempt$actor,j$project_id,pre$packet,list(job_id=job_id,version_id=version_id))
+    complete<-if(isTRUE(plan$revision$selective))web_r40_revision_complete(rules,native) else web_r40_execution_complete(rules,native)
   }
   failed<-any(vapply(rules,function(a)identical(a$result,"FAIL"),logical(1)))
   record<-list(job_id=job_id,fingerprint=scope$fingerprint,deterministic_subset=inspection,

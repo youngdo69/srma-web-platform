@@ -6,7 +6,8 @@ srma_qc_adaptive_method_catalog <- function() list(
     "quantitative candidate"),validator="CANONICAL_PAIRWISE_CONSISTENCY"),
   IPD_SURVIVAL=list(aliases=c("ipd","ipd survival","reconstructed ipd","reconstructed km","original ipd"),
     reporting="PRISMA-IPD"),
-  NMA=list(aliases=c("nma","network meta","network meta-analysis"),reporting="PRISMA-NMA"),
+  NMA=list(aliases=c("nma","network meta","network meta-analysis"),reporting="PRISMA-NMA",
+    validator="WEB_NETWORK_CONSISTENCY"),
   DTA=list(aliases=c("dta","diagnostic","diagnostic test accuracy"),reporting="PRISMA-DTA"),
   ADVANCED=list(aliases=c("advanced","bayesian","multilevel","dose response","meta regression","prognostic",
     "prognosis","prediction model","qualitative","qualitative synthesis","scoping","scoping review")))
@@ -70,10 +71,21 @@ srma_qc_adaptive_methods <- function(x,e=NULL,manifest_bound=FALSE,verified_anal
     origin<-srma_qc_adaptive_key(srma_qc_one(result$ipd_origin))
     add(method,a$plan$outcome,a$plan$timepoint,"source.analyses",execution,origin,id)
   }
+  # Approved network meta-analyses frozen in the manuscript plan (plan §18).
+  network_groups<-character()
+  for(id in names(source$networks)) {
+    n<-source$networks[[id]]
+    network_groups<-c(network_groups,srma_qc_one(n$plan$group))
+    add("NMA",n$plan$outcome,n$plan$timepoint,"source.networks",
+      if(identical(srma_qc_one(n$result$status),"PASS") && nzchar(srma_qc_one(n$result_review$gate_id)))
+        "VERIFIED_EXECUTION" else "UNVERIFIED",analysis_id=id)
+  }
   if(manifest_bound && identical(e$synthesis_plan$status,"HUMAN_CONFIRMED") &&
      nzchar(srma_qc_one(e$synthesis_plan$actor)) && nzchar(srma_qc_one(e$synthesis_plan$at))) {
     for(d in srma_qc_link_list(e$synthesis_plan$decisions)) {
       group<-srma_qc_one(d$analysis_group)
+      # A synthesis group analysed by an approved network is that network's entry.
+      if(nzchar(group) && group %in% network_groups)next
       sets<-Filter(function(a)nzchar(group) && identical(srma_qc_one(a$analysis_group),group) &&
         identical(a$route,d$mode),srma_qc_link_list(e$synthesis_execution$sets))
       a<-if(length(sets)==1L)sets[[1L]] else NULL
@@ -337,6 +349,9 @@ srma_qc_adaptive_context <- function(x,e,configuration,manifest,manifest_bound,p
   methods<-lapply(entries,function(a) {
     validator<-catalog[[a$method]]$validator
     check<-if(identical(a$method,"PAIRWISE_META") && intervention)srma_qc_adaptive_pairwise(a,x,e)
+    else if(identical(a$method,"NMA") && identical(a$execution,"VERIFIED_EXECUTION"))
+      srma_qc_adaptive_proof("PASS","The approved network meta-analysis is frozen in the manuscript plan; R/40 re-verifies its files.",
+        a$source_ref,"APPROVED")
     else if(identical(a$method,"NARRATIVE_SWIM") && narrative_final)
       srma_qc_adaptive_proof("PASS","The narrative sources are bound to finalized study results.",
         a$source_ref,"APPROVED")
@@ -353,6 +368,9 @@ srma_qc_adaptive_context <- function(x,e,configuration,manifest,manifest_bound,p
     if((!length(a$validator) && !legacy_unset) ||
        (!intervention && identical(a$method,"PAIRWISE_META")))
       blockers<-c(blockers,"ADAPTIVE_METHOD_VALIDATOR_UNAVAILABLE")
+    # The Web network validator covers only approved networks frozen in the manuscript.
+    if(identical(a$method,"NMA") && !(identical(a$source_ref,"source.networks") &&
+       identical(a$execution,"VERIFIED_EXECUTION")))blockers<-c(blockers,"ADAPTIVE_METHOD_VALIDATOR_UNAVAILABLE")
     if(identical(a$validation$status,"BLOCKED"))
       blockers<-c(blockers,"ADAPTIVE_OUTCOME_CONFLICT")
     if(identical(a$method,"PAIRWISE_META") && a$execution %in% c("VERIFIED_EXECUTION","APPROVED_PLAN") &&
@@ -398,7 +416,9 @@ srma_qc_adaptive_context <- function(x,e,configuration,manifest,manifest_bound,p
     srma_qc_adaptive_proof("NOT_APPLICABLE","This finalized non-production route has no quantitative or explicit R/40 requirement.",
       "evidence.synthesis_plan")
   else srma_qc_adaptive_proof("NOT_ASSESSED","The applicable R/40 route is not established.","synthesis_route")
-  if(any(profiles %in% c("IPD_SURVIVAL","NMA","DTA","ADVANCED"))) {
+  unverified_network<-any(vapply(methods,function(a)identical(a$method,"NMA") &&
+    !(identical(a$source_ref,"source.networks") && identical(a$execution,"VERIFIED_EXECUTION")),logical(1)))
+  if(any(profiles %in% c("IPD_SURVIVAL","DTA","ADVANCED")) || unverified_network) {
     r40<-srma_qc_adaptive_proof("NOT_ASSESSED","Specialized method validation is unavailable for the selected route.",
       "synthesis_route")
     r40$registered_generic_proof<-r40_pass

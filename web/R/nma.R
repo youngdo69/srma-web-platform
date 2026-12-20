@@ -308,7 +308,103 @@ web_nma_network <- function(inputs) {
   parts <- unname(lapply(split(names(part), part), sort))
   studies <- unique(c(inputs$arm_data$study_id, inputs$contrast_data$study_id))
   list(treatments = treatments, edges = edges, parts = parts, connected = length(parts) == 1L,
-    studies = length(studies))
+    studies = length(studies), geometry = web_nma_geometry(web_nma_designs_from_inputs(inputs)))
+}
+
+# ---------------------------------------------------------------------------
+# Network geometry (plan §18.1): does the network have closed loops that
+# independent studies form? Computed from the treatments of each study (its
+# design) only, so it works before the run (plan inputs) and after it (the
+# R/27N studies table). Classes:
+#   NO_CLOSED_LOOPS       a star or a chain: comparisons between treatments no
+#                         study compares are indirect only; inconsistency
+#                         cannot be assessed.
+#   MULTI_ARM_LOOPS_ONLY  loops exist only inside multi-arm studies, which are
+#                         consistent by construction: same consequence.
+#   CLOSED_LOOPS          different designs form loops: direct and indirect
+#                         evidence can be compared.
+# loops: independent loops of the comparison graph (edges - nodes + parts).
+# inconsistency_df: degrees of freedom of the design-by-treatment test, the sum
+# over distinct designs of (treatments - 1) minus (treatments - parts).
+web_nma_designs_from_inputs <- function(inputs) {
+  d <- list()
+  add <- function(s, t) d[[s]] <<- unique(c(d[[s]], t))
+  if (!is.null(inputs$arm_data)) for (i in seq_len(nrow(inputs$arm_data))) add(as.character(inputs$arm_data$study_id[i]), inputs$arm_data$treatment[i])
+  if (!is.null(inputs$contrast_data)) for (i in seq_len(nrow(inputs$contrast_data)))
+    add(as.character(inputs$contrast_data$study_id[i]), c(inputs$contrast_data$treatment_1[i], inputs$contrast_data$treatment_2[i]))
+  d
+}
+web_nma_designs_from_studies <- function(studies) {
+  used <- toupper(as.character(studies$used)) == "TRUE"
+  stats::setNames(strsplit(as.character(studies$treatments[used]), "; ", fixed = TRUE), as.character(studies$study_id[used]))
+}
+web_nma_geometry <- function(designs, split = NULL) {
+  designs <- lapply(designs, function(d) sort(unique(as.character(d[!is.na(d) & nzchar(d)]))))
+  designs <- Filter(function(d) length(d) >= 2L, designs)
+  trts <- sort(unique(unlist(designs, use.names = FALSE)))
+  pair_key <- function(a, b) paste(pmin(a, b), pmax(a, b), sep = "\r")
+  study_pairs <- lapply(designs, function(d) { cb <- utils::combn(d, 2L); pair_key(cb[1, ], cb[2, ]) })
+  keys <- sort(unique(unlist(study_pairs, use.names = FALSE)))
+  ends <- function(k) strsplit(k, "\r", fixed = TRUE)[[1]]
+  # Connected parts of the graph made by the given pair keys.
+  parts_of <- function(k) {
+    part <- stats::setNames(seq_along(trts), trts)
+    repeat { changed <- FALSE
+      for (z in k) { e <- ends(z); m <- min(part[e])
+        if (any(part[e] != m)) { part[part %in% part[e]] <- m; changed <- TRUE } }
+      if (!changed) break }
+    part
+  }
+  part <- parts_of(keys); n_parts <- length(unique(part))
+  loops <- length(keys) - length(trts) + n_parts
+  distinct <- unique(vapply(designs, paste, "", collapse = "\r"))
+  df <- sum(vapply(strsplit(distinct, "\r", fixed = TRUE), length, 1L) - 1L) - (length(trts) - n_parts)
+  class <- if (loops == 0L) "NO_CLOSED_LOOPS" else if (df == 0L) "MULTI_ARM_LOOPS_ONLY" else "CLOSED_LOOPS"
+  degree <- vapply(trts, function(t) sum(vapply(keys, function(z) t %in% ends(z), logical(1))), 1)
+  shape <- if (loops > 0L) "LOOPS" else if (length(trts) >= 3L && any(degree == length(trts) - 1L)) "STAR" else "CHAIN"
+  centre <- if (identical(shape, "STAR")) trts[degree == length(trts) - 1L][[1]] else NA_character_
+  # Evidence for every pair: indirect only (no study compares them), direct
+  # only, or direct and indirect (mixed). Without loops between different
+  # designs every directly compared pair is direct only. With such loops the
+  # split is read from the engine's direct/indirect table after the run
+  # (`split`: comparison "A:B", proportion_direct), so the labels agree with
+  # the reported split; before the run those pairs are NA (not known yet).
+  all_pairs <- if (length(trts) >= 2L) utils::combn(trts, 2L) else matrix(character(), 2L, 0L)
+  evidence <- data.frame(treatment_1 = all_pairs[1, ], treatment_2 = all_pairs[2, ], stringsAsFactors = FALSE)
+  evidence$direct_studies <- vapply(seq_len(nrow(evidence)), function(i)
+    sum(vapply(study_pairs, function(p) pair_key(evidence$treatment_1[i], evidence$treatment_2[i]) %in% p, logical(1))), 1)
+  prop <- if (is.null(split) || !nrow(split)) NULL else {
+    k <- vapply(strsplit(as.character(split$comparison), ":", fixed = TRUE), function(z) paste(sort(trimws(z)), collapse = "\r"), "")
+    stats::setNames(suppressWarnings(as.numeric(split$proportion_direct)), k) }
+  evidence$evidence <- vapply(seq_len(nrow(evidence)), function(i) {
+    if (evidence$direct_studies[i] == 0) return("INDIRECT_ONLY")
+    if (!identical(class, "CLOSED_LOOPS")) return("DIRECT_ONLY")
+    v <- if (is.null(prop)) NA_real_ else unname(prop[pair_key(evidence$treatment_1[i], evidence$treatment_2[i])])
+    if (is.na(v)) NA_character_ else if (v < 1 - 1e-8) "MIXED" else "DIRECT_ONLY"
+  }, "")
+  list(class = class, shape = shape, centre = centre, loops = as.integer(loops), inconsistency_df = as.integer(df),
+    treatments = length(trts), designs = length(distinct), direct_pairs = length(keys), evidence = evidence)
+}
+web_nma_evidence_label <- function(x) { v <- unname(c(MIXED = "Direct and indirect", DIRECT_ONLY = "Direct only",
+  INDIRECT_ONLY = "Indirect only")[x]); v[is.na(v)] <- ""; v }
+# The evidence type of each comparison with the reference (in the given order).
+web_nma_evidence_vs <- function(geometry, treatments, reference) {
+  e <- geometry$evidence
+  if (!is.data.frame(e) || !nrow(e)) return(rep(NA_character_, length(treatments)))
+  vapply(treatments, function(t) { h <- which((e$treatment_1 == t & e$treatment_2 == reference) | (e$treatment_2 == t & e$treatment_1 == reference))
+    if (length(h) == 1L) e$evidence[[h]] else NA_character_ }, "", USE.NAMES = FALSE)
+}
+# One plain sentence for the screens.
+web_nma_geometry_sentence <- function(g, after_run = FALSE) {
+  switch(g$class,
+    NO_CLOSED_LOOPS = paste0(if (identical(g$shape, "STAR")) sprintf("Star-shaped network: every study compares a treatment with %s. ", g$centre)
+      else "The network has no closed loops. ",
+      "Treatments that no study compares are compared only indirectly, so agreement between direct and indirect evidence (consistency) cannot be checked. ",
+      "The results rely on the studies being similar enough to compare (transitivity)."),
+    MULTI_ARM_LOOPS_ONLY = paste0("The only closed loops are inside studies with more than two arms, which cannot disagree with themselves, ",
+      "so consistency cannot be checked. The results rely on the studies being similar enough to compare (transitivity)."),
+    CLOSED_LOOPS = paste0("The network has closed loops formed by different studies, so direct and indirect evidence can be compared",
+      if (after_run) "." else " (consistency is checked after the run)."))
 }
 
 # ---------------------------------------------------------------------------
@@ -351,6 +447,15 @@ web_nma_characteristics <- function(root) {
   if (file.exists(p)) web_c1_csv(p) else NULL
 }
 
+# Geometry of an analysed network from the engine tables kept in the version
+# (hash-checked against the saved result), with its direct/indirect split.
+web_nma_result_geometry <- function(root, result) {
+  read <- function(name) { rel <- paste0("results/network_meta_analysis/tables/nma_", name, ".csv"); f <- file.path(root, rel)
+    h <- result$output_hashes[[rel]]
+    web_assert(file.exists(f) && (is.null(h) || identical(web_sha(f), h)), "Network analysis output failed integrity verification.")
+    utils::read.csv(f, check.names = FALSE, stringsAsFactors = FALSE, na.strings = "") }
+  web_nma_geometry(web_nma_designs_from_studies(read("studies")), read("direct_indirect"))
+}
 web_nma_context <- function(con, settings, actor, project_id, version_id, current = FALSE) {
   v <- web_version_root(con, settings, actor, project_id, version_id)
   a <- web_query(con, "SELECT * FROM nma_versions WHERE project_id=?p AND version_id=?v", p = project_id, v = version_id)
@@ -609,6 +714,7 @@ web_nma_view <- function(con, settings, actor, project_id, version_id) {
   x$current <- tryCatch({ web_c1_current(con, project_id, x$evidence_version); TRUE }, error = function(e) FALSE)
   x$artifacts <- web_query(con, "SELECT id,logical_name,checksum FROM artifacts WHERE project_id=?p AND job_id=?j AND status='AVAILABLE'",
     p = project_id, j = x$source_job %||b2% "")
+  x$geometry <- if (identical(x$result$status, "PASS")) tryCatch(web_nma_result_geometry(c$version$root, x$result), error = function(e) NULL)
   # The latest finished report built from this approved version.
   x$report <- NULL
   if (identical(x$stage, "APPROVED")) {
@@ -619,4 +725,302 @@ web_nma_view <- function(con, settings, actor, project_id, version_id) {
         p = project_id, j = j$id))
   }
   x
+}
+
+# ---------------------------------------------------------------------------
+# Network results in the main manuscript (plan §18, Phase 7.2).
+# The manuscript reuses the approved network report: its Methods and Results
+# text is the number-traced text of the report (only the table and figure
+# labels are renumbered for the manuscript), its tables are built from the
+# same frozen engine tables, and its figures are the engine figures. The AI
+# writes only the Introduction and Discussion, as for pairwise reviews.
+
+web_nma_manuscript_tables <- function() c("estimates_vs_reference", "league_table", "league_table_display",
+  "network_structure", "treatments_and_ranking", "heterogeneity_consistency", "direct_indirect", "studies")
+web_nma_manuscript_figures <- function() c(network = "nma_network_graph.png", forest = "nma_forest_vs_reference.png")
+# "Outcome (time point)", without repeating a time point the outcome name already states.
+web_nma_manuscript_what <- function(plan) {
+  o <- as.character(plan$outcome); t <- trimws(as.character(plan$timepoint))
+  if (!length(t) || !nzchar(t[1]) || grepl(tolower(t[1]), tolower(o[1]), fixed = TRUE)) return(o[1])
+  paste0(o[1], " (", t[1], ")")
+}
+web_nma_manuscript_label <- function(plan) paste0("Network meta-analysis: ", web_nma_manuscript_what(plan))
+
+# Approved network versions of one evidence version: the latest approval of
+# each analysis set, with the newest finished report (needed for the text).
+web_nma_manuscript_catalog <- function(con, settings, actor, project_id, evidence_version) {
+  empty <- data.frame(version_id = character(), version = integer(), label = character(), report_job_id = character(),
+    ready = logical(), stringsAsFactors = FALSE)
+  rows <- web_query(con, paste("SELECT n.version_id, v.version FROM nma_versions n JOIN project_versions v ON v.id=n.version_id",
+    "WHERE n.project_id=?p AND n.evidence_version_id=?e AND n.stage='APPROVED' ORDER BY v.version"), p = project_id, e = evidence_version)
+  if (!nrow(rows)) return(empty)
+  packets <- lapply(rows$version_id, function(v) web_nma_context(con, settings, actor, project_id, v)$packet)
+  key <- vapply(packets, function(x) paste(x$plan$group, x$plan$outcome, x$plan$timepoint, sep = "\r"), "")
+  keep <- !duplicated(key, fromLast = TRUE)
+  rows <- rows[keep, , drop = FALSE]; packets <- packets[keep]
+  report <- vapply(rows$version_id, function(v) { j <- web_query(con, paste("SELECT id FROM jobs WHERE project_id=?p AND version_id=?v",
+    "AND operation='build_nma_report' AND state='COMPLETE' ORDER BY created_at DESC LIMIT 1"), p = project_id, v = v)
+    if (nrow(j)) j$id[[1]] else NA_character_ }, "")
+  data.frame(version_id = rows$version_id, version = rows$version, label = vapply(packets, function(x) web_nma_manuscript_label(x$plan), ""),
+    report_job_id = unname(report), ready = !is.na(report), stringsAsFactors = FALSE)
+}
+
+# Freezes the chosen networks into a manuscript PLAN root: engine tables and
+# figures (hash-checked against the approved result) and the report text and
+# checks (checksum-checked artifacts of the report job). Returns the records
+# stored in source$networks.
+web_nma_manuscript_freeze <- function(con, settings, actor, project_id, evidence_version, ids, root) {
+  catalog <- web_nma_manuscript_catalog(con, settings, actor, project_id, evidence_version)
+  web_assert(all(ids %in% catalog$version_id) && !anyDuplicated(ids), "Choose approved network analyses of this study data version.")
+  missing <- catalog$label[catalog$version_id %in% ids & !catalog$ready]
+  web_assert(!length(missing), paste0("Prepare the network report first (Network analysis, step 6): ", paste(missing, collapse = "; "), "."),
+    "USER_ACTION_REQUIRED")
+  out <- list()
+  for (id in ids) {
+    c <- web_nma_context(con, settings, actor, project_id, id, current = TRUE); x <- c$packet
+    web_assert(identical(x$stage, "APPROVED") && identical(x$result$status, "PASS"), "Use approved network results.")
+    dir <- file.path("config/generated/manuscript_nma", id)
+    dir.create(file.path(root, dir), recursive = TRUE, showWarnings = FALSE)
+    files <- list()
+    copy <- function(rel, name) {
+      from <- web_inside(file.path(c$version$root, rel), c$version$root)
+      web_assert(file.exists(from) && identical(web_sha(from), x$result$output_hashes[[rel]]),
+        "A network analysis output changed after it was approved.", "ARTIFACT_INTEGRITY_FAILED")
+      dest <- file.path(dir, name)
+      web_assert(isTRUE(file.copy(from, file.path(root, dest), overwrite = TRUE)), "Could not copy a network analysis output.", "SYSTEM_FAILED")
+      files[[name]] <<- list(path = dest, sha256 = web_sha(file.path(root, dest)))
+    }
+    for (t in web_nma_manuscript_tables()) copy(paste0("results/network_meta_analysis/tables/nma_", t, ".csv"), paste0("nma_", t, ".csv"))
+    for (f in web_nma_manuscript_figures()) copy(paste0("results/network_meta_analysis/figures/", f), f)
+    job <- catalog$report_job_id[catalog$version_id == id]
+    arts <- web_query(con, "SELECT id,logical_name,checksum FROM artifacts WHERE project_id=?p AND job_id=?j AND status='AVAILABLE'",
+      p = project_id, j = job)
+    for (name in c("nma_report_text.md", "nma_report_checks.json", "nma_supplement.xlsx")) {
+      a <- arts[arts$logical_name == name, , drop = FALSE]
+      web_assert(nrow(a) == 1L, "The network report is incomplete. Prepare it again (Network analysis, step 6).", "USER_ACTION_REQUIRED")
+      dest <- file.path(dir, name)
+      web_download(con, settings, actor, project_id, a$id[[1]], file.path(root, dest))
+      web_assert(identical(web_sha(file.path(root, dest)), a$checksum[[1]]), "A network report file failed its checksum.", "ARTIFACT_INTEGRITY_FAILED")
+      files[[name]] <- list(path = dest, sha256 = a$checksum[[1]])
+    }
+    checks <- jsonlite::read_json(file.path(root, files[["nma_report_checks.json"]]$path), simplifyVector = FALSE)
+    web_assert(identical(checks$text_sha256, files[["nma_report_text.md"]]$sha256) && identical(checks$numbers$status, "PASS") &&
+      identical(checks$nma_id, x$nma_id) && !any(vapply(checks$qc_section6, function(q) identical(q$status, "FAIL"), logical(1))),
+      "The network report did not pass its own checks. Prepare it again (Network analysis, step 6).", "USER_ACTION_REQUIRED")
+    # Geometry of the analysed studies, for the statistical methods register.
+    g <- web_nma_geometry(web_nma_designs_from_studies(utils::read.csv(file.path(root, files[["nma_studies.csv"]]$path),
+      check.names = FALSE, stringsAsFactors = FALSE, na.strings = "")))
+    out[[id]] <- list(version_id = id, nma_id = x$nma_id, label = web_nma_manuscript_label(x$plan), plan = x$plan,
+      result = x$result[c("status", "R", "packages", "warnings")], result_review = x$result_review,
+      report_job_id = job, files = files, geometry = list(class = g$class, loops = g$loops, inconsistency_df = g$inconsistency_df))
+  }
+  out
+}
+
+# Worker side: reads one frozen network (checksums verified again).
+web_nma_manuscript_read <- function(root, n) {
+  for (f in n$files) web_assert(identical(web_sha(web_inside(file.path(root, f$path), root)), f$sha256),
+    "A frozen network file changed after the manuscript plan was saved.", "SOURCE_INTEGRITY_FAILED")
+  path <- function(name) file.path(root, n$files[[name]]$path)
+  tables <- stats::setNames(lapply(web_nma_manuscript_tables(), function(t) utils::read.csv(path(paste0("nma_", t, ".csv")),
+    check.names = FALSE, stringsAsFactors = FALSE, na.strings = "")), web_nma_manuscript_tables())
+  checks <- jsonlite::read_json(path("nma_report_checks.json"), simplifyVector = FALSE)
+  text <- paste(vapply(checks$segments, function(s) as.character(s$text), ""), collapse = "")
+  stored <- paste(readLines(path("nma_report_text.md"), encoding = "UTF-8", warn = FALSE), collapse = "\n")
+  web_assert(identical(sub("\n+$", "", text), sub("\n+$", "", stored)), "The network report text differs from its traced parts.",
+    "NUMERIC_CONSISTENCY_FAILED")
+  list(record = n, tables = tables, checks = checks, packet = list(plan = n$plan, result = n$result, result_review = n$result_review),
+    figure = function(k) path(web_nma_manuscript_figures()[[k]]), supplement = path("nma_supplement.xlsx"))
+}
+
+# Adds each network's tables and figures to the publication assets, numbered
+# after the existing ones, and records the label map for its text.
+web_nma_manuscript_assets <- function(assets, x, root, out, engine) {
+  nets <- x$source$networks
+  if (!length(nets)) return(assets)
+  env <- new.env(parent = globalenv()); sys.source(file.path(engine, "web/adapter/nma_report.R"), env)
+  blank <- tempfile("nma-display-"); dir.create(blank); on.exit(unlink(blank, recursive = TRUE), add = TRUE)
+  assets$nma <- list()
+  for (i in seq_along(nets)) {
+    n <- web_nma_manuscript_read(root, nets[[i]]); p <- n$packet$plan
+    d <- env$web_nma_report_display(n$packet, n$tables, blank)
+    what <- web_nma_manuscript_what(p)
+    t0 <- length(assets$tables); f0 <- length(assets$figures)
+    add_table <- function(k, title, data) { assets$tables[[length(assets$tables) + 1L]] <<- list(
+      title = sprintf("Table %d. %s: %s", t0 + k, title, what), data = data,
+      origin = "Approved network meta-analysis (R/27N engine tables, checksum matched); no Web recalculation") }
+    add_table(1L, "Treatments in the network", d$nodes)
+    add_table(2L, paste("Network estimates against", p$reference_treatment, "with evidence type and certainty"), d$estimates)
+    add_table(3L, "League table of all treatment pairs", d$league)
+    add_table(4L, "Heterogeneity and consistency of the network", d$hetero)
+    add_table(5L, "Treatment ranking by P-score (read with the estimates)", d$ranking)
+    figs <- c(network = "Network of treatments (line thickness: number of studies)", forest = paste("Network estimates against", p$reference_treatment))
+    for (k in seq_along(figs)) {
+      dest <- file.path(out, sprintf("network_%d_%s.png", i, names(figs)[k]))
+      web_assert(isTRUE(file.copy(n$figure(names(figs)[k]), dest, overwrite = TRUE)), "Could not stage a network figure.", "DOCUMENT_GENERATION_FAILED")
+      assets$figures[[length(assets$figures) + 1L]] <- list(title = sprintf("Figure %d. %s: %s", f0 + k, figs[[k]], what), path = dest,
+        origin = "Approved network meta-analysis figure (R/27N, checksum matched)", network_version = nets[[i]]$version_id)
+    }
+    supp <- if (length(nets) == 1L) "network_supplement.xlsx" else sprintf("network_supplement_%d.xlsx", i)
+    web_assert(isTRUE(file.copy(n$supplement, file.path(out, supp), overwrite = TRUE)), "Could not stage the network supplement.",
+      "DOCUMENT_GENERATION_FAILED")
+    labels <- c(stats::setNames(paste("Table", t0 + 1:5), paste("Table", 1:5)), stats::setNames(paste("Figure", f0 + 1:2), paste("Figure", 1:2)),
+      stats::setNames(if (length(nets) == 1L) paste0("Supplementary Table S", 1:6) else sprintf("Supplementary Table N%d-S%d", i, 1:6),
+        paste0("Supplementary Table S", 1:6)))
+    assets$nma[[nets[[i]]$version_id]] <- list(labels = as.list(labels), supplement = supp)
+  }
+  assets
+}
+
+# The report's Methods or Results text for the manuscript: the traced
+# segments with only the cross-reference labels renumbered.
+web_nma_manuscript_text <- function(root, n, labels, part = c("Methods", "Results")) {
+  part <- match.arg(part); r <- web_nma_manuscript_read(root, n)
+  seg <- vapply(r$checks$segments, function(s) { t <- as.character(s$text)
+    if (identical(s$type, "ref")) { web_assert(!is.null(labels[[t]]), "A network report reference has no manuscript label.",
+      "SOURCE_INTEGRITY_FAILED"); labels[[t]] } else t }, "")
+  text <- paste(seg, collapse = "")
+  m <- regexpr("## Results\n\n", text, fixed = TRUE)
+  web_assert(startsWith(text, "## Methods\n\n") && m > 0L, "The network report text has no Methods and Results parts.", "SOURCE_INTEGRITY_FAILED")
+  body <- if (part == "Methods") substr(text, nchar("## Methods\n\n") + 1L, m - 1L) else substring(text, m + nchar("## Results\n\n"))
+  trimws(body)
+}
+
+# Numbers the AI may repeat in its prose: every traced number of the reports
+# and the fixed significance threshold they state.
+web_nma_manuscript_numbers <- function(root, x) {
+  unlist(lapply(x$source$networks, function(n) { r <- web_nma_manuscript_read(root, n)
+    # Name segments (plan wording, software versions, the 0.05 threshold, the
+    # review team's certainty reasons) were checked against their approved
+    # source by the report writer, so the numbers inside them are traced too.
+    vapply(Filter(function(s) identical(s$type, "number") || identical(s$type, "name") && grepl("[0-9]", s$text), r$checks$segments),
+      function(s) as.character(s$text), "") }), use.names = FALSE)
+}
+
+# One abstract sentence per network, built from the same tables and format as
+# the report: the estimate of every treatment against the reference.
+web_nma_manuscript_abstract <- function(root, x, engine) {
+  nets <- x$source$networks
+  if (!length(nets)) return(list(results = "", conclusion = ""))
+  env <- new.env(parent = globalenv()); sys.source(file.path(engine, "web/adapter/nma_report.R"), env)
+  res <- character(); con <- character()
+  for (n0 in nets) {
+    n <- web_nma_manuscript_read(root, n0); p <- n$packet$plan; e <- n$tables$estimates_vs_reference
+    D <- env$web_nma_report_derived(n$tables); f <- function(v) env$web_nma_fmt(v, "est")
+    est <- vapply(seq_len(nrow(e)), function(i) sprintf("%s %s %s (95%% CI %s to %s)", e$treatment[i], p$effect_measure,
+      f(e$effect[i]), f(e$lower_ci[i]), f(e$upper_ci[i])), "")
+    res <- c(res, sprintf("In the network meta-analysis of %s (%s studies, %s treatments), compared with %s: %s.", web_nma_manuscript_what(p),
+      env$web_nma_fmt(D$studies_used, "count"), env$web_nma_fmt(D$treatments, "count"), p$reference_treatment, paste(est, collapse = "; ")))
+    null <- if (p$effect_measure %in% c("OR", "RR", "HR")) 1 else 0
+    lo <- suppressWarnings(as.numeric(e$lower_ci)); hi <- suppressWarnings(as.numeric(e$upper_ci))
+    sig <- e$treatment[!is.na(lo) & !is.na(hi) & (lo > null | hi < null)]
+    con <- c(con, paste0("In the network meta-analysis of ", p$outcome, ", ",
+      if (length(sig)) paste0(web_c2_join(sig), " differed from ", p$reference_treatment,
+        " with confidence intervals excluding no difference, and the other comparisons were inconclusive") else
+        paste0("no treatment differed from ", p$reference_treatment, " with a confidence interval excluding no difference"),
+      "; treatment rankings were uncertain and do not by themselves support a recommendation."))
+  }
+  list(results = paste(res, collapse = " "), conclusion = paste(con, collapse = " "))
+}
+
+# Extra drafting rules for the AI when a manuscript reports a network.
+web_nma_manuscript_rules <- function() paste(
+  "This review includes a network meta-analysis.",
+  "Describe network estimates as comparisons between treatments using direct and indirect evidence; say 'indirect' where no study compared two treatments head to head.",
+  "Never describe a treatment as the best, or recommend one, on the basis of its rank or P-score alone; rankings are uncertain.",
+  "Do not call a P-score a probability of being best.",
+  "Never write that the network was consistent: write only that no clear evidence of inconsistency was found, and only if the supplied Results say so.",
+  "If the supplied Results say inconsistency could not be assessed, say that the indirect comparisons rest on the transitivity assumption.")
+
+# Everything the drafting step needs from the frozen networks (worker side,
+# after web_nma_manuscript_assets numbered the tables and figures).
+web_nma_manuscript_parts <- function(root, x, engine, assets) {
+  nets <- x$source$networks
+  if (!length(nets)) return(NULL)
+  one <- length(nets) == 1L
+  methods <- results <- character()
+  for (n in nets) {
+    labels <- assets$nma[[n$version_id]]$labels
+    web_assert(is.list(labels), "The network tables and figures were not numbered.", "DOCUMENT_GENERATION_FAILED")
+    methods <- c(methods, paste0("### Network meta-analysis", if (!one) paste0(": ", web_nma_manuscript_what(n$plan)), "\n",
+      web_nma_manuscript_text(root, n, labels, "Methods")))
+    results <- c(results, paste0("### Network meta-analysis results", if (!one) paste0(": ", web_nma_manuscript_what(n$plan)), "\n",
+      web_nma_manuscript_text(root, n, labels, "Results")))
+  }
+  list(methods = paste(methods, collapse = "\n\n"), results = paste(results, collapse = "\n\n"),
+    abstract = web_nma_manuscript_abstract(root, x, engine), numbers = web_nma_manuscript_numbers(root, x),
+    pairwise = length(x$source$analyses) > 0L)
+}
+
+# ---- Network facts for the R/40 evidence package (plan §18, Phase 7.3) --------
+# The frozen, hash-checked network records of a manuscript become (1) fact
+# lines appended to the R/38 Results factual blocks, which the pinned R/40
+# numeric check reads as its source lines, and (2) a fact table for the network
+# rules. Numbers use the report's own format, so text and facts agree exactly.
+web_nma_dossier_facts <- function(root, x, engine) {
+  nets <- x$source$networks
+  if (!length(nets)) return(NULL)
+  env <- new.env(parent = globalenv()); sys.source(file.path(engine, "web/adapter/nma_report.R"), env)
+  f <- function(v, k = "est") env$web_nma_fmt(v, k)
+  rows <- list(); lines <- c("## Network meta-analysis — approved network facts", "",
+    "> Frozen from the approved network meta-analyses of this manuscript (R/27N engine tables and the number-traced network report; every file checksum-verified). Added by the Web toolkit after R/38.", "")
+  fact <- function(net, kind, item, metric, value, text) rows[[length(rows) + 1L]] <<- data.frame(network_version = net,
+    kind = kind, item = item, metric = metric, value = as.character(value), text = text, stringsAsFactors = FALSE)
+  for (vid in names(nets)) {
+    n <- web_nma_manuscript_read(root, nets[[vid]]); p <- n$packet$plan; t <- n$tables
+    what <- web_nma_manuscript_what(p); m <- p$effect_measure; ref <- p$reference_treatment
+    D <- env$web_nma_report_derived(t); g <- env$web_nma_report_geometry(t)
+    hc <- t$heterogeneity_consistency[1, , drop = FALSE]; est <- t$estimates_vs_reference
+    ev <- web_nma_evidence_label(web_nma_evidence_vs(g, est$treatment, ref))
+    cert <- web_nma_rows(n$packet$result_review$certainty %||b2% list(), c("treatment", "rating", "reason"))
+    add <- function(kind, item, metric, value, text) { fact(vid, kind, item, metric, value, text); lines <<- c(lines, paste0("- ", text)) }
+    lines <- c(lines, paste0("### ", n$record$label), "")
+    add("network", "network", "size", D$studies_used, sprintf("%s: %s studies, %s treatments, %s directly compared pairs; multi-arm studies: %s; participants in studies with arm counts: %s.",
+      what, f(D$studies_used, "count"), f(D$treatments, "count"), f(D$direct_comparisons, "count"), f(D$multi_arm, "count"), f(D$participants, "count")))
+    add("geometry", "network", "class", g$class, paste0("Network geometry (computed): ", web_nma_geometry_sentence(g, after_run = TRUE),
+      sprintf(" Independent closed loops: %s; inconsistency degrees of freedom: %s.", f(g$loops, "count"), f(g$inconsistency_df, "count"))))
+    add("plan", "network", "model", p$method_tau, sprintf("Model: frequentist random-effects network meta-analysis, %s (%s), reference treatment %s, %s. Outcome direction (Human decision): lower values are %s.",
+      env$web_nma_measure_name(m), m, ref, env$web_nma_method_name(p$method_tau),
+      c(GOOD = "better", BAD = "worse")[[as.character(p$small_values)]]))
+    add("transitivity", "network", "judgement", p$transitivity, sprintf("Transitivity judgement (Human decision): %s. Note: %s",
+      c(SIMILAR = "studies similar enough to compare", SOME_CONCERNS = "some concerns")[[p$transitivity]], as.character(p$transitivity_note)))
+    for (i in seq_len(nrow(est))) {
+      k <- match(est$treatment[i], cert$treatment)
+      add("estimate", paste(est$treatment[i], "vs", ref), m, est$effect[i], sprintf("%s versus %s: %s %s (95%% CI %s to %s); %s; evidence: %s; certainty: %s%s.",
+        est$treatment[i], ref, m, f(est$effect[i]), f(est$lower_ci[i]), f(est$upper_ci[i]), f(est$p_value[i], "p"), ev[i] %||b2% "",
+        if (is.na(k)) "not rated" else cert$rating[k], if (!is.na(k) && nzchar(cert$reason[k])) paste0(" (", cert$reason[k], ")") else ""))
+    }
+    lg <- t$league_table
+    for (i in seq_len(nrow(lg))) add("league", paste(lg$treatment_1[i], "vs", lg$treatment_2[i]), m, lg$effect[i],
+      sprintf("League: %s versus %s: %s %s (95%% CI %s to %s).", lg$treatment_1[i], lg$treatment_2[i], m, f(lg$effect[i]), f(lg$lower_ci[i]), f(lg$upper_ci[i])))
+    rk <- t$treatments_and_ranking
+    for (i in seq_len(nrow(rk))) add("ranking", rk$treatment[i], "p_score", rk$p_score[i],
+      sprintf("Ranking: %s P-score %s (rank %s of %s; a P-score is not a probability of being best).", rk$treatment[i], f(rk$p_score[i], "pscore"),
+        f(rk$p_score_rank[i], "count"), f(nrow(rk), "count")))
+    add("heterogeneity", "network", "tau2", hc$tau2, sprintf("Heterogeneity: tau² %s, tau %s, I² %s (95%% CI %s to %s); total Q %s with %s df, %s.",
+      f(hc$tau2, "tau2"), f(hc$tau, "stat"), f(hc$i2, "percent"), f(hc$i2_lower, "percent"), f(hc$i2_upper, "percent"),
+      f(hc$q_total, "stat"), f(hc$q_total_df, "count"), f(hc$q_total_p, "p")))
+    if (identical(g$class, "CLOSED_LOOPS")) {
+      add("consistency", "network", "design_by_treatment", hc$design_by_treatment_q, sprintf("Inconsistency (design-by-treatment): Q %s with %s df, %s; between designs Q %s with %s df, %s.",
+        f(hc$design_by_treatment_q, "stat"), f(hc$design_by_treatment_df, "count"), f(hc$design_by_treatment_p, "p"),
+        f(hc$q_between_designs, "stat"), f(hc$q_between_designs_df, "count"), f(hc$q_between_designs_p, "p")))
+      di <- t$direct_indirect; split <- is.finite(suppressWarnings(as.numeric(di$indirect_effect)))
+      add("consistency", "network", "split_disagree", D$split_disagree, sprintf("Direct and indirect estimates were compared for %s comparisons and differed (P < 0.05) for %s.",
+        f(D$split_comparisons, "count"), f(D$split_disagree, "count")))
+      for (i in which(split)) add("split", di$comparison[i], m, di$difference_p[i], sprintf("Split %s: direct %s (95%% CI %s to %s), indirect %s (95%% CI %s to %s); difference %s.",
+        di$comparison[i], f(di$direct_effect[i]), f(di$direct_lower_ci[i]), f(di$direct_upper_ci[i]),
+        f(di$indirect_effect[i]), f(di$indirect_lower_ci[i]), f(di$indirect_upper_ci[i]), f(di$difference_p[i], "p")))
+    } else add("consistency", "network", "not_assessable", "NOT_APPLICABLE",
+      "Inconsistency could not be assessed: the network has no closed loops formed by different studies; the indirect comparisons rest on transitivity.")
+    add("evidence", "network", "vs_reference", D$vs_mixed, sprintf("Comparisons with %s by evidence: %s direct and indirect, %s direct only, %s indirect only.",
+      ref, f(D$vs_mixed, "count"), f(D$vs_direct, "count"), f(D$vs_indirect, "count")))
+    # The report's own traced text, without its table and figure references.
+    text <- paste(vapply(n$checks$segments, function(s) as.character(s$text), ""), collapse = "")
+    body <- sub("^[\\s\\S]*?## Methods\n", "", text, perl = TRUE)
+    body <- gsub(" ?\\((Supplementary )?(Tables?|Figures?) [^)]*\\)", "", body)
+    body <- gsub("(Supplementary )?(Table|Figure) S?[0-9]+", "the network report", body)
+    para <- trimws(unlist(strsplit(body, "\n+"))); para <- para[nzchar(para) & !startsWith(para, "#") & grepl("[0-9]", para)]
+    lines <- c(lines, "", "Approved network report text (number-traced):", "", paste0("- ", para), "")
+  }
+  list(lines = lines, facts = do.call(rbind, rows))
 }

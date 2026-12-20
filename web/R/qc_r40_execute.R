@@ -17,7 +17,7 @@ web_r40_approval_parent <- function(con,request,pid,vid,x) {
 web_r40_semantic_rules <- function(rules) {
   ids<-c("STUDY_AND_PARTICIPANT_COUNTS","METHODS_PROTOCOL","STATISTICAL_METHODS_REPORTING","NARRATIVE_STUDY_RESULTS","NARRATIVE_INTERPRETATION",
     "PAIRWISE_STUDY_COUNTS","PAIRWISE_ESTIMATES_CI","PAIRWISE_ADDITIONAL_ANALYSES","PAIRWISE_ARTIFACT_NUMERICS",
-    "PAIRWISE_DIRECTION","MIXED_CONSISTENCY")
+    "PAIRWISE_DIRECTION","MIXED_CONSISTENCY",setdiff(names(web_r40_network_rules()),"NMA_PRISMA"))
   Filter(function(r)r$applicability=="REQUIRED",rules[intersect(ids,names(rules))])
 }
 
@@ -156,7 +156,8 @@ web_r40_execution_complete <- function(rules,native) {
   release_only<-c("INPUT_HUMAN_CONFIRMATION","PRISMA_SELECTION","REFERENCE_APPROVAL","ROB_APPROVAL","GRADE_APPROVAL")
   required<-Filter(function(r)r$applicability=="REQUIRED",rules[setdiff(names(rules),release_only)])
   length(required)>0L && all(vapply(required,function(r)identical(r$result,"PASS"),logical(1))) &&
-    identical(native$state,"COMPLETE") && identical(native$canonical$overall_status,"PASS_READY_FOR_SUBMISSION_FORMATTING") &&
+    identical(native$state,"COMPLETE") && (identical(native$canonical$overall_status,"PASS_READY_FOR_SUBMISSION_FORMATTING") ||
+      identical(native$route,"WEB_NETWORK") && identical(native$canonical$overall_status,"NETWORK_WEB_CHECKS_PASS")) &&
     isTRUE(native$canonical$deterministic_pass) && isTRUE(native$canonical$semantic_pass)
 }
 
@@ -165,6 +166,15 @@ web_r40_revision_complete <- function(rules,native) {
   rows<-Filter(function(r)identical(r$applicability,"REQUIRED"),rules[setdiff(names(rules),release_only)])
   length(rows)>0L && identical(native$state,"COMPLETE") &&
     all(vapply(rows,function(r)identical(r$result,"PASS"),logical(1)))
+}
+
+# Rules the bound worker executes, so a complete run supplies their result. The
+# network PRISMA check is deterministic (not a semantic rule) but is executed by
+# the Web network route, so a required one is carried over like the others.
+web_r40_proof_rule_ids <- function(roster) {
+  required<-names(Filter(function(r)identical(r$applicability,"REQUIRED"),roster))
+  c(names(web_r40_semantic_rules(roster)),"NUMERIC_CLAIMS","CITATION_INTEGRITY","ARTIFACT_COVERAGE",
+    "IDENTIFIER_INTEGRITY","CROSS_SECTION_SEMANTICS",intersect("NMA_PRISMA",required))
 }
 
 web_r40_execution_proof <- function(con,settings,actor,pid,plan,contract) {
@@ -200,9 +210,7 @@ web_r40_execution_proof <- function(con,settings,actor,pid,plan,contract) {
   }
   if(is.list(plan$revision) && !identical(z$native$canonical$manuscript_sha256,
       contract$binding$inputs$revision$binding$revised_archive[["manuscript.md"]]$sha256))return(NULL)
-  reusable<-names(web_r40_semantic_rules(roster))
-  reusable<-c(reusable,"NUMERIC_CLAIMS","CITATION_INTEGRITY","ARTIFACT_COVERAGE","IDENTIFIER_INTEGRITY","CROSS_SECTION_SEMANTICS")
-  for(id in reusable) {
+  for(id in web_r40_proof_rule_ids(roster)) {
     row<-z$rules[[id]]
     if(!identical(row$id,id) || !identical(row$result,"PASS") || !identical(row$execution,"EXECUTED"))return(NULL)
     roster[[id]]$result<-"PASS"

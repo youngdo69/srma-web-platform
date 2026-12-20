@@ -52,7 +52,9 @@ srma_audit_actions <- c(
   SELECTIVE_SCREENING_XLSX_IMPORTED = "Screening spreadsheet imported",
   DATABASE_EXPORT_UPLOADED = "Database export uploaded", PROTOCOL_AMENDMENT_APPROVED = "Protocol amendment approved",
   CANONICAL_DRAFT_ACTIVATED = "Review plan approved", SCREENING_MODEL_POLICY_REVISED = "Screening AI settings changed",
-  CERTAINTY_ASSESSMENT_APPROVED = "Certainty assessment approved")
+  CERTAINTY_ASSESSMENT_APPROVED = "Certainty assessment approved",
+  NMA_PLAN_SAVED = "Network analysis plan saved", NMA_RESULT_SAVED = "Network analysis result saved",
+  NMA_APPROVED_SAVED = "Network analysis approved", HUMAN_CONCEPT_DRAFT_SAVED = "Search concepts saved")
 
 srma_audit_display <- function(x) {
   type <- as.character(x$event_type)

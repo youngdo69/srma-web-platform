@@ -82,6 +82,10 @@ web_dossier_r38_current <- function(con, settings, pid, prior, docx) {
 web_dossier_status <- function(con, settings, actor, pid, vid) {
   web_qc_runtime_ensure(settings)
   x <- web_r40_candidate(con, settings, actor, pid, vid)
+  # A network-only manuscript is checked by the Web network route: no R/38 or
+  # R/39 validation file applies (see web_r40_network_binding).
+  if (length(x$source$networks) && !length(x$source$analyses))
+    return(list(not_applicable = TRUE, ready = TRUE))
   prior <- web_dossier_r38_prior(con, pid, x)
   docx <- web_dossier_docx(con, settings, actor, pid, x)
   r38 <- web_dossier_r38_current(con, settings, pid, prior, docx)
@@ -116,6 +120,29 @@ web_dossier_r38_hashes <- function(con, settings, actor, pid, r38) {
   paths <- paths[startsWith(names(paths), "r38_")]
   rows <- r38$artifacts
   setNames(lapply(basename(paths), function(n) rows$checksum[rows$logical_name == n][[1L]]), unname(paths))
+}
+
+# The manuscript analysis a GRADE entry applies to. An entry recorded for an
+# analysis that was later re-run from the SAME approved plan and re-approved
+# with IDENTICAL pooled results (for example after a forest-plot template
+# change) still applies and is carried forward to the re-approved analysis,
+# under the same rule as the figure refresh (web_refresh_mapping). Any plan or
+# numeric difference returns NULL, so GRADE must be re-approved.
+web_dossier_grade_analysis <- function(con, settings, actor, pid, x, id) {
+  a <- web_manuscript_analysis(x, id)
+  if (is.list(a)) return(a)
+  old <- tryCatch(web_c1_context(con, settings, actor, pid, id, TRUE)$packet, error = function(e) NULL)
+  if (!is.list(old) || !is.list(old$plan)) return(NULL)
+  key <- function(z) paste(as.character(z$plan$group %||b2% ""), as.character(z$plan$role %||b2% ""), sep = "\n")
+  hit <- Filter(function(k) identical(key(x$source$analyses[[k]]), key(old)), names(x$source$analyses))
+  if (length(hit) != 1L) return(NULL)
+  plan_sha <- function(v) web_query(con, "SELECT plan_sha256 FROM analysis_versions WHERE project_id=?p AND version_id=?v",
+    p = pid, v = v)$plan_sha256
+  old_sha <- plan_sha(id); new_sha <- plan_sha(hit[[1L]])
+  if (length(old_sha) != 1L || is.na(old_sha) || !identical(old_sha, new_sha)) return(NULL)
+  new <- x$source$analyses[[hit[[1L]]]]
+  if (!isTRUE(web_refresh_summary_equal(old$result$summary, new$result$summary))) return(NULL)
+  new
 }
 
 web_dossier_start <- function(con, settings, actor, pid, vid, kind) {
@@ -207,6 +234,15 @@ web_dossier_narrative_rows <- function(e) {
   do.call(rbind, out)
 }
 
+# Synthesis groups covered by the manuscript's approved networks and by no
+# pairwise analysis of it.
+web_dossier_network_groups <- function(x, e) {
+  nets <- vapply(x$source$networks %||b2% list(), function(n) as.character(n$plan$group %||b2% ""), "")
+  pair <- vapply(x$source$analyses %||b2% list(), function(a) as.character(a$plan$group %||b2% ""), "")
+  plan <- vapply(e$synthesis_plan$decisions %||b2% list(), function(d) as.character(d$analysis_group %||b2% ""), "")
+  intersect(setdiff(nets[nzchar(nets)], pair), plan)
+}
+
 web_dossier_stage_r38 <- function(con, settings, actor, pid, canonical, x, root, docx) {
   sources <- list()
   rel <- function(p) substring(chartr("\\", "/", normalizePath(p, winslash = "/")), nchar(normalizePath(root, winslash = "/")) + 2L)
@@ -219,6 +255,12 @@ web_dossier_stage_r38 <- function(con, settings, actor, pid, canonical, x, root,
   web_assert(identical(web_sha(e_path), evm$files[["config/generated/web_evidence.json"]]),
     "Saved evidence changed.", "ARTIFACT_INTEGRITY_FAILED")
   e <- jsonlite::read_json(e_path, simplifyVector = FALSE)
+  # Groups analysed only by an approved network meta-analysis are not pairwise
+  # R/38 groups: R/38 sees the synthesis plan without them (they are reported
+  # by the network facts added after R/38). Done after the hash check above,
+  # and recorded in the binding.
+  network_groups <- web_dossier_network_groups(x, e)
+  evidence_original <- web_sha(e_path)
   # PRISMA (before any staged file changes): re-run the same deterministic R/35 staging as the manuscript job and
   # require the identical count audit that the manuscript archived.
   out <- tempfile("r38-prisma-"); dir.create(out)
@@ -230,6 +272,10 @@ web_dossier_stage_r38 <- function(con, settings, actor, pid, canonical, x, root,
   web_assert(length(audit) == 1L && identical(web_sha(file.path(prep$stage, "results/prisma/prisma_flow_audit.csv")), audit[[1L]]$checksum),
     "PRISMA counts differ from the manuscript's PRISMA.", "ARTIFACT_INTEGRITY_FAILED")
   evidence_gate <- web_dossier_gate(con, pid, "finalize_evidence", evm$number)
+  if (length(network_groups)) {
+    e$synthesis_plan$decisions <- Filter(function(d) !as.character(d$analysis_group %||b2% "") %in% network_groups, e$synthesis_plan$decisions)
+    jsonlite::write_json(e, e_path, auto_unbox = TRUE, null = "null", digits = NA)
+  }
   # Protocol: the approved amendment, written into the staged configuration.
   amendment <- x$source$protocol_amendment
   web_assert(is.list(x$source$protocol) && length(x$source$protocol) > 0L,
@@ -243,10 +289,11 @@ web_dossier_stage_r38 <- function(con, settings, actor, pid, canonical, x, root,
   labels <- character()
   if (is.list(certainty) && length(certainty$entries)) {
     labels <- vapply(certainty$entries, function(g) {
-      a <- web_manuscript_analysis(x, as.character(g$analysis_version))
+      a <- web_dossier_grade_analysis(con, settings, actor, pid, x, as.character(g$analysis_version))
       web_assert(is.list(a), "The GRADE assessment names an analysis outside this manuscript. Re-approve GRADE.", "USER_ACTION_REQUIRED")
       as.character(a$plan$group)
     }, "")
+    web_assert(!anyDuplicated(labels), "Two GRADE assessments name the same analysis. Re-approve GRADE.", "USER_ACTION_REQUIRED")
     protocol$certainty <- list(required = TRUE, method = "GRADE", outcome_ids = as.list(labels))
   }
   cfg$protocol <- protocol
@@ -355,6 +402,8 @@ web_dossier_stage_r38 <- function(con, settings, actor, pid, canonical, x, root,
     protocol_version = x$source$project_version, evidence_version = ev,
     analyses = analyses, analysis_paths = paths, sources = sources,
     origin = "Staged by the Web toolkit from approved records; protocol = approved amendment, aggregate tables combined from the approved analyses.")
+  # Recorded only for manuscripts with network-only groups (pairwise bindings unchanged).
+  if (length(network_groups)) binding[c("network_groups", "evidence_original_sha256")] <- list(as.list(network_groups), evidence_original)
   yaml::write_yaml(binding, file.path(root, "config/generated/r38_input_binding.yml"))
   binding
 }
@@ -378,6 +427,13 @@ web_dossier_r38_execute <- function(con, settings, actor, pid, canonical, vid, j
   prev <- Sys.getenv("R_LIBS", unset = NA_character_)
   on.exit(if (is.na(prev)) Sys.unsetenv("R_LIBS") else Sys.setenv(R_LIBS = prev), add = TRUE)
   Sys.setenv(R_LIBS = scientific$engine_library)
+  # R/38 prepares pairwise and narrative evidence only. A manuscript that
+  # reports only network meta-analyses has no R/38 groups.
+  if (!length(x$source$analyses) && length(x$source$networks))
+    return(web_result("build_r38_dossier", canonical, job_id, "USER_ACTION_REQUIRED",
+      paste("This manuscript reports only network meta-analyses. Its numbers were checked against the approved",
+        "network results when the manuscript was written; the full manuscript check for network-only reviews is not available yet."),
+      engine_id, "USER_ACTION_REQUIRED", "NETWORK_ONLY_NO_R38_GROUPS"))
   root <- web_short_stage_root("r38-")
   binding <- web_dossier_stage_r38(con, settings, actor, pid, canonical, x, root, docx)
   log <- file.path(work, "r38_run.log")
@@ -390,11 +446,15 @@ web_dossier_r38_execute <- function(con, settings, actor, pid, canonical, vid, j
       paste("The evidence package is not ready:", if (is.list(state)) paste(state$status,
         paste(unlist(state$draft_required_missing), collapse = ", ")) else substr(tail_log, 1L, 600L)),
       engine_id, "USER_ACTION_REQUIRED", tail_log))
+  # Approved network meta-analyses: their facts follow the R/38 Results blocks.
+  network <- web_dossier_network_facts(con, settings, actor, pid, vid, x, root, paths[["r38_results"]])
   artifacts <- lapply(unname(paths), function(p) {
     dest <- file.path(work, p); dir.create(dirname(dest), recursive = TRUE, showWarnings = FALSE)
     web_assert(file.copy(file.path(root, p), dest, overwrite = TRUE), "Could not keep the evidence package.", "SYSTEM_FAILED")
     list(path = dest, logical_name = basename(p), type = "r40_dossier")
   })
+  if (is.list(network)) artifacts[[length(artifacts) + 1L]] <- list(path = web_dossier_csv(network$facts,
+    file.path(work, "network_meta_analysis/nma_facts.csv")), logical_name = "nma_facts.csv", type = "r40_dossier")
   web_result("build_r38_dossier", canonical, job_id, "COMPLETE",
     "Evidence package prepared. Review and approve it before validation.", engine_id, artifacts = artifacts,
     provenance = list(input_hashes = web_dossier_r38_prior(con, pid, x), evidence_version_id = x$evidence_version,
@@ -402,7 +462,29 @@ web_dossier_r38_execute <- function(con, settings, actor, pid, canonical, vid, j
       binding_sha256 = web_c2_hash(binding), sources = lapply(binding$sources, function(s) s[c("path", "sha256", "approval_id")]),
       r38_script_sha256 = web_sha(file.path(settings$engine_root, "R/38_prepare_manuscript_evidence_package.R")),
       producer_sha256 = web_dossier_producer_sha(settings), docx_job_id = docx$job_id,
+      network = if (is.list(network)) network[c("versions", "r38_results_sha256", "block_sha256", "facts_sha256", "groups")],
       R = R.version.string))
+}
+
+# Appends the network fact block to the R/38 Results factual blocks (the source
+# lines of the pinned R/40 numeric check). Returns NULL without networks.
+web_dossier_network_facts <- function(con, settings, actor, pid, vid, x, root, results_rel) {
+  if (!length(x$source$networks)) return(NULL)
+  web_assert(!is.null(results_rel), "R/38 Results factual blocks are not declared.", "SYSTEM_FAILED")
+  mroot <- tempfile("r38-network-", settings$data_root); dir.create(mroot); on.exit(unlink(mroot, recursive = TRUE), add = TRUE)
+  web_copy_version(con, settings, actor, pid, vid, mroot)
+  web_dossier_append_network(mroot, x, settings$engine_root, file.path(root, results_rel))
+}
+web_dossier_append_network <- function(mroot, x, engine, path) {
+  f <- web_nma_dossier_facts(mroot, x, engine)
+  web_assert(file.exists(path), "R/38 did not write its Results factual blocks.", "SYSTEM_FAILED")
+  before <- web_sha(path)
+  block <- enc2utf8(paste(c("", "", f$lines, ""), collapse = "\n"))
+  out <- file(path, open = "ab"); writeBin(charToRaw(block), out); close(out)
+  tmp <- tempfile(fileext = ".csv"); on.exit(unlink(tmp), add = TRUE); web_dossier_csv(f$facts, tmp)
+  list(facts = f$facts, versions = as.list(names(x$source$networks)), r38_results_sha256 = before,
+    block_sha256 = digest::digest(block, algo = "sha256", serialize = FALSE), facts_sha256 = web_sha(tmp),
+    groups = as.list(unname(vapply(x$source$networks, function(n) as.character(n$plan$group), ""))))
 }
 
 # Numbered tables of the registered manuscript archive, from its frozen layout.

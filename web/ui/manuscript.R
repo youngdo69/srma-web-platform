@@ -333,7 +333,14 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
      return("Click Generate manuscript draft to write the manuscript from this version.")
    }
    x<-catalog()
-   if(!is.null(x))return("Your approved study data are ready. Click Generate manuscript draft to write the manuscript.")
+   if(!is.null(x)) {
+     n<-web_nma_ui_rows(x$networks)
+     if(!length(n$version_id))return("Your approved study data are ready. Click Generate manuscript draft to write the manuscript.")
+     if(!all(n$ready %in% TRUE))return(paste("Your approved study data are ready. Before writing the manuscript, prepare the",
+       "network report (Network analysis, step 6) for:",paste(n$label[!n$ready %in% TRUE],collapse="; ")))
+     return(paste0("Your approved study data and approved network results (",paste(n$label,collapse="; "),
+       ") are ready. Click Generate manuscript draft to write the manuscript."))
+   }
    problem<-load_problem()
    if(!is.null(problem))return(problem)
    "Choose a version with approved study data, or a saved manuscript, in the Version bar above."
@@ -393,7 +400,7 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
        shiny::uiOutput("manuscript_revision_prose"),
        shiny::textAreaInput("manuscript_revision_reason","Reason for the change",rows=2),
        shiny::conditionalPanel("input.manuscript_revision_section == 'Statistical Analysis'",
-         shiny::tags$details(shiny::tags$summary("Analysis evidence"),lapply(source$methods,function(r)shiny::p(r$text)))),
+         shiny::tags$details(shiny::tags$summary("Analysis evidence"),lapply(source$methods,function(r)shiny::p(`data-srma-no-i18n`="1",r$text)))),
        shiny::actionButton("manuscript_revision_preview","Compare and save")),
      shiny::conditionalPanel("input.manuscript_revision_type == 'SCIENTIFIC_ANALYSIS'",
        shiny::p("Use the Analysis approval workflow to change scientific settings."),
@@ -493,7 +500,7 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
  output$manuscript_dossier_panel<-shiny::renderUI({
    dossier_tick()
    d<-tryCatch(request("dossier_status",args()),error=function(e)NULL)
-   if(!is.list(d))return(NULL)
+   if(!is.list(d) || isTRUE(d$not_applicable))return(NULL)
    if(any(vapply(d[c("r38","r39")],function(z)isTRUE(z$state %in% c("QUEUED","RUNNING")),logical(1))))
      shiny::invalidateLater(4000,session)
    row<-function(z,prev_ok) {
@@ -650,6 +657,23 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
    production(list(state="QUEUED",project_id=v$project_id,version_id=v$version_id,job_id=job,
      operation="generate_manuscript_docx",message="Making the revised Word file"))
  })
+ # TRUE when the selected version is a network analysis and the Version bar was
+ # moved to the study data it used.
+ manuscript_move_to_evidence<-function() {
+   nv<-tryCatch(request("nma_view",args()),error=function(e)NULL)
+   ev<-if(is.list(nv))as.character(nv$evidence_version %||b2% "") else ""
+   if(length(ev)==1L && nzchar(ev) && !identical(ev,as.character(input$version))) {
+     shiny::updateSelectInput(session,"version",selected=ev)
+     return(TRUE)
+   }
+   FALSE
+ }
+ # Opening this page with a network version selected elsewhere moves it too.
+ shiny::observeEvent(input$page,{
+   # An earlier manuscript can still be shown, so ask about the selected version.
+   if(identical(input$page,"Manuscript") && nzchar(as.character(input$version %||b2% "")))
+     manuscript_move_to_evidence()
+ },ignoreInit=TRUE)
  # Silent on non-evidence/manuscript versions. Never call AI during prefill.
  shiny::observeEvent(list(input$project,input$version),{
    if(is.null(input$project)||is.null(input$version)||
@@ -685,6 +709,11 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
      return(invisible(NULL))
    }
    x<-tryCatch(request("manuscript_catalog",args()),error=function(e)NULL)
+   # A network-analysis version: its manuscript is written from the study
+   # data that analysis used, so move to that version, but only on this page:
+   # the Network page needs the network version (its report is built there).
+   if(is.null(x) && identical(shiny::isolate(input$page),"Manuscript") && manuscript_move_to_evidence())
+     return(invisible(NULL))
    if(!is.null(x)) {
      packet(NULL);packet_version(NULL);handoff_set(x)
      return(invisible(NULL))
@@ -769,6 +798,9 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
        pmids=as.list(pmids),
        rationale=as.character(c$rationale %||b2%
          "Report source-bound Human-approved scientific evidence. Preserve study-specific endpoints and actual timepoints."))
+     # Approved network meta-analyses of this study data go into the same manuscript.
+     nets<-web_nma_ui_rows(c$networks)
+     if(length(nets$version_id))spec$networks<-as.list(as.character(nets$version_id))
      v<-safe(request("manuscript_plan",c(args(),list(spec=spec))))
      if(is.null(v) || is.null(v$version_id)) {
        fail("The manuscript plan could not be prepared. See the message at the top of the page.")
@@ -918,7 +950,11 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
  })
  # Separate reference-selection UI is intentionally retired; source and
  # citation validation runs automatically, with author review after DOCX.
- output$manuscript_sources<-shiny::renderTable({x<-catalog();shiny::req(x);x$analyses[,c("version","label"),drop=FALSE]})
+ output$manuscript_sources<-shiny::renderTable({x<-catalog();shiny::req(x)
+   out<-x$analyses[,c("version","label"),drop=FALSE];n<-web_nma_ui_rows(x$networks)
+   if(length(n$version_id))out<-rbind(out,data.frame(version=n$version,label=paste0(n$label,if(length(n$ready))
+     ifelse(n$ready %in% TRUE,""," (prepare its report first: Network analysis, step 6)") else ""),stringsAsFactors=FALSE))
+   out})
  # The browser starts the bar immediately on click, without waiting for R.
  # This handler always sends a terminal state, even when `safe` catches an error.
  # No percentage is shown: R/39 runs synchronously and exposes no measured ETA.
@@ -1008,4 +1044,12 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
    v<-safe(request("manuscript_approve",c(args(),list(confirmed=isTRUE(input$manuscript_confirm),rationale=input$manuscript_review_reason))))
    if(is.list(v))saved(v,autoload=TRUE)
  })
+}
+
+# Rows of a data frame that may arrive as a data frame or as a list of rows.
+web_nma_ui_rows <- function(x) {
+  if(is.null(x) || !length(x))return(list(version_id=character()))
+  if(is.data.frame(x))return(as.list(x))
+  cols<-unique(unlist(lapply(x,names)))
+  stats::setNames(lapply(cols,function(k)unlist(lapply(x,function(r)if(is.null(r[[k]]))NA else r[[k]]))),cols)
 }
