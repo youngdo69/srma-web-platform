@@ -1251,6 +1251,45 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      the Manuscript page. R/40 cost on the pilot: about USD 0.82.
      The toolkit is merged into main as its final version.
      Next valid task: the Human release approvals of the pilot (PM).
+  83. NMA pilot release fixes (2026-12-20/21, commits 9154c2a..25f8ade,
+     branch feature/nma). Generic toolkit changes found while taking the
+     pilot through manuscript approval and Final QC:
+     - Manuscript approval verifies an automatic draft by its production
+       record; an approved manuscript can be checked (R/40) again.
+     - Manuscript drafting and the scientific QC use gpt-6.3-astra (xhigh
+       reasoning); the model that wrote a draft is recorded. R/40 stays on
+       GPT-5.5. gpt-6.3-astra has no price table, so its cost is reported
+       as tokens only (V80 draft: 20,081 in / 7,604 out; QC: about 47k in /
+       23k out).
+     - R/40 network route: approved outcome names are not result numbers;
+       quotes may capitalise their first letter.
+     - Final QC: network certainty is read from the approved network
+       results; the AI check runs from step 1; failed runs that did not
+       reach the AI are re-checked instead of reused; the PRISMA link for
+       analysis (non-narrative) routes checks the flow audit against the
+       selection count. The QC input now carries the approved network facts,
+       registration decision, protocol amendment, statistical methods, the
+       executed search record (databases, last search date), the planned
+       extraction workflow and the process facts.
+     - NMA engine (R/27N): new study-level forest plot of each directly
+       compared pair (events/n, mean/SD/n or TE/SE per arm, direct and
+       network estimates); tables carry notes (league, heterogeneity), the
+       nodes table drops empty grouping columns, the Methods sentence says
+       when arm names were used as recorded.
+     - NMA results approval: what is missing is shown next to Approve; the
+       certainty review is carried forward when the estimates are unchanged.
+     - Word output: adjacent citations are grouped ([8] [7] [6] -> [6-8]);
+       doubled periods in references are removed.
+     - xml2 is required in the user R library for the R 4.6 engine.
+     Pilot: network results Version 76 approved; draft Version 80 (R/40
+     complete, USD 0.136) approved as Version 81. Scientific QC on Version
+     81: 5 blocked (2 toolkit gaps fixed above; 3 author inputs). The PM's
+     author inputs were applied as wording revisions (Discussion: dropout
+     due to adverse effects not analysed; Discussion: the replicated Linde
+     2015 pharmacological NMA, distinct from reference 17; Declarations:
+     none/none/role-based contributions/not applicable) -> Version 87.
+     The Methods registration reason quotes the PM's registration record
+     and cannot be edited in the manuscript (by design).
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.
@@ -2446,7 +2485,7 @@ Expected functions:
 
 ## Last Updated
 
-2026-12-20
+2026-12-21
 
 ## Updated By
 

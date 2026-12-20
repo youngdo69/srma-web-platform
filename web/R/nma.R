@@ -1024,12 +1024,24 @@ web_nma_dossier_facts <- function(root, x, engine) {
     for (i in seq_len(nrow(rk))) add("ranking", rk$treatment[i], "p_score", rk$p_score[i],
       sprintf("Ranking: %s P-score %s (rank %s of %s; a P-score is not a probability of being best).", rk$treatment[i], f(rk$p_score[i], "pscore"),
         f(rk$p_score_rank[i], "count"), f(nrow(rk), "count")))
+    # Counts behind the treatment, comparison and study tables.
+    for (i in seq_len(nrow(rk))) add("treatment", rk$treatment[i], "participants", rk$participants_from_arm_data[i],
+      sprintf("Treatment %s: %s studies; participants from arm data %s.", rk$treatment[i], f(rk$studies[i], "count"), f(rk$participants_from_arm_data[i], "count")))
+    ns <- t$network_structure
+    for (i in seq_len(nrow(ns))) add("pair", paste(ns$treatment_1[i], "vs", ns$treatment_2[i]), "participants", ns$participants_from_arm_data[i],
+      sprintf("Directly compared pair %s versus %s: %s studies; participants from arm data %s; studies without arm counts %s.", ns$treatment_1[i], ns$treatment_2[i],
+        f(ns$direct_studies[i], "count"), f(ns$participants_from_arm_data[i], "count"), f(ns$studies_without_arm_counts[i], "count")))
+    st <- t$studies
+    for (i in seq_len(nrow(st))) add("study", st$study_id[i], "used", st$used[i],
+      sprintf("Study %s: treatments %s; data %s; used in the network: %s%s.", st$study_id[i], st$treatments[i], st$data_source[i],
+        if (toupper(as.character(st$used[i])) == "TRUE") "yes" else "no", if (nzchar(as.character(st$reason[i] %||b2% "")) && !is.na(st$reason[i])) paste0(" (", st$reason[i], ")") else ""))
     add("heterogeneity", "network", "tau2", hc$tau2, sprintf("Heterogeneity: tau² %s, tau %s, I² %s (95%% CI %s to %s); total Q %s with %s df, %s.",
       f(hc$tau2, "tau2"), f(hc$tau, "stat"), f(hc$i2, "percent"), f(hc$i2_lower, "percent"), f(hc$i2_upper, "percent"),
       f(hc$q_total, "stat"), f(hc$q_total_df, "count"), f(hc$q_total_p, "p")))
     if (identical(g$class, "CLOSED_LOOPS")) {
-      add("consistency", "network", "design_by_treatment", hc$design_by_treatment_q, sprintf("Inconsistency (design-by-treatment, random effects): Q %s with %s df, %s; between designs Q (common-effect decomposition) %s with %s df, %s.",
+      add("consistency", "network", "design_by_treatment", hc$design_by_treatment_q, sprintf("Inconsistency (design-by-treatment, random effects): Q %s with %s df, %s; common-effect decomposition: within designs Q %s with %s df, %s; between designs Q %s with %s df, %s.",
         f(hc$design_by_treatment_q, "stat"), f(hc$design_by_treatment_df, "count"), f(hc$design_by_treatment_p, "p"),
+        f(hc$q_within_designs, "stat"), f(hc$q_within_designs_df, "count"), f(hc$q_within_designs_p, "p"),
         f(hc$q_between_designs, "stat"), f(hc$q_between_designs_df, "count"), f(hc$q_between_designs_p, "p")))
       di <- t$direct_indirect; split <- is.finite(suppressWarnings(as.numeric(di$indirect_effect)))
       add("consistency", "network", "split_disagree", D$split_disagree, sprintf("Direct and indirect estimates were compared for %s comparisons and differed (P < 0.05) for %s.",

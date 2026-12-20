@@ -2143,7 +2143,7 @@ web_c2_9b_methods <- function(x,narrative=TRUE,original="",extraction_plan=NULL,
     "final inclusion decisions and the reasons for full-text exclusion were recorded. ",
     "Literature added to support the Discussion was not treated as newly included outcome evidence.")
   extraction<-paste0("### Data extraction and synthesis\n",
-    "Study-level results were taken from the saved source-PDF-bound outcome and timepoint inventory and its explicit Human verification/finalization. ",
+    "Study-level results were taken from the outcome and time-point records extracted from each study report and confirmed by the review team. ",
     "The original reported outcome, analysis mapping and source-reported timepoint were preserved separately. ",
     web_c2_extraction_text(source,extraction_plan))
   rob<-if(narrative && isTRUE(source$narrative$unresolved_rob))
@@ -2865,7 +2865,7 @@ web_c2_auto_draft <- function(x, engine, out, job_id="", scientific_library="", 
     "Interpretation is limited by the included studies, analysis assumptions, heterogeneity and risk-of-bias judgments. Author review is required before submission."
   conclusions<-if(narrative)
     "The verified study-level results have been summarized narratively. No pooled efficacy or safety claim can be made from this synthesis alone." else
-    "The analysis findings should be interpreted in the context of the approved pooled estimates and their documented limitations."
+    "The pooled estimates should be interpreted together with their certainty of evidence and the limitations described above."
   declarations<-"Funding, conflicts of interest, author contributions and ethics declarations: [AUTHOR REVIEW REQUIRED]."
   # Discussion closes with an integrated limitations paragraph and a distinct
   # concluding paragraph, rather than standalone numbered manuscript sections.
@@ -3429,13 +3429,17 @@ web_c2_cite_group <- function(text) {
   },"",USE.NAMES=FALSE))
   text
 }
-web_c2_word_blocks <- function(e,text) lapply(e$parse_markdown_blocks(web_c2_strip_coverage(text)),function(b) {
-  # A title already ending in "." gets a second one from the reference style
-  # ("et al.. Title.. J"): one period is kept; an ellipsis is left alone.
-  if(!identical(b$type,"heading") && is.character(b$text))
-    b$text<-gsub("(?<![.])[.][.](?![.])",".",web_c2_cite_group(b$text),perl=TRUE)
-  b
-})
+web_c2_word_blocks <- function(e,text) {
+  blocks<-e$parse_markdown_blocks(web_c2_strip_coverage(text))
+  if(!is.list(blocks))return(blocks)
+  lapply(blocks,function(b) {
+    # A title already ending in "." gets a second one from the reference style
+    # ("et al.. Title.. J"): one period is kept; an ellipsis is left alone.
+    if(is.list(b) && !identical(b$type,"heading") && is.character(b$text))
+      b$text<-gsub("(?<![.])[.][.](?![.])",".",web_c2_cite_group(b$text),perl=TRUE)
+    b
+  })
+}
 # The canonical R/27 group directory of an approved analysis (its forest plot).
 web_c2_r38_forest_path <- function(a) {
   s<-grep("^results/meta_analysis/[^/]+/meta_analysis_summary[.]csv$",names(a$result$output_hashes),value=TRUE)
@@ -3490,9 +3494,9 @@ web_c2_9cd_results <- function(results,assets) {
   flow<-web_c2_9cd_prisma_sentence(assets$prisma_counts,assets$studies_included)
   if(!nzchar(flow))flow<-paste0("The selection flow was verified against the same-review canonical records (Figure 1). ",
     assets$studies_included," studies were included.")
-  paste0(results,"\n\n### Source-verified study selection and presentation\n",
+  paste0(results,"\n\n### Study selection and presentation\n",
     flow," Study characteristics and endpoint findings ",
-    "are presented in the corresponding source-bound Tables",
+    "are presented in the corresponding Tables",
     if(length(coverage)==1L)paste0("; ",sub("^(Figure [0-9]+)[.].*$","\\1",coverage),
       " summarizes the number of studies reporting individual endpoints and must not be interpreted as a pooled effect.") else ".")
 }

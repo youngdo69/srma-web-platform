@@ -341,7 +341,51 @@ srma_qc_method_records <- function(con,settings,pid,vid,x) {
     list(executed_search_record=search,planned_extraction_workflow=plan,process_facts=process)
   },error=function(e){message("[SRMA QC method records] ",conditionMessage(e));NULL})
 }
-srma_qc_ai <- function(x,doc_text,policy,project_id,version_number,engine,network_facts=NULL,method_records=NULL) {
+# Human review records the Methods, Tables and Declarations rest on, read from
+# the frozen evidence of this manuscript version: the Human-confirmed study
+# selection (with a digest of its study IDs), the approved risk-of-bias
+# judgements and the extracted study and group characteristics of the selected
+# studies, and the approval gates of the review stages and of this manuscript.
+srma_qc_review_records <- function(con,pid,x) {
+  tryCatch({
+    ev<-x$source$evidence; t<-ev$tables
+    sel<-x$source$final_study_selection
+    if(!length(sel))sel<-ev$final_study_selection
+    ids<-sort(unique(as.character(unlist(sel$study_ids,use.names=FALSE))))
+    if(length(ids))sel$study_ids_sha256<-web_c2_hash(as.list(ids))
+    one<-function(v)if(is.null(v) || !length(v) || all(is.na(v)))"" else as.character(v[[1L]])
+    final<-Filter(function(r)one(r$study_id) %in% ids,t$Author_Final_Review %||b2% list())
+    sid<-setNames(vapply(final,function(r)one(r$study_id),""),vapply(final,function(r)one(r$screening_id),""))
+    pick<-function(rows,cols,cut=400L)lapply(Filter(function(r)one(r$screening_id) %in% names(sid),rows %||b2% list()),function(r) {
+      out<-c(list(study_id=unname(sid[[one(r$screening_id)]])),setNames(lapply(cols,function(k)substr(one(r[[k]]),1L,cut)),cols))
+      out[vapply(out,nzchar,logical(1))]
+    })
+    rob<-list(overall=pick(t$Overall_Review,c("rob_tool","target_result","author_final_overall_judgement",
+        "author_final_overall_rationale","author_reviewer","author_reviewed_at")),
+      domains=pick(t$Domain_Review,c("rob_tool","domain_id","domain","author_domain_judgement","provisional_domain_judgement",
+        "author_domain_rationale","author_override"),250L))
+    meta<-c("screening_id","title","authors","journal","doi","pmid","agent_evidence_source","pdf_path","pdf_checksum_md5",
+      "extraction_notes","overall_extraction_notes","baseline_characteristics_notes",".row_id",".source",".model",".provider",".timestamp")
+    keep<-function(rows)if(length(rows))setdiff(unique(unlist(lapply(rows,names))),meta) else character()
+    study_rows<-Filter(function(r)one(r$screening_id) %in% names(sid),t$AI_study_characteristics %||b2% list())
+    group_rows<-Filter(function(r)one(r$screening_id) %in% names(sid),t$AI_group_characteristics %||b2% list())
+    gates<-web_query(con,paste0("SELECT gate_type,status,decided_at FROM gates WHERE project_id=?p AND status='APPROVED' ",
+      "AND gate_type IN ('b2_protocol','b2_screening','b2_inclusion','b2_extraction','b2_rob','nma_plan','nma_results','manuscript_review') ",
+      "ORDER BY decided_at DESC"),p=pid)
+    gates<-gates[!duplicated(gates$gate_type),,drop=FALSE]
+    review<-x$review
+    list(human_finalized_study_selection=sel,
+      risk_of_bias_records=rob,
+      study_characteristics_records=list(studies=pick(study_rows,keep(study_rows)),groups=pick(group_rows,keep(group_rows))),
+      approved_review_stages=lapply(seq_len(nrow(gates)),function(i)as.list(gates[i,,drop=FALSE])),
+      manuscript_approval=if(identical(x$stage,"APPROVED") && is.list(review))list(manuscript_stage=x$stage,
+        approved_by=review$actor,approved_at=review$at,rationale=review$rationale,
+        note=paste("This manuscript version is the author-approved version. Production flags such as author_review=REQUIRED",
+          "describe the generated draft before this approval; final release still requires Final QC.")) else
+        list(manuscript_stage=x$stage,note="This manuscript version has not been approved by the authors."))
+  },error=function(e){message("[SRMA QC review records] ",conditionMessage(e));NULL})
+}
+srma_qc_ai <- function(x,doc_text,policy,project_id,version_number,engine,network_facts=NULL,method_records=NULL,review_records=NULL) {
   # The scientific child receives full, verified policy as SYSTEM instruction.
   # No DB / Evidence writes and no credential serialized in a request.
   if(!nzchar(trimws(doc_text)))stop("QC_TEXT_NOT_ASSESSED: DOCX text unavailable; no AI call.")
@@ -359,8 +403,8 @@ srma_qc_ai <- function(x,doc_text,policy,project_id,version_number,engine,networ
     reference_records=x$source$references$records,
     outcome_analyses=x$source$analyses,
     narrative=x$source$narrative,
-    expected_study_inclusion=x$source$final_study_selection,
-    human_selection=x$source$narrative$human_final_selection,
+    expected_study_inclusion=review_records$human_finalized_study_selection %||b2% x$source$final_study_selection,
+    human_selection=x$source$narrative$human_final_selection %||b2% review_records$human_finalized_study_selection,
     study_artifacts=x$source$artifacts,
     approved_production_qc=x$production$qc,
     registration_decision=x$source$registration_record,
@@ -370,6 +414,10 @@ srma_qc_ai <- function(x,doc_text,policy,project_id,version_number,engine,networ
     executed_search_record=method_records$executed_search_record,
     planned_extraction_workflow=method_records$planned_extraction_workflow,
     process_facts=method_records$process_facts,
+    risk_of_bias_records=review_records$risk_of_bias_records,
+    study_characteristics_records=review_records$study_characteristics_records,
+    approved_review_stages=review_records$approved_review_stages,
+    manuscript_approval=review_records$manuscript_approval,
     approved_network_facts=if(length(x$source$networks)) (if(length(network_facts)) network_facts else
       "Approved network facts could not be read for this check."))
   # Preserve the immutable source; only an ephemeral AI input copy is masked.
@@ -1498,7 +1546,54 @@ srma_qc_link_snapshot <- function(payload,x,pid,vid) {
 
 # Applicability is derived from frozen methods and the pinned policy's CORE and
 # analysis-specific rules. A source link and a saved finding remain separate.
-srma_qc_submission_evaluate <- function(x,qc,snapshot) {
+# PM disposition of an AI BLOCKED finding (AI findings only; deterministic
+# findings are never waived). A finding is keyed by the manuscript version its
+# QC report belongs to, its rule and its observation, so a new AI run or a new
+# version needs a new disposition. The latest recorded decision counts.
+srma_qc_ai_blocked_key <- function(qc_version,check)
+  web_c2_hash(list(as.character(qc_version),srma_qc_one(check$rule_id),srma_qc_one(check$status),
+    srma_qc_one(check$detail,srma_qc_one(check$observed))))
+srma_qc_ai_disposition_dir <- function(settings,pid)
+  web_inside(file.path(settings$data_root,"qc-ai-dispositions",pid),settings$data_root,exists=FALSE)
+srma_qc_ai_dispositions <- function(settings,pid) {
+  dir<-srma_qc_ai_disposition_dir(settings,pid)
+  files<-list.files(dir,pattern="^[a-f0-9]{32}[.]json$",full.names=TRUE)
+  out<-list()
+  for(path in files) {
+    e<-tryCatch(jsonlite::read_json(path,simplifyVector=FALSE),error=function(e)NULL)
+    if(!is.list(e) || !identical(e$sha256,web_c2_hash(e$event)) || !identical(e$event$project_id,pid))next
+    k<-srma_qc_one(e$event$finding_key)
+    if(!nzchar(k))next
+    if(is.null(out[[k]]) || paste0(e$event$at,e$event$id)>paste0(out[[k]]$at,out[[k]]$id))out[[k]]<-e$event
+  }
+  out
+}
+srma_qc_ai_disposition_write <- function(settings,pid,item,event,reason) {
+  dir<-srma_qc_ai_disposition_dir(settings,pid)
+  if(!dir.exists(dir))dir.create(dir,recursive=TRUE,showWarnings=FALSE,mode="0700")
+  d<-list(id=web_id(),project_id=pid,finding_key=item$ai_finding_key,rule_id=item$ai_rule_id,
+    manuscript_version=item$ai_qc_version,decision=event$decision,reason=reason,text=event$text,
+    review_event=event$id,actor=event$actor,at=event$at)
+  dest<-file.path(dir,paste0(d$id,".json"))
+  jsonlite::write_json(list(event=d,sha256=web_c2_hash(d)),dest,auto_unbox=TRUE,null="null")
+  invisible(d)
+}
+# The Final QC step 2 review items for AI BLOCKED findings of the QC report.
+srma_qc_ai_blocked_items <- function(qc,qc_version) {
+  checks<-Filter(function(a)identical(srma_qc_one(a$status),"BLOCKED"),srma_qc_link_list(qc$ai$checks))
+  lapply(checks,function(a) {
+    observed<-srma_qc_one(a$detail,srma_qc_one(a$observed))
+    expected<-srma_qc_one(a$expected,srma_qc_one(a$required_action))
+    list(family="ai_blocked",ai_finding_key=srma_qc_ai_blocked_key(qc_version,a),
+      ai_rule_id=srma_qc_one(a$rule_id),ai_qc_version=as.character(qc_version),
+      title=paste0("AI check ",srma_qc_one(a$rule_id),": ",substr(observed,1L,90L),if(nchar(observed)>90L)"..." else ""),
+      question=paste("The AI check blocked release.",observed),
+      proposal=if(nzchar(expected))expected else "Record why this finding is resolved or acceptable.",
+      sources=list(list(location=paste("AI check",srma_qc_one(a$rule_id)),excerpt=observed)),
+      impact=list("manuscript"))
+  })
+}
+srma_qc_submission_evaluate <- function(x,qc,snapshot,dispositions=list(),qc_version=NULL) {
   adaptive<-snapshot$adaptive
   if(!identical(adaptive$source_sha256,x$source_sha256) ||
      !identical(adaptive$evidence_version,x$evidence_version) ||
@@ -1545,12 +1640,20 @@ srma_qc_submission_evaluate <- function(x,qc,snapshot) {
   if(is.list(protocol) && isTRUE(protocol$r40_required) && !r40_protocol_approved)
     add("R40_PROTOCOL_APPROVAL_PENDING")
   if(r40_required && !r40_pass) add("R40_REQUIRED_RESULT_PENDING")
+  deterministic<-length(srma_qc_link_list(qc$checks))
+  disposed<-list()
   for(a in c(srma_qc_link_list(qc$checks),srma_qc_link_list(qc$ai$checks))) {
+    deterministic<-deterministic-1L
     id<-srma_qc_one(a$rule_id,"UNIDENTIFIED_SCIENTIFIC_QC")
     status<-srma_qc_one(a$status)
     detail<-srma_qc_one(a$detail,srma_qc_one(a$observed))
     family<-srma_qc_recon_family(id,detail)
     if(status=="BLOCKED") {
+      d<-if(deterministic<0L && !is.null(qc_version))dispositions[[srma_qc_ai_blocked_key(qc_version,a)]]
+      if(is.list(d) && identical(d$decision,"CONFIRM")) {
+        disposed[[length(disposed)+1L]]<-list(rule_id=id,decision=d$decision,reason=d$reason,actor=d$actor,at=d$at)
+        next
+      }
       add(id)
       next
     }
@@ -1573,8 +1676,8 @@ srma_qc_submission_evaluate <- function(x,qc,snapshot) {
        (family=="protocol" && !approved("protocol") &&
           (registration_required || !grepl("REGISTR",id,ignore.case=TRUE)))))add(id)
   }
-  if(identical(qc$status,"BLOCKED") && !length(blockers))add("SCIENTIFIC_QC_BLOCKED")
-  list(blockers=as.list(blockers),human=unname(human),r40=if(r40_pass)r40 else list(),
+  if(identical(qc$status,"BLOCKED") && !length(blockers) && !length(disposed))add("SCIENTIFIC_QC_BLOCKED")
+  list(blockers=as.list(blockers),human=unname(human),ai_dispositions=disposed,r40=if(r40_pass)r40 else list(),
     profiles=as.list(profiles),adaptive=adaptive,
     finding_sha256=if(is.list(qc))srma_qc_recon_finding_digest(qc) else NULL,
     evidence_sha256=snapshot$snapshot_sha256)
@@ -1644,7 +1747,8 @@ srma_qc_submission <- function(request,con,settings,pid,vid,x,actor=NULL) {
   if(is.null(reused) && !is.null(actor))reused<-web_r40_execution_proof(con,settings,actor,pid,plan,contract)
   snapshot$meta$approved_artifacts<-c(Filter(function(a)!identical(a$family,"r40"),snapshot$meta$approved_artifacts),
     if(is.list(reused))list(reused$receipt))
-  publication<-if(is.null(blocked))srma_qc_submission_evaluate(x,qc,snapshot) else
+  publication<-if(is.null(blocked))srma_qc_submission_evaluate(x,qc,snapshot,
+      srma_qc_ai_dispositions(settings,pid),qc_version) else
     list(blockers=list(blocked),human=list(),adaptive=snapshot$adaptive)
   if(is.null(blocked))publication$scientific_qc_source_version<-qc_version
   web_r40_apply_input_contract(publication,contract,plan,reused)
@@ -2370,7 +2474,7 @@ srma_qc_attach <- function(input,output,session,request,settings,con) {
           if(is.null(ai)) {
             try(web_provider_ready(settings),silent=TRUE)
             ai<-tryCatch(srma_qc_ai(x,text,policy,pid,number,settings$engine_root,
-              srma_qc_network_facts(con,settings,pid,vid,x),srma_qc_method_records(con,settings,pid,vid,x)),
+              srma_qc_network_facts(con,settings,pid,vid,x),srma_qc_method_records(con,settings,pid,vid,x),srma_qc_review_records(con,pid,x)),
               error=function(e)e)
             if(inherits(ai,"error")) {
               notice<-srma_qc_safe_error(ai);ai<-NULL

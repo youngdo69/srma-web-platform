@@ -171,6 +171,27 @@ stopifnot(all(c("C02","C03") %in% unlist(blocked$blockers)),
 warning_qc<-pass_qc
 warning_qc$ai$checks<-c(warning_qc$ai$checks,list(srma_qc_issue("C02","WARNING","Mixed comparator.")))
 stopifnot(length(srma_qc_submission_evaluate(x,warning_qc,approved_snap)$human)==1L)
+# PM disposition of AI BLOCKED findings (2026-12-21): a CONFIRM disposition
+# bound to the QC version and the finding clears that AI finding only.
+local({
+  items<-srma_qc_ai_blocked_items(qc,"v-qc")
+  stopifnot(length(items)==2L,all(vapply(items,function(i)identical(i$family,"ai_blocked"),logical(1))))
+  keys<-vapply(items,function(i)i$ai_finding_key,character(1))
+  d<-function(k,decision="CONFIRM")setNames(list(list(decision=decision,reason="Checked against the source.",actor="pm",at="t")),k)
+  one<-srma_qc_submission_evaluate(x,qc,approved_snap,d(keys[[1]]),"v-qc")
+  stopifnot(!items[[1]]$ai_rule_id %in% unlist(one$blockers),items[[2]]$ai_rule_id %in% unlist(one$blockers),
+    length(one$ai_dispositions)==1L)
+  both<-srma_qc_submission_evaluate(x,qc,approved_snap,c(d(keys[[1]]),d(keys[[2]])),"v-qc")
+  stopifnot(!any(c("C02","C03","SCIENTIFIC_QC_BLOCKED") %in% unlist(both$blockers)))
+  deferred<-srma_qc_submission_evaluate(x,qc,approved_snap,c(d(keys[[1]],"DEFER"),d(keys[[2]])),"v-qc")
+  stopifnot(items[[1]]$ai_rule_id %in% unlist(deferred$blockers))
+  other<-srma_qc_submission_evaluate(x,qc,approved_snap,c(d(keys[[1]]),d(keys[[2]])),"another-version")
+  stopifnot(all(c("C02","C03") %in% unlist(other$blockers)))
+  det<-qc; det$checks<-list(qc$ai$checks[[1]])
+  k<-srma_qc_ai_blocked_key("v-qc",det$checks[[1]])
+  stopifnot(det$checks[[1]]$rule_id %in% unlist(srma_qc_submission_evaluate(x,det,approved_snap,d(k),"v-qc")$blockers))
+})
+cat("PASS: the PM can dispose of AI BLOCKED findings; deterministic findings stay blocking\n")
 legacy<-x
 legacy$source$route<-"OTHER"
 legacy$production<-NULL

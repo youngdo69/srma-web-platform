@@ -34,6 +34,14 @@ web_c2_ui <- function() shiny::tabPanel("Manuscript",
       shiny::actionButton("manuscript_generate","Generate manuscript draft",
         class="btn-primary"),
       shiny::uiOutput("manuscript_production_download")),
+    # Optional: references the authors want available to the writer (for example
+    # the review a pilot replicates). Checked against PubMed like the others.
+    shiny::tags$details(class="srma-manuscript-extra-refs",
+      shiny::tags$summary("Add references (optional)"),
+      shiny::textInput("manuscript_extra_pmids","PubMed IDs to add (comma-separated)"),
+      shiny::textAreaInput("manuscript_extra_note","What they are for (given to the writer)",rows=2),
+      shiny::p(style="color:#64748b;font-size:13px;",
+        "Used the next time you generate a draft. Each ID is checked against PubMed first.")),
     shiny::uiOutput("manuscript_figure_refresh"),
     shiny::uiOutput("manuscript_revision_editor"),
     shiny::uiOutput("manuscript_revision_validation"),
@@ -749,6 +757,17 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
  # RC28.25.8B: the only routine action on the production panel.
  # It uses the same authenticated Web request API and durable Worker queue;
  # no provider or file operations occur in browser JavaScript.
+ # Adds the optional author-requested PubMed IDs (and their purpose) to a plan spec.
+ manuscript_extra_refs<-function(spec) {
+   ids<-trimws(unlist(strsplit(as.character(input$manuscript_extra_pmids %||b2% ""),"[,;[:space:]]+")))
+   ids<-unique(ids[grepl("^[0-9]{1,9}$",ids)])
+   if(!length(ids))return(spec)
+   spec$pmids<-as.list(unique(c(as.character(unlist(spec$pmids,use.names=FALSE)),ids)))
+   note<-trimws(as.character(input$manuscript_extra_note %||b2% ""))
+   if(nzchar(note))spec$rationale<-paste0(as.character(spec$rationale %||b2% ""),
+     " Additional references requested by the authors (PMID ",paste(ids,collapse=", "),"): ",note)
+   spec
+ }
  shiny::observeEvent(input$manuscript_generate,{
    previous<-production()
    if(!is.null(previous) && previous$state %in% c("PREPARING","QUEUED","RUNNING","ACCEPTING"))return()
@@ -773,8 +792,12 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
         fail("The settings of this manuscript could not be read. The existing Word file is unchanged; ask your administrator.")
         return()
       }
+      # Added references change the plan: a new plan from the same study data
+      # (its PubMed IDs are checked); otherwise the exact frozen plan is reissued.
+      spec<-manuscript_extra_refs(x$spec)
+      target<-if(identical(spec,x$spec) || !nzchar(as.character(x$evidence_version %||b2% "")))input$version else x$evidence_version
       v<-safe(request("manuscript_plan",list(project_id=input$project,
-        version_id=input$version,spec=x$spec)))
+        version_id=target,spec=spec)))
       if(is.null(v) || is.null(v$version_id)) {
         fail("Could not create a new manuscript plan. The existing Word file is unchanged.")
         return()
@@ -802,6 +825,7 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
        pmids=as.list(pmids),
        rationale=as.character(c$rationale %||b2%
          "Report source-bound Human-approved scientific evidence. Preserve study-specific endpoints and actual timepoints."))
+     spec<-manuscript_extra_refs(spec)
      # Approved network meta-analyses of this study data go into the same manuscript.
      nets<-web_nma_ui_rows(c$networks)
      if(length(nets$version_id))spec$networks<-as.list(as.character(nets$version_id))
