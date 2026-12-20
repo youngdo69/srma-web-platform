@@ -243,8 +243,11 @@ web_nma_server <- function(input, output, session, request, safe, notice, refres
     if (!isTRUE(net$connected)) return(shiny::div(class = "srma-inline-status", shiny::strong("Some treatments are not connected to the rest."),
       shiny::tags$ul(lapply(seq_along(net$parts), function(i) shiny::tags$li(paste0("Part ", i, ": ", paste(net$parts[[i]], collapse = ", "))))),
       "Analyse the parts separately, or check the treatment names."))
-    shiny::div(class = "srma-inline-status ok", sprintf("Connected network: %d treatments, %d studies, %d direct comparisons.",
-      length(net$treatments), net$studies, nrow(net$edges)))
+    g <- net$geometry
+    shiny::tagList(shiny::div(class = "srma-inline-status ok", sprintf("Connected network: %d treatments, %d studies, %d direct comparisons.",
+      length(net$treatments), net$studies, nrow(net$edges))),
+      if (is.list(g)) shiny::div(class = if (identical(g$class, "CLOSED_LOOPS")) "srma-inline-status ok" else "srma-inline-status",
+        web_nma_geometry_sentence(g)))
   })
   output$nma_network_plot <- shiny::renderPlot(res = 96, { net <- checked()$network; shiny::req(net, length(net$treatments) >= 2L); web_nma_ui_plot(net) })
   output$nma_edges <- shiny::renderTable({ net <- checked()$network; shiny::req(net)
@@ -318,12 +321,17 @@ web_nma_server <- function(input, output, session, request, safe, notice, refres
   # ---- Step 5: results ----------------------------------------------------
   result <- shiny::reactive({ x <- packet(); shiny::req(x$result, identical(x$result$status, "PASS")); x$result })
   tab <- function(name) web_nma_ui_frame(result()$tables[[name]])
+  # Network geometry of the analysed studies and the engine's split (plan §18.1), from the view.
+  # NULL when it could not be read: the tables and the certainty step still show, without it.
+  geometry <- shiny::reactive({ g <- packet()$geometry; if (!is.list(g) || !is.character(g$class)) return(NULL)
+    g$evidence <- web_nma_ui_frame(g$evidence); g })
   output$nma_warnings <- shiny::renderUI({ x <- packet(); shiny::req(x); w <- unlist(x$result$warnings); if (!length(w)) return(NULL)
     shiny::div(class = "srma-inline-status", shiny::strong("Warnings"), shiny::tags$ul(lapply(srma_plain_text(w), shiny::tags$li))) })
   output$nma_estimates <- shiny::renderTable({ e <- tab("estimates_vs_reference"); shiny::req(e)
     out <- data.frame(Treatment = e$treatment, `Compared with` = e$reference,
       Estimate = paste(e$effect_measure, web_nma_ui_ci(e$effect, e$lower_ci, e$upper_ci)),
-      `P value` = vapply(e$p_value, srma_format_number, "", p_value = TRUE), `Studies comparing directly` = e$direct_studies, check.names = FALSE)
+      `P value` = vapply(e$p_value, srma_format_number, "", p_value = TRUE, USE.NAMES = FALSE), `Studies comparing directly` = e$direct_studies,
+      Evidence = web_nma_evidence_label(web_nma_evidence_vs(geometry(), e$treatment, e$reference[[1]])), check.names = FALSE)
     cert <- web_nma_ui_frame(packet()$result_review$certainty)
     if (!is.null(cert)) out$Certainty <- cert$rating[match(e$treatment, cert$treatment)]
     out })
@@ -331,7 +339,9 @@ web_nma_server <- function(input, output, session, request, safe, notice, refres
     l[is.na(l)] <- ""; cbind(Treatment = names(l), l) }, rownames = FALSE)
   output$nma_consistency <- shiny::renderUI({ h <- tab("heterogeneity_consistency"); shiny::req(h)
     p <- suppressWarnings(as.numeric(h$design_by_treatment_p))
-    verdict <- if (is.na(p)) "The network has no closed loops, so direct and indirect evidence cannot be compared."
+    g <- geometry()
+    verdict <- if (is.list(g) && !identical(g$class, "CLOSED_LOOPS")) web_nma_geometry_sentence(g, after_run = TRUE)
+      else if (is.na(p)) "The network has no closed loops, so direct and indirect evidence cannot be compared."
       else if (p < 0.05) "Direct and indirect evidence may disagree (test of inconsistency P < 0.05). Read the comparisons below carefully."
       else "No clear disagreement between direct and indirect evidence was found (a non-significant test does not prove agreement)."
     shiny::tagList(shiny::div(class = "srma-inline-status", verdict),
@@ -345,10 +355,11 @@ web_nma_server <- function(input, output, session, request, safe, notice, refres
       Network = web_nma_ui_ci(d$network_effect, d$network_lower_ci, d$network_upper_ci),
       Direct = web_nma_ui_ci(d$direct_effect, d$direct_lower_ci, d$direct_upper_ci),
       Indirect = web_nma_ui_ci(d$indirect_effect, d$indirect_lower_ci, d$indirect_upper_ci),
-      `Disagreement P` = vapply(d$difference_p, srma_format_number, "", p_value = TRUE), check.names = FALSE) })
+      `Disagreement P` = ifelse(is.na(suppressWarnings(as.numeric(d$difference_p))), "",
+        vapply(d$difference_p, srma_format_number, "", p_value = TRUE, USE.NAMES = FALSE)), check.names = FALSE) })
   output$nma_ranking <- shiny::renderTable({ r <- tab("treatments_and_ranking"); shiny::req(r)
     r <- r[order(as.numeric(r$p_score_rank)), , drop = FALSE]
-    data.frame(Rank = r$p_score_rank, Treatment = r$treatment, `P-score` = vapply(r$p_score, srma_format_number, ""),
+    data.frame(Rank = r$p_score_rank, Treatment = r$treatment, `P-score` = vapply(r$p_score, srma_format_number, "", USE.NAMES = FALSE),
       Studies = r$studies, check.names = FALSE) })
   shiny::observe({ x <- packet(); shiny::req(x); a <- x$artifacts
     if (length(a$id)) a <- a[grepl("[.](xlsx|png|pdf|csv)$", a$logical_name) & !grepl("^nma_(arm|contrast|provenance|treatment_dictionary|execution_summary)", a$logical_name), , drop = FALSE]
@@ -366,11 +377,15 @@ web_nma_server <- function(input, output, session, request, safe, notice, refres
   # Certainty of evidence: one rating (and reason below High) per comparison with the reference.
   cert_treatments <- function() { e <- tab("estimates_vs_reference"); if (is.null(e)) character() else e$treatment }
   output$nma_certainty <- shiny::renderUI({ t <- cert_treatments(); shiny::req(length(t)); ref <- packet()$plan$reference_treatment
+    ev <- web_nma_evidence_label(web_nma_evidence_vs(geometry(), t, ref))
+    g <- geometry()
+    shiny::tagList(if (is.list(g) && !identical(g$class, "CLOSED_LOOPS")) shiny::p(class = "srma-production-note",
+      "This network has no closed loops between different studies, so disagreement between direct and indirect evidence (incoherence) cannot be judged. Say so in the reason, and weigh how similar the studies are (transitivity)."),
     shiny::tags$table(class = "table table-sm",
-      shiny::tags$thead(shiny::tags$tr(shiny::tags$th("Comparison"), shiny::tags$th("Certainty"), shiny::tags$th("Reason"))),
-      shiny::tags$tbody(lapply(seq_along(t), function(k) shiny::tags$tr(shiny::tags$td(paste(t[k], "vs", ref)),
+      shiny::tags$thead(shiny::tags$tr(shiny::tags$th("Comparison"), shiny::tags$th("Evidence"), shiny::tags$th("Certainty"), shiny::tags$th("Reason"))),
+      shiny::tags$tbody(lapply(seq_along(t), function(k) shiny::tags$tr(shiny::tags$td(paste(t[k], "vs", ref)), shiny::tags$td(ev[k]),
         shiny::tags$td(shiny::selectInput(paste0("nma_cert_", k), NULL, c("Choose" = "", web_nma_ui_ratings), width = "100%")),
-        shiny::tags$td(shiny::textInput(paste0("nma_cert_reason_", k), NULL, "", width = "100%")))))) })
+        shiny::tags$td(shiny::textInput(paste0("nma_cert_reason_", k), NULL, "", width = "100%"))))))) })
   certainty <- function() { t <- cert_treatments()
     lapply(seq_along(t), function(k) list(treatment = t[k], rating = input[[paste0("nma_cert_", k)]] %||b2% "",
       reason = input[[paste0("nma_cert_reason_", k)]] %||b2% "")) }

@@ -6,7 +6,7 @@
 # recomputed from the R/27N tables, a plan setting or a recorded decision
 # (web_nma_report_check). Literal text segments never contain digits, so a
 # number cannot enter the text without a source.
-# Requires web/R/core.R (web_assert, web_sha). Word output needs officer and
+# Requires web/R/core.R (web_assert, web_sha) and web/R/nma.R (network geometry). Word output needs officer and
 # flextable (scientific runtime); the text and checks need base R only.
 
 web_nma_report_table_names <- function() c("estimates_vs_reference", "league_table", "league_table_display",
@@ -40,13 +40,20 @@ web_nma_report_derived <- function(tables) {
   st <- tables$studies; used <- toupper(as.character(st$used)) == "TRUE"
   di <- tables$direct_indirect; split <- is.finite(suppressWarnings(as.numeric(di$indirect_effect)))
   dp <- suppressWarnings(as.numeric(di$difference_p))
-  list(studies_used = sum(used), studies_left_out = sum(!used), treatments = nrow(tables$treatments_and_ranking),
+  g <- web_nma_report_geometry(tables); est <- tables$estimates_vs_reference
+  ev <- web_nma_evidence_vs(g, est$treatment, est$reference[[1]])
+  list(loops = g$loops, inconsistency_df = g$inconsistency_df,
+    vs_mixed = sum(ev %in% "MIXED"), vs_direct = sum(ev %in% "DIRECT_ONLY"), vs_indirect = sum(ev %in% "INDIRECT_ONLY"),
+    studies_used = sum(used), studies_left_out = sum(!used), treatments = nrow(tables$treatments_and_ranking),
     direct_comparisons = nrow(tables$network_structure),
     multi_arm = as.numeric(tables$heterogeneity_consistency$multi_arm_studies[[1]]),
     participants = sum(as.numeric(tables$treatments_and_ranking$participants_from_arm_data), na.rm = TRUE),
     split_comparisons = sum(split), split_disagree = sum(split & !is.na(dp) & dp < 0.05),
     studies_without_arm_counts = sum(used & st$data_source != "arm"))
 }
+
+# Network geometry of the analysed studies, with the engine's split (plan §18.1).
+web_nma_report_geometry <- function(tables) web_nma_geometry(web_nma_designs_from_studies(tables$studies), tables$direct_indirect)
 
 # Cross-references the text may use: the report's own table and figure labels.
 web_nma_report_labels <- function() c(paste("Table", 1:5), paste("Figure", 1:2), paste0("Supplementary Table S", 1:6))
@@ -86,6 +93,7 @@ web_nma_report_names <- function(packet, tables) {
 
 web_nma_report_text <- function(packet, tables) {
   p <- packet$plan; r <- packet$result; w <- web_nma_writer(tables, packet); D <- web_nma_report_derived(tables)
+  G <- web_nma_report_geometry(tables)
   est <- tables$estimates_vs_reference; het <- tables$heterogeneity_consistency; rk <- tables$treatments_and_ranking
   ref <- p$reference_treatment; m <- p$effect_measure
   w$t("## Methods\n\n")
@@ -104,8 +112,13 @@ web_nma_report_text <- function(packet, tables) {
     " study characteristics across comparisons ("); w$r("Supplementary Table S1"); w$t("); the review team judged the studies ",
     if (identical(p$transitivity, "SIMILAR")) "similar enough to compare indirectly" else
       "to raise some concerns about indirect comparisons, which are therefore read with caution", " (")
-  w$s(p$transitivity_note, "plan"); w$t("). Global inconsistency was assessed with the design-by-treatment interaction test,",
-    " and local inconsistency by separating direct and indirect evidence for each comparison (back-calculation method).",
+  w$s(p$transitivity_note, "plan"); w$t("). The geometry of the network was described by its treatments, its directly compared pairs",
+    " and whether different studies formed closed loops.")
+  if (identical(G$class, "CLOSED_LOOPS")) w$t(" Global inconsistency was assessed with the design-by-treatment interaction test,",
+    " and local inconsistency by separating direct and indirect evidence for each comparison (back-calculation method).") else
+    w$t(" Because different studies formed no closed loops, inconsistency between direct and indirect evidence could not be assessed,",
+      " and the indirect comparisons rest on the transitivity assumption.")
+  w$t(
     " Treatments were ranked by P-scores, which were interpreted together with the estimates and their confidence intervals.",
     " The certainty of evidence for each comparison with "); w$s(ref, "treatment")
   w$t(" was judged by the review team.\n\n## Results\n\n")
@@ -124,8 +137,20 @@ web_nma_report_text <- function(packet, tables) {
   }
   w$t(". Between-study variance was tau² = "); w$n("heterogeneity_consistency", "tau2", 1L, "tau2"); w$t(" (I² = ")
   w$n("heterogeneity_consistency", "i2", 1L, "percent"); w$t(").")
+  parts <- c(vs_mixed = " by direct and indirect evidence", vs_direct = " by direct evidence only", vs_indirect = " by indirect evidence only")
+  parts <- parts[vapply(names(parts), function(k) D[[k]] > 0, logical(1))]
+  if (length(parts)) { w$t(" Of the comparisons with "); w$s(ref, "treatment"); w$t(",")
+    for (k in seq_along(parts)) { w$t(if (k == 1L) " " else if (k == length(parts)) " and " else ", ")
+      w$d(names(parts)[k]); w$t(if (D[[names(parts)[k]]] == 1) " was informed" else " were informed", parts[[k]]) }
+    w$t(".") }
   qp <- suppressWarnings(as.numeric(het$design_by_treatment_p[[1]]))
-  if (is.na(qp)) w$t(" The network had no closed loops, so inconsistency could not be assessed.") else {
+  if (identical(G$class, "NO_CLOSED_LOOPS") && identical(G$shape, "STAR")) { w$t(" The network was star-shaped: every study compared a treatment with ")
+    w$s(G$centre, "treatment"); w$t(", so the other treatments were compared with each other only indirectly, and inconsistency could not be assessed because there were no closed loops.")
+  } else if (identical(G$class, "NO_CLOSED_LOOPS")) w$t(" The network had no closed loops, so treatments that no study compared were compared only indirectly,",
+    " and inconsistency could not be assessed.") else if (identical(G$class, "MULTI_ARM_LOOPS_ONLY"))
+    w$t(" The only closed loops in the network were within studies with more than two arms, so inconsistency could not be assessed.") else if (is.na(qp))
+    w$t(" The test of inconsistency could not be computed.") else {
+    w$t(" The network had "); w$d("loops"); w$t(if (D$loops == 1) " independent closed loop." else " independent closed loops.")
     w$t(" The design-by-treatment test gave Q = "); w$n("heterogeneity_consistency", "design_by_treatment_q", 1L, "stat")
     w$t(" with "); w$n("heterogeneity_consistency", "design_by_treatment_df", 1L, "count"); w$t(" degrees of freedom (")
     w$n("heterogeneity_consistency", "design_by_treatment_p", 1L, "p")
@@ -184,7 +209,7 @@ web_nma_prisma_items <- function() data.frame(
     "Summary of network geometry", "Exploration for inconsistency (results)", "Treatment nodes and their definitions",
     "Summary of all pairwise effects (league table)", "Treatment ranking with its uncertainty", "Certainty of evidence per comparison",
     "Handling of multi-arm studies and choice of model"),
-  where = c("Methods text; Table 1; Supplementary Table S1", "Methods text", "Figure 1", "Results text; Table 1; Supplementary Table S2",
+  where = c("Methods text; Table 1; Supplementary Table S1", "Methods text", "Figure 1", "Results text; Table 1; Table 2 (evidence per comparison); Supplementary Table S2",
     "Results text; Table 4; Supplementary Table S3", "Table 1", "Table 3", "Table 5; Results text", "Table 2; Results text", "Methods text"),
   stringsAsFactors = FALSE)
 
@@ -211,6 +236,8 @@ web_nma_qc_section6 <- function(packet, tables, text, check, has_characteristics
   warn <- unlist(packet$result$warnings)
   multi_warn <- any(grepl("within-study correlation", warn, fixed = TRUE))
   cert <- packet$result_review$certainty; others <- tables$estimates_vs_reference$treatment
+  G <- web_nma_report_geometry(tables); edf <- suppressWarnings(as.numeric(het$design_by_treatment_df[[1]]))
+  geo_ok <- identical(as.numeric(G$inconsistency_df), if (is.na(edf)) 0 else edf) && G$treatments == nrow(tables$treatments_and_ranking)
   rbind(
     row("Connected network", if (nrow(tables$treatments_and_ranking) == length(unlist(p$treatments)) && nrow(tables$estimates_vs_reference) ==
       length(unlist(p$treatments)) - 1L) "PASS" else "FAIL", "Every planned treatment has an estimate against the reference."),
@@ -223,8 +250,10 @@ web_nma_qc_section6 <- function(packet, tables, text, check, has_characteristics
     row("Multi-arm correlation", if (multi_warn) "WARNING" else "PASS", if (multi_warn)
       "Some multi-arm studies gave only comparisons; their correlation was not used for the between-study variance." else
       "Multi-arm studies were analysed with their within-study correlation."),
-    row("Consistency assessed", if (is.na(qp)) "NOT_APPLICABLE" else if (nrow(tables$direct_indirect) > 0L) "PASS" else "FAIL",
-      if (is.na(qp)) "No closed loops in the network." else "Design-by-treatment test and direct/indirect split reported."),
+    row("Network geometry agrees with the analysis", if (geo_ok) "PASS" else "FAIL", paste0(web_nma_geometry_sentence(G, after_run = TRUE),
+      if (!geo_ok) " The degrees of freedom of the inconsistency test or the treatment count differ from the analysis." else "")),
+    row("Consistency assessed", if (!identical(G$class, "CLOSED_LOOPS")) "NOT_APPLICABLE" else if (!is.na(qp) && nrow(tables$direct_indirect) > 0L) "PASS" else "FAIL",
+      if (!identical(G$class, "CLOSED_LOOPS")) "No closed loops formed by different studies." else "Design-by-treatment test and direct/indirect split reported."),
     row("Model choice recorded", if (identical(p$method_tau, "REML") || nzchar(p$method_rationale %||b2% "")) "PASS" else "FAIL",
       paste("Random effects;", p$method_tau)),
     row("Ranking shown with uncertainty", if (grepl("rankings are uncertain", text, fixed = TRUE)) "PASS" else "FAIL",
@@ -261,7 +290,9 @@ web_nma_report_display <- function(packet, tables, root) {
   estimates <- data.frame(Treatment = est$treatment, `Compared with` = est$reference,
     Estimate = paste(est$effect_measure, ci(est$effect, est$lower_ci, est$upper_ci)),
     `P value` = vapply(est$p_value, function(v) sub("^P [=<] ?", "", web_nma_fmt(v, "p")), ""),
-    `Studies comparing directly` = est$direct_studies, Certainty = vapply(est$treatment, crt, "", k = "rating"),
+    `Studies comparing directly` = est$direct_studies,
+    Evidence = web_nma_evidence_label(web_nma_evidence_vs(web_nma_report_geometry(tables), est$treatment, p$reference_treatment)),
+    Certainty = vapply(est$treatment, crt, "", k = "rating"),
     `Reason for certainty` = vapply(est$treatment, crt, "", k = "reason"), check.names = FALSE, stringsAsFactors = FALSE)
   league <- tables$league_table_display; league[is.na(league)] <- ""; league <- cbind(Treatment = names(league), league)
   h <- tables$heterogeneity_consistency

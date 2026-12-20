@@ -1152,6 +1152,20 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      sentence is gone. R/40 for Version 461 has not been run (PI decision).
      Next: the PM approves the Phase 7 plan (docs/NMA_IMPLEMENTATION_PLAN.md
      §18: NMA in the main manuscript, R/40 NMA rules, network geometry).
+  76. Phase 7.1 network geometry (2026-12-20; PM approved plan §18.4 as
+     recommended: web layer only, MIXED route in scope). The toolkit now tells
+     star or chain networks, loops only inside multi-arm studies, and closed
+     loops formed by different studies apart, and labels every comparison
+     direct only, indirect only, or direct and indirect (from the engine's
+     split). Used on the network step, the results and certainty steps, the
+     report Methods/Results text (traced numbers), Table 2, and a new QC check
+     that the inconsistency df equals R/27N's test. Details:
+     docs/NMA_IMPLEMENTATION_PLAN.md §18.5. Also fixed: step 5's
+     direct/indirect table failed to render when a comparison had no indirect
+     estimate. New test nma_geometry; 12 NMA tests and the standard 9 PASS;
+     checked in the browser on the NMA pilot archive (app stopped after).
+     Next valid task: Phase 7.2, NMA in the main manuscript (NETWORK and
+     MIXED routes; the first AI draft needs the in-app cost approval).
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.

@@ -308,7 +308,103 @@ web_nma_network <- function(inputs) {
   parts <- unname(lapply(split(names(part), part), sort))
   studies <- unique(c(inputs$arm_data$study_id, inputs$contrast_data$study_id))
   list(treatments = treatments, edges = edges, parts = parts, connected = length(parts) == 1L,
-    studies = length(studies))
+    studies = length(studies), geometry = web_nma_geometry(web_nma_designs_from_inputs(inputs)))
+}
+
+# ---------------------------------------------------------------------------
+# Network geometry (plan §18.1): does the network have closed loops that
+# independent studies form? Computed from the treatments of each study (its
+# design) only, so it works before the run (plan inputs) and after it (the
+# R/27N studies table). Classes:
+#   NO_CLOSED_LOOPS       a star or a chain: comparisons between treatments no
+#                         study compares are indirect only; inconsistency
+#                         cannot be assessed.
+#   MULTI_ARM_LOOPS_ONLY  loops exist only inside multi-arm studies, which are
+#                         consistent by construction: same consequence.
+#   CLOSED_LOOPS          different designs form loops: direct and indirect
+#                         evidence can be compared.
+# loops: independent loops of the comparison graph (edges - nodes + parts).
+# inconsistency_df: degrees of freedom of the design-by-treatment test, the sum
+# over distinct designs of (treatments - 1) minus (treatments - parts).
+web_nma_designs_from_inputs <- function(inputs) {
+  d <- list()
+  add <- function(s, t) d[[s]] <<- unique(c(d[[s]], t))
+  if (!is.null(inputs$arm_data)) for (i in seq_len(nrow(inputs$arm_data))) add(as.character(inputs$arm_data$study_id[i]), inputs$arm_data$treatment[i])
+  if (!is.null(inputs$contrast_data)) for (i in seq_len(nrow(inputs$contrast_data)))
+    add(as.character(inputs$contrast_data$study_id[i]), c(inputs$contrast_data$treatment_1[i], inputs$contrast_data$treatment_2[i]))
+  d
+}
+web_nma_designs_from_studies <- function(studies) {
+  used <- toupper(as.character(studies$used)) == "TRUE"
+  stats::setNames(strsplit(as.character(studies$treatments[used]), "; ", fixed = TRUE), as.character(studies$study_id[used]))
+}
+web_nma_geometry <- function(designs, split = NULL) {
+  designs <- lapply(designs, function(d) sort(unique(as.character(d[!is.na(d) & nzchar(d)]))))
+  designs <- Filter(function(d) length(d) >= 2L, designs)
+  trts <- sort(unique(unlist(designs, use.names = FALSE)))
+  pair_key <- function(a, b) paste(pmin(a, b), pmax(a, b), sep = "\r")
+  study_pairs <- lapply(designs, function(d) { cb <- utils::combn(d, 2L); pair_key(cb[1, ], cb[2, ]) })
+  keys <- sort(unique(unlist(study_pairs, use.names = FALSE)))
+  ends <- function(k) strsplit(k, "\r", fixed = TRUE)[[1]]
+  # Connected parts of the graph made by the given pair keys.
+  parts_of <- function(k) {
+    part <- stats::setNames(seq_along(trts), trts)
+    repeat { changed <- FALSE
+      for (z in k) { e <- ends(z); m <- min(part[e])
+        if (any(part[e] != m)) { part[part %in% part[e]] <- m; changed <- TRUE } }
+      if (!changed) break }
+    part
+  }
+  part <- parts_of(keys); n_parts <- length(unique(part))
+  loops <- length(keys) - length(trts) + n_parts
+  distinct <- unique(vapply(designs, paste, "", collapse = "\r"))
+  df <- sum(vapply(strsplit(distinct, "\r", fixed = TRUE), length, 1L) - 1L) - (length(trts) - n_parts)
+  class <- if (loops == 0L) "NO_CLOSED_LOOPS" else if (df == 0L) "MULTI_ARM_LOOPS_ONLY" else "CLOSED_LOOPS"
+  degree <- vapply(trts, function(t) sum(vapply(keys, function(z) t %in% ends(z), logical(1))), 1)
+  shape <- if (loops > 0L) "LOOPS" else if (length(trts) >= 3L && any(degree == length(trts) - 1L)) "STAR" else "CHAIN"
+  centre <- if (identical(shape, "STAR")) trts[degree == length(trts) - 1L][[1]] else NA_character_
+  # Evidence for every pair: indirect only (no study compares them), direct
+  # only, or direct and indirect (mixed). Without loops between different
+  # designs every directly compared pair is direct only. With such loops the
+  # split is read from the engine's direct/indirect table after the run
+  # (`split`: comparison "A:B", proportion_direct), so the labels agree with
+  # the reported split; before the run those pairs are NA (not known yet).
+  all_pairs <- if (length(trts) >= 2L) utils::combn(trts, 2L) else matrix(character(), 2L, 0L)
+  evidence <- data.frame(treatment_1 = all_pairs[1, ], treatment_2 = all_pairs[2, ], stringsAsFactors = FALSE)
+  evidence$direct_studies <- vapply(seq_len(nrow(evidence)), function(i)
+    sum(vapply(study_pairs, function(p) pair_key(evidence$treatment_1[i], evidence$treatment_2[i]) %in% p, logical(1))), 1)
+  prop <- if (is.null(split) || !nrow(split)) NULL else {
+    k <- vapply(strsplit(as.character(split$comparison), ":", fixed = TRUE), function(z) paste(sort(trimws(z)), collapse = "\r"), "")
+    stats::setNames(suppressWarnings(as.numeric(split$proportion_direct)), k) }
+  evidence$evidence <- vapply(seq_len(nrow(evidence)), function(i) {
+    if (evidence$direct_studies[i] == 0) return("INDIRECT_ONLY")
+    if (!identical(class, "CLOSED_LOOPS")) return("DIRECT_ONLY")
+    v <- if (is.null(prop)) NA_real_ else unname(prop[pair_key(evidence$treatment_1[i], evidence$treatment_2[i])])
+    if (is.na(v)) NA_character_ else if (v < 1 - 1e-8) "MIXED" else "DIRECT_ONLY"
+  }, "")
+  list(class = class, shape = shape, centre = centre, loops = as.integer(loops), inconsistency_df = as.integer(df),
+    treatments = length(trts), designs = length(distinct), direct_pairs = length(keys), evidence = evidence)
+}
+web_nma_evidence_label <- function(x) { v <- unname(c(MIXED = "Direct and indirect", DIRECT_ONLY = "Direct only",
+  INDIRECT_ONLY = "Indirect only")[x]); v[is.na(v)] <- ""; v }
+# The evidence type of each comparison with the reference (in the given order).
+web_nma_evidence_vs <- function(geometry, treatments, reference) {
+  e <- geometry$evidence
+  if (!is.data.frame(e) || !nrow(e)) return(rep(NA_character_, length(treatments)))
+  vapply(treatments, function(t) { h <- which((e$treatment_1 == t & e$treatment_2 == reference) | (e$treatment_2 == t & e$treatment_1 == reference))
+    if (length(h) == 1L) e$evidence[[h]] else NA_character_ }, "", USE.NAMES = FALSE)
+}
+# One plain sentence for the screens.
+web_nma_geometry_sentence <- function(g, after_run = FALSE) {
+  switch(g$class,
+    NO_CLOSED_LOOPS = paste0(if (identical(g$shape, "STAR")) sprintf("Star-shaped network: every study compares a treatment with %s. ", g$centre)
+      else "The network has no closed loops. ",
+      "Treatments that no study compares are compared only indirectly, so agreement between direct and indirect evidence (consistency) cannot be checked. ",
+      "The results rely on the studies being similar enough to compare (transitivity)."),
+    MULTI_ARM_LOOPS_ONLY = paste0("The only closed loops are inside studies with more than two arms, which cannot disagree with themselves, ",
+      "so consistency cannot be checked. The results rely on the studies being similar enough to compare (transitivity)."),
+    CLOSED_LOOPS = paste0("The network has closed loops formed by different studies, so direct and indirect evidence can be compared",
+      if (after_run) "." else " (consistency is checked after the run)."))
 }
 
 # ---------------------------------------------------------------------------
@@ -351,6 +447,15 @@ web_nma_characteristics <- function(root) {
   if (file.exists(p)) web_c1_csv(p) else NULL
 }
 
+# Geometry of an analysed network from the engine tables kept in the version
+# (hash-checked against the saved result), with its direct/indirect split.
+web_nma_result_geometry <- function(root, result) {
+  read <- function(name) { rel <- paste0("results/network_meta_analysis/tables/nma_", name, ".csv"); f <- file.path(root, rel)
+    h <- result$output_hashes[[rel]]
+    web_assert(file.exists(f) && (is.null(h) || identical(web_sha(f), h)), "Network analysis output failed integrity verification.")
+    utils::read.csv(f, check.names = FALSE, stringsAsFactors = FALSE, na.strings = "") }
+  web_nma_geometry(web_nma_designs_from_studies(read("studies")), read("direct_indirect"))
+}
 web_nma_context <- function(con, settings, actor, project_id, version_id, current = FALSE) {
   v <- web_version_root(con, settings, actor, project_id, version_id)
   a <- web_query(con, "SELECT * FROM nma_versions WHERE project_id=?p AND version_id=?v", p = project_id, v = version_id)
@@ -609,6 +714,7 @@ web_nma_view <- function(con, settings, actor, project_id, version_id) {
   x$current <- tryCatch({ web_c1_current(con, project_id, x$evidence_version); TRUE }, error = function(e) FALSE)
   x$artifacts <- web_query(con, "SELECT id,logical_name,checksum FROM artifacts WHERE project_id=?p AND job_id=?j AND status='AVAILABLE'",
     p = project_id, j = x$source_job %||b2% "")
+  x$geometry <- if (identical(x$result$status, "PASS")) tryCatch(web_nma_result_geometry(c$version$root, x$result), error = function(e) NULL)
   # The latest finished report built from this approved version.
   x$report <- NULL
   if (identical(x$stage, "APPROVED")) {

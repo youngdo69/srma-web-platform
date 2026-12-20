@@ -512,3 +512,63 @@ For every comparison the toolkit also labels the evidence as direct only, indire
 1. **Where the change lives.** Recommended: only in the web layer. The pinned R/38–R/40 scripts stay unchanged, so no new engine release or engine acceptance is needed. The alternative is a new engine release with NMA support inside R/38 and R/40.
 2. **MIXED route in this phase.** Recommended: yes. Real reviews often have pairwise outcomes and one network outcome.
 3. **Cost.** No paid call until 7.2's first draft and 7.5's check. Each is approved at the in-app dialog.
+
+### 18.5 Phase 7.1 result (2026-12-20)
+
+PM approved §18.4 as recommended: web layer only, MIXED route in scope.
+
+**Classification** (`web_nma_geometry` in `web/R/nma.R`). It is computed from each study's treatments (its design):
+- before the run, from the plan inputs (step 2);
+- after the run, from the R/27N studies table of the version, read and hash-checked by the results view (`web_nma_result_geometry`), together with the direct/indirect split.
+
+| Quantity | Definition |
+|---|---|
+| Independent loops | Edges − treatments + parts of the comparison graph |
+| Inconsistency df | Sum over distinct designs of (treatments − 1), minus (treatments − parts) |
+
+Classes: no closed loops (star, with its centre, or chain), loops only inside multi-arm studies, and closed loops formed by different studies.
+
+**Evidence per comparison.**
+- Indirect only: no study compares the pair.
+- Direct only: every directly compared pair when there are no loops between different designs.
+- Closed-loop networks: read from the engine's split. A proportion direct below 1 is "Direct and indirect", so the labels agree with Supplementary Table S3.
+
+A design-based rule was compared with netmeta's split and disagrees for multi-arm designs:
+- netsplit reports a "mixed" proportion for loops inside a single three-arm trial.
+- A pair in two designs can have a tiny indirect share (0.9998).
+
+The engine split is therefore authoritative for closed-loop networks. Networks without such loops are fixed to direct only.
+
+**Where the class shows**
+- **Step 2:** a plain sentence. A star network names its centre.
+- **Step 5:**
+  - an Evidence column in the estimates table;
+  - the consistency verdict for networks without loops;
+  - in the certainty step, an Evidence column and a note that incoherence cannot be judged.
+- **Report Methods:** the geometry description. The inconsistency methods are stated only for closed-loop networks; otherwise the text says inconsistency could not be assessed and the indirect comparisons rest on transitivity.
+- **Report Results:**
+  - the counts of comparisons with the reference by evidence type;
+  - a class-specific sentence (star-shaped with its centre, no loops, loops only within multi-arm studies, or N independent loops followed by the tests).
+  - All numbers stay traced.
+- **Table 2:** an Evidence column.
+- **QC §6:** a new check, "Network geometry agrees with the analysis": the inconsistency df must equal R/27N's design-by-treatment df, and the treatment count must match. "Consistency assessed" now follows the class.
+
+**Checks against the engine**
+- The df equals netmeta's `decomp.design` df for star, chain, multi-arm-only, triangle, AB+ABC and ABC+ABD networks.
+- Linde 2015: 9 loops, df 19, 21 designs. Its study 130 has no responses and is excluded by the engine; the view uses only the used studies.
+
+**Fixed along the way:** step 5's direct/indirect table did not render when a comparison had no indirect estimate. `vapply` over character values gave the data frame empty row names. That P value is now blank.
+
+**Tests**
+- New `nma_geometry` (sci), 6 parts:
+  1. classes from designs;
+  2. agreement with R/27N df and split;
+  3. report text, trace, Table 2 and QC per class;
+  4. a df mismatch fails QC;
+  5. plain screen sentences;
+  6. the hash-checked view path refuses a changed table.
+- `nma_manuscript_numbers` now also sources `web/R/nma.R`, as the worker does.
+- 12 NMA tests and the standard 9 pass.
+- Browser check on the NMA pilot archive: step 5 shows the Evidence column and the verdict; a rebuilt report passes 24 traced numbers and the new geometry check.
+
+**Next: Phase 7.2.** NMA in the main manuscript (NETWORK and MIXED routes).
