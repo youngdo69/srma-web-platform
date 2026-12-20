@@ -799,6 +799,305 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      clone. Other PCs: plain "git clone" / "git pull origin main" now work;
      .env, package libraries, local-data and the launcher scripts are not in
      git and must be copied separately.
+  62. NMA implementation plan written (2026-12-19, NMA workspace only,
+     branch feature/nma). New file docs/NMA_IMPLEMENTATION_PLAN.md, in the
+     PM governance format: feature need, current limits checked in code
+     (two-arm extraction, pairwise-only R/27 and web_c1_methods, netmeta not
+     in renv.lock, QC NMA checks NOT_ASSESSED, overlay allow-list in
+     service.R), v1 scope (frequentist netmeta, multi-arm, consistency,
+     league table, P-scores with caution), arm-level data model, new files
+     (R/27N, web/R/nma.R, web/adapter/nma.R, web/ui/nma.R), project-neutral
+     fixture tests (netmeta smokingcessation and Senn2013), costs, plain-
+     language screens, phases 0-6, risks. No code changed. Next valid task:
+     PM decisions listed in section 10 of the plan; then Phase 0
+     (dependency check for netmeta with meta 8.5-0).
+  63. NMA Phase 0 done (2026-12-19, NMA workspace, feature/nma). PM
+     approved the plan's recommendations (decision 4, the Phase 5 topic,
+     still open). Latest CRAN netmeta 3.9-0 needs meta >= 9.0-0, so the
+     archived netmeta 3.7-0 (needs meta >= 8.5-0) was chosen; meta stays
+     8.5-0 and the pairwise engine is unchanged. renv.lock: 106 -> 115
+     records, additive only (netmeta 3.7-0, abind, colorspace, ggrepel,
+     igraph, magic, mvtnorm, plyr, reshape2); the 106 existing records are
+     byte-identical. Pins updated: engine-source-manifest.json (renv.lock
+     entry, so a new engine release), engine-baseline.json
+     (approved_lock_sha256 + previous value + note), overlay
+     base_manifest_sha256. Finding: the overlay may never cover R/, config/
+     or renv.lock, so R/27N must also go into the engine manifest (plan
+     corrected). Risk for Phase 6: web/R/final_qc_checks.R:280 compares the
+     whole-lock fingerprint of each analysis, so existing reviews would show
+     "not current environment" after merge. Proposed fix (PM decision):
+     compare the packages each analysis used. Checks: netmeta functions run
+     on smokingcessation/Senn2013 (multi-arm, netsplit, design-by-treatment,
+     P-scores, league table, graph, forest, disconnected network);
+     renv::status shows the new packages installed and recorded; the NMA app
+     starts with the new engine fingerprint, the worker starts cleanly, and
+     the standard set passes 9/9. Next valid task: Phase 1 (R/27N engine
+     with fixture tests).
+  64. NMA benchmark papers chosen (2026-12-19, NMA workspace, feature/nma,
+     PM decision). docs/NMA_IMPLEMENTATION_PLAN.md new section 12, plus
+     updates to section 5 (tests) and section 8 (phases 1, 4, 5). Roles:
+     Linde 2015 Ann Fam Med (netmeta Linde2015 data) and Cipriani 2018
+     Lancet (public Mendeley data, licence to check first) are engine
+     answer keys; Ho 2022 BMJ is the checklist for methods, tables,
+     figures and supplement (structure only, no copying, CC BY-NC); Palmer
+     2021 BMJ not used (no data). Correction: Linde 2015 is Bayesian, so
+     published values are checked with a tolerance (log-OR difference
+     <= 0.05) and exact checks compare with netmeta on the same data.
+     Check: netmeta 3.7-0 on Linde2015 leaves out 7 studies without
+     response data, giving 59 studies and 9 treatments as in the paper;
+     random-effects ORs vs placebo are within 0.02 log-OR of the published
+     Table 3 (for example SSRI 1.68 vs 1.69, Hypericum 1.99 vs 2.03). The
+     four PDFs are kept outside git in SRMA-Web-Platform_nma/benchmarks/
+     (licences). Next valid task: Phase 1 (R/27N engine with fixture tests,
+     including nma_engine_linde2015).
+  65. NMA Phase 1 done (2026-12-19, NMA workspace, feature/nma), except
+     the Cipriani 2018 test. New engine R/27N_run_network_meta_analysis.R
+     (netmeta 3.7-0, one outcome per run). It reads nma_spec.json plus arm
+     data and/or reported comparisons, and writes 8 tables (CSV + workbook),
+     network graph and forest plot, and a summary with output
+     fingerprints. It fails closed with plain messages (input problems,
+     separate network parts) and lists studies left out. Pinned in
+     engine-source-manifest.json (109 entries; new engine release
+     snapshot-2ba9d877fe5791c1); overlay base_manifest_sha256 updated. New
+     web/adapter/nma.R (web_nma_numeric_contract: output fingerprints,
+     CSV = workbook within 1e-12, cross-table agreement). Finding: for
+     REML/ML, netmeta needs the arm counts to model multi-arm studies
+     (smokingcessation tau2 0.450 vs 0.427 without), so R/27N passes them
+     and states the limitation when only comparisons are given. Tests (new,
+     scientific runtime; runner Test-SRMA-NMA.ps1 updated): nma_engine_binary,
+     nma_engine_continuous, nma_engine_linde2015 (59 of 66 studies,
+     published ORs within tolerance, largest log-OR gap 0.021),
+     nma_connectivity, nma_numeric_contract; all PASS. Standard set 9/9 PASS;
+     the NMA app starts with the new engine. Known, not caused by this work:
+     baseline.R fails here and in _modify (it ignores the overlay for 4 web
+     files). Open: the Cipriani 2018 dataset (CC BY 4.0) must be downloaded
+     in a browser before its test can be written. Next valid task: Phase 2
+     (arm-level table, converter, treatment dictionary in the web layer).
+  66. NMA Phase 2 done and Cipriani 2018 benchmark added (2026-12-19, NMA
+     workspace, feature/nma). New web/R/nma.R: arm-name suggestions,
+     converter from human-verified two-arm rows to arms/comparisons (values
+     copied as verified; a shared arm kept once only if identical; problems
+     returned as plain messages, never filled in), treatment dictionary with
+     required reasons for grouping/renaming, engine inputs with provenance,
+     and the input writer. Tests nma_arm_conversion and nma_web_to_engine
+     (smokingcessation as two-arm rows through the web layer and R/27N
+     equals netmeta) PASS. Cipriani 2018 public data (CC BY 4.0; trimmed
+     fixture web/tests/fixtures/cipriani2018_arms.csv with SOURCE note):
+     drug-level grouping of 91 reported names to 22 nodes, dose arms combined,
+     6 non-whole counts rounded, 1 partial study left out (all recorded in
+     the test; the engine stops first on each). Efficacy 473 studies, largest
+     log-OR gap 0.095; acceptability 462 studies, 0.071; all inside the
+     published intervals; exact against netmeta. R/27N changes: NOT_ESTIMABLE
+     when REML/ML does not converge (efficacy here), and count errors name
+     the study and arm; re-pinned (engine snapshot-a06db8712c1f9dab).
+     nma_engine_cipriani2018 takes about 6 minutes (run on demand). All NMA
+     tests and the standard set 9/9 PASS. Next valid task: Phase 3 (web
+     workflow screens, worker job, version records, progress messages).
+  67. NMA Phase 3 done: web workflow (2026-12-19, NMA workspace,
+     feature/nma). New page Analysis -> Network analysis with the five plain
+     steps (treatments, network picture, similarity judgment, approve and run,
+     results with league table, consistency verdict and ranking caution).
+     New immutable nma_versions table (migrations 021/022), gates nma_plan and
+     nma_results, worker job run_network_meta_analysis running R/27N in the
+     scientific runtime with input fingerprints and output hash checks.
+     Network versions do not count as evidence revisions. Re-pinned
+     engine_entry.R (manifest) and service.R, adapter.R, app.R (overlay);
+     engine snapshot-2dbbea89547ba021. Tests nma_service (real service end to
+     end, one labelled evidence-context seam because READY evidence now needs
+     the AI provider) and nma_ui_plain_language PASS; headless-Chrome
+     walk-through of a demo instance reached an approved result. All NMA
+     tests, related UI tests and the standard set 9/9 PASS. Known, not caused
+     by this work: b2_e2e and c1_fixture cannot reach READY offline (on-page
+     screening edits are disabled). Next valid task: Phase 4 (NMA manuscript,
+     QC, Ho 2022 checklist; dashboard progress for NMA).
+  68. NMA Phase 4 is done: the report and QC (2026-12-19, NMA workspace,
+     feature/nma).
+     - Approving network results now requires a certainty rating for every
+       comparison with the reference, with a reason below High.
+     - New step 6 "Prepare the report" runs the worker job build_nma_report.
+       It writes a Word report (Methods and Results text, Tables 1-5,
+       Figures 1-2), an xlsx supplement (S1-S6: characteristics by
+       comparison, studies with risk of bias, direct/indirect split,
+       PRISMA-NMA, Ho 2022 checklist coverage, QC) and a checks file.
+     - Every number in the text is traced to a results cell and recomputed.
+       The job stops on a mismatch or when an output hash has changed.
+     - QC section 6 has 14 checks that report real results and are shown in
+       plain words.
+     - Deviation, recorded in plan section 17: a standalone report, not the
+       pairwise manuscript pipeline, which is unchanged. The dashboard still
+       counts only pairwise analyses.
+     - I-squared is now shown as a percent.
+     - New test nma_manuscript_numbers passes. nma_service is extended
+       (certainty, report job) and passes.
+     - A browser walk-through (demo from step 5) worked.
+     - All NMA tests, the related UI tests and the standard set (9/9) pass.
+     Next valid task: Phase 5, which needs PM decision 4.
+  69. NMA Phase 5 started (2026-12-19). PM decision 4: replicate Linde 2015
+     through the web app; AI cost of a 3-5 study pilot approved. Pilot
+     studies with open full text: Mynors-Wallis 1995, Hollyman 1988, Philipp
+     1999 (three arms). PDFs are in local-data/linde-pilot-pdfs and are not
+     committed; Blashki 1971 refused automated download. Plan section 12.5.
+     The pilot also needs other paid AI steps: plan drafting, screening,
+     eligibility and risk of bias (PM approved, about USD 1-2).
+     Progress in the web app (port 3840): new review created; plan drafting
+     first failed because config/initialization_agent.yml named the retired
+     model gpt-5 (OpenAI HTTP 404, no charge; the same bug is on main).
+     Fixed to gpt-5.6 (commit e28211e, manifest re-pinned); drafting then
+     worked. Plan approved with the 5 recommended choices (by Claude for the
+     PM), not registered (pilot reason recorded), searches generated (quality
+     PASS). The PubMed query returns 1195 records and finds all 3 pilot
+     studies. b1_pipeline and b1_pipeline_guard fail with and without the
+     fix (they predate it). PM choice: run the app's normal flow on PubMed
+     only (option A; option B "known studies" import was dropped because it
+     would bypass screening or change the locked search path).
+     PM principle (2026-12-19): keep Human Decisions to the minimum. Making the
+     plan PubMed-only took 6+ repeated decisions (registration twice, plan
+     review twice, manual version selection, re-activation of unchanged
+     concepts). Fixed generically:
+     - web_import_project carries forward the latest final registration
+       status (Registered / Not registered; "in progress" is asked again) and
+       a configuration review when plan and concepts are byte-identical to an
+       approved version (audit GATE_CARRIED_FORWARD);
+     - web_require_activated accepts a version whose search concepts equal an
+       activated version's, once its own configuration review is approved;
+     - saving your own search concepts now selects the new version and opens
+       its decisions.
+     New test minimal_human_decisions PASS; context_bar, dashboard_progress,
+     inpage_approvals, low_priority, manuscript_acceptance, qc_researcher_review,
+     qc_workflow_integration, plain_language, steps_admin, nma_service, b1_import
+     PASS. Ten older tests fail identically with and without the change
+     (b1_pipeline, b1_pipeline_ui, b1_review_ui, b1_security, b1_ui,
+     b2_reconciliation, c1_extended, manuscript_revision, qc_pdf_followup;
+     b1_operator_acceptance is a manual script needing arguments): stale
+     test backlog, not caused by this work.
+     PubMed retrieval then failed: R/16 sent the long approved query by GET
+     (HTTP 414). Fixed: ESearch by POST with the same History Server result
+     (commit d8cad5e; checked on the pilot query: 1195 records, EFetch OK).
+     Pilot state (Version 6, "Screening"): PubMed only, 1195 retrieved,
+     1178 after deduplication, screening start approved, records prepared.
+     UX issues logged for later (Minimal Human Decisions): the evidence page
+     needs step selection, Start, and "Save result as new evidence version"
+     for every stage; after saving, the step list stayed stale until a page
+     reload; "Approve screening start" repeats the approved plan; the
+     "Approve title/abstract screening" decision is shown before AI screening.
+     Paused before AI screening of 1178 records (gpt-6-luna, about USD
+     0.4-0.6): above the cost the PM approved for the 3-study pilot.
+     PM approved the screening cost. AI screening of 1178 records took about
+     14 min (Version 7): Include 78, Unclear 37, Exclude 1063. Philipp and
+     Hollyman: Include. Mynors-Wallis 1995 (amitriptyline vs placebo):
+     wrongly excluded as "ineligible intervention" (the AI said a TCA is not
+     an eligible class; the plan's intervention text named no classes). The
+     toolkit had no way to bring back an AI-excluded record. Fixed
+     generically: the Human Review workbook has an AI_Excluded sheet;
+     Include there brings a record into Human review with a note (commit
+     37d7a6b, test ai_excluded_rescue); finalization now accepts such
+     records (commit c29fa00, found when the pilot finalize stopped).
+     Human decisions (Claude for the PM, one Excel): 115 AI Include/Unclear
+     kept as Include (2 pilot studies assessed; 113 kept without detailed
+     assessment, noted in each row), Mynors-Wallis brought back; AI-only
+     Exclude 1062. Screening finalized: 116 reports to full text (Version 9).
+     Full text: marking 113 unobtainable reports needed one edit each, and
+     AI eligibility (R/23) would also have assessed them from metadata at
+     AI cost. Fixed generically (commit fae4b97, test fulltext_not_retrieved):
+     one Human action with a reason records every report with no PDF and no
+     decision as "Not retrieved" (PRISMA: not retrieved); such reports are
+     not sent to AI eligibility. Pilot: 3 PDFs uploaded (Versions 10-12),
+     113 marked Not retrieved (Version 13), AI eligibility started on 3.
+     Test note: b2_e2e (and b2_reconciliation) use the old on-page screening
+     edits, which are disabled, and stub the worker runtime; stale backlog.
+     AI eligibility ran on the 3 reports only (all Include, High; the same
+     AI had excluded Mynors-Wallis at title/abstract). Full text: 3 Include
+     with Study IDs; finalized (Version 21). AI extraction ran; its numbers
+     needed Human correction against the PDFs (Philipp response events
+     missing; Hollyman given as an ordinal scale). Human extraction rule:
+     latest time point within 6-8 weeks, randomised denominators, missing
+     outcomes counted as non-response. Values: Philipp week 8 (derived from
+     % x ITT n) Hypericum 76/106, imipramine 70/110, placebo 29/47 (three
+     rows); Mynors-Wallis week 6 HRSD<=7 amitriptyline 9/31, placebo 1/30;
+     Hollyman week 6 "greatly improved" 37/90 vs 23/88. Linde 2015 data
+     list Mynors-Wallis as 16/31 vs 9/30, which mixes week-12 HRSD (16) and
+     week-12 BDI (9) rows of Table V; the other two studies match Linde.
+     Single-reviewer verification (reason recorded). RoB 2 AI proposals
+     accepted: Philipp Some concerns, Mynors-Wallis High, Hollyman High.
+     Evidence READY (Version 64). Network analysis in the web app: Hypericum
+     vs placebo OR 2.15 (0.69 to 6.72), TCA vs placebo OR 1.89 (0.84 to
+     4.27), tau2 0.276, I2 59%; identical to an independent netmeta run on
+     the same data. With Linde's Mynors-Wallis values the same network gives
+     OR 2.07 (1.06 to 4.08) and 1.65 (1.03 to 2.64). Certainty Very low for
+     both (Claude for the PM). Report built: 21 numbers match, 14 QC checks
+     Done. AI cost: screening gpt-6-luna 1178 calls, about 1.28M input and
+     0.14M output tokens; plan draft, eligibility, extraction and RoB used
+     few calls on 3 reports (exact usage not logged in one place).
+     More generic fixes from the pilot: plain messages for the focused-
+     verification prerequisites (df9306c); network plan accepts a named
+     time window when studies report different time points (991d8d0, test
+     nma_time_window) and its report check (24ef3e9).
+     Later improvements (logged, not done): AI plan draft should name
+     eligible intervention classes; full-text PDF upload and bulk control sit
+     under "Step 5 — Human Numeric Verification" (misleading heading); added
+     outcome rows have identical labels until filled; RoB needs 18 separate
+     Human entries (a reviewed bulk accept of AI judgements would follow the
+     minimal-decisions principle); focused verification needs the paid AI
+     scope advice; NMA arm-name suggestions can arrive after the user types.
+     Next valid task: PM reviews the pilot result; then Phase 6 (merge).
+  70. Reviewed bulk accept of AI risk-of-bias judgements (2026-12-20, PM
+     request). At the RoB stage the evidence page shows one table (study x
+     domain, plus overall) of the saved AI judgements that still have no
+     Human entry; hovering shows the AI reason. One confirmation ("I read the
+     reports and agree with every judgement in this table") saves them all in
+     one new version as Human decisions (rationale "Agree with the AI proposal
+     after reading the report: <AI reason>", marked .ai_proposal_accepted).
+     Human-entered rows are never changed. Skipped for manual entry: AI
+     proposals that are missing, ambiguous or outside the tool's vocabulary
+     (RoB 2 / ROBINS-I), and the overall judgement of a study where any domain
+     differs from the AI. No AI cost. Code: web_b2_rob_bulk_candidates and
+     web_b2_accept_ai_rob in web/R/evidence.R, evidence_rob_bulk_ui in
+     web/ui/evidence.R; new test web/tests/rob_bulk_accept.R (4 PASS).
+  71. Remaining pilot UX follow-ups (2026-12-20, PM request).
+     (a) The record review section is named after the stage (full text: "Full-text
+     review: upload PDFs and record decisions"; RoB: "Risk of bias: check or
+     change single judgements"; "Step 5 — Human Numeric Verification" only at
+     extraction). (b) Record labels show study ID, time point, numbers
+     (e.g. 76/106 vs 29/47) and state (needs entry / entered / verified);
+     identical labels get "#2". (c) NMA arm names typed by the researcher are
+     kept when the table is redrawn (inputs keyed by outcome row), and the
+     treatment-grouping table follows later arm-name changes automatically,
+     keeping treatment names and reasons already typed (checked in the live app
+     on Version 64; nothing saved). (d) The plan-drafting prompt
+     (prompts/project_initialization_prompt.md, rule 26) now asks the AI to
+     name every eligible member class and named agents when an intervention or
+     comparator is a class, or to raise a human decision (cause of the pilot's
+     amitriptyline false exclusion). Not exercised with a paid AI call.
+     (e) "Prepare focused verification" is offered only when the AI scope advice
+     is saved and focused verification is not yet prepared (no dead end; Step 5
+     direct entry unchanged; the R/25B engine still needs the advice).
+     (f) A step started with Start on the evidence page is saved automatically
+     as a new version when it completes and the new version is loaded; results
+     of steps started elsewhere or after moving to another version keep the
+     Save button. Approvals (gates) are unchanged: one per stage and version is
+     a scientific audit rule and was not relaxed. New test
+     web/tests/evidence_ux_followups.R (3 PASS).
+  72. NMA Phase 6: merge feature/nma into main (2026-12-20, PM approved: fix
+     the QC lock check first, then open a PR and merge it). Checked before
+     merge: origin/main and every _modify branch are ancestors of feature/nma
+     (main 95 commits + 24 NMA commits); _modify has no uncommitted code; the
+     old 6.3.16-rc1 / block-c7 branches are superseded snapshots (all their
+     files exist in feature/nma). One toolkit serves both pairwise SR-MA and
+     NMA (Analysis > Meta-analysis / Network analysis).
+     Final QC lock check (plan §9 risk): an analysis is "current runtime" when
+     its R version and the versions of the packages it recorded equal the
+     current lock (web_c3_analysis_runtime_current), so adding netmeta and its
+     dependencies does not invalidate analyses run before the merge; a changed
+     package version still does; records without a package list keep the
+     whole-lock comparison. New test web/tests/final_qc_runtime_match.R (4 PASS).
+     Known, not caused by NMA: c3_operator_acceptance, c3_reconciliation and
+     c3_ui fail identically on main (_modify, 74814ea) and feature/nma
+     (stale fixtures, like b2_e2e / b2_reconciliation).
+     After merge: the _modify workspace needs `git pull` and the new packages
+     (netmeta, abind, colorspace, ggrepel, igraph, magic, mvtnorm, plyr,
+     reshape2) in its R 4.6 library before using Network analysis; the lock
+     change means a new engine release acceptance there; the paid R/40 check
+     is a separate PM approval.
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.
@@ -1994,7 +2293,7 @@ Expected functions:
 
 ## Last Updated
 
-2026-12-18
+2026-12-19
 
 ## Updated By
 

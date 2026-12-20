@@ -11,7 +11,7 @@ terms<-list(project=list(id="synthetic-ui",title="Synthetic UI review",short_nam
 shiny::testServer(web_app(s),{
  session$setInputs(credential=login_token,login=1);session$flushReact()
  session$setInputs(csrf=csrf,project=projects$id,version=versions$id[1],manual_terms=yaml::as.yaml(terms),save_terms=1);session$flushReact()
- stopifnot(grepl("Human-provided draft saved",output$notice))
+ stopifnot(grepl("search concepts were saved as a new version",output$notice))
  draft<-web_query(con,"SELECT version_id FROM version_origins WHERE project_id=?p AND kind='MANUAL_DRAFT'",p=projects$id)$version_id
  session$setInputs(version=draft,draft_job="");session$flushReact()
  session$setInputs(load_draft=1);session$flushReact()

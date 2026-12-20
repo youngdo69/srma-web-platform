@@ -273,7 +273,20 @@ web_b2_ai <- function(op,engine,root,paths,x,run) {
   file<-file.path(paths$screening_results_directory,paste0(cfg$output$workbook_basename,".xlsx"))
   x$tables$AI_Screening<-web_b2_rows(openxlsx::read.xlsx(file,sheet="Reviewer_1",startRow=4))
  } else if(op=="recommend_eligibility") {
-  run("22_prepare_full_text_registry.R");run("23_run_multimodal_full_text_eligibility_2stage.R")
+  run("22_prepare_full_text_registry.R")
+  # A report a Human confirmed as "Not retrieved" is not assessed (PRISMA
+  # 2020), so it is not sent to the AI either; this saves the AI cost.
+  not_retrieved<-unlist(lapply(x$tables$Author_Final_Review %||b2% list(),function(a)
+    if(identical(as.character(a$retrieval_status %||b2% ""),"Not retrieved") && !is.null(a$.actor))
+      as.character(a$screening_id) else NULL))
+  if(length(not_retrieved)) {
+    reg<-"data/processed/full_text/full_text_registry.csv"
+    d<-readr::read_csv(reg,show_col_types=FALSE,col_types=readr::cols(.default=readr::col_character()))
+    d<-d[!d$screening_id %in% not_retrieved,,drop=FALSE]
+    web_assert(nrow(d)>0L,"Every report is marked 'Not retrieved'; there is nothing for the AI to assess.","USER_ACTION_REQUIRED")
+    readr::write_csv(d,reg,na="")
+  }
+  run("23_run_multimodal_full_text_eligibility_2stage.R")
   x$tables$AI_Eligibility<-web_b2_rows(openxlsx::read.xlsx("results/full_text/full_text_eligibility_agent.xlsx",sheet="Agent_Review",startRow=3))
  } else if(op=="recommend_extraction") {
   # Complete missing DEC-008 policy fields only in this isolated attempt.

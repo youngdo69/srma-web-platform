@@ -79,7 +79,7 @@ srma_run <- function(settings, project_id, operation, payload, job_id, project_d
       settings$timeout<-max(as.integer(settings$timeout),ai_timeout)
     }
   }
-  if(operation %in% c(names(web_c1_operations()),names(web_c2_operations()),"run_final_qc"))
+  if(operation %in% c(names(web_c1_operations()),if(exists("web_nma_operations",mode="function"))names(web_nma_operations()),names(web_c2_operations()),"run_final_qc"))
     settings<-web_science_settings(settings)
   web_engine_call(settings, list(action = operation, project_id = project_id, job_id = job_id,
     project_dir = project_dir, engine_version = engine_version, version_id=version_id), diagnostic_dir)

@@ -104,8 +104,23 @@ web_pipeline_sources <- function(con,project_id,version_id,operation) {
 }
 web_require_activated <- function(con,project_id,version_id,operation) {
   if(operation %in% c("generate_search","retrieve_pubmed"))
-    web_assert(nrow(web_query(con,"SELECT version_id FROM version_origins WHERE project_id=?p AND version_id=?v AND kind='ACTIVATED'",p=project_id,v=version_id))==1L,
+    web_assert(nrow(web_query(con,"SELECT version_id FROM version_origins WHERE project_id=?p AND version_id=?v AND kind='ACTIVATED'",p=project_id,v=version_id))==1L ||
+      web_concepts_already_activated(con,project_id,version_id),
       "Review and activate canonical concepts for this exact version first.","USER_ACTION_REQUIRED")
+}
+# Minimal Human Decisions: a version whose search concepts are byte-identical to an
+# activated version of the same review, and whose own configuration review is
+# approved, does not need the concepts activated again (e.g. only databases changed).
+web_concepts_already_activated <- function(con,project_id,version_id) {
+  key <- "config/search_terms.yml"
+  terms <- function(m) { m <- jsonlite::fromJSON(m); if (key %in% names(m)) as.character(m[[key]]) else NA_character_ }
+  mine <- web_query(con,"SELECT manifest_json FROM project_versions WHERE project_id=?p AND id=?v",p=project_id,v=version_id)
+  if (nrow(mine)!=1L || is.na(h <- terms(mine$manifest_json))) return(FALSE)
+  cfg <- web_query(con,"SELECT status FROM gates WHERE project_id=?p AND version_id=?v AND gate_type='configuration_human_review'",p=project_id,v=version_id)
+  if (!nrow(cfg) || !all(cfg$status=="APPROVED")) return(FALSE)
+  act <- web_query(con,paste("SELECT pv.manifest_json FROM version_origins o JOIN project_versions pv ON pv.id=o.version_id",
+    "WHERE o.project_id=?p AND o.kind='ACTIVATED'"),p=project_id)
+  any(vapply(act$manifest_json, function(m) identical(terms(m), h), logical(1)))
 }
 web_manual_concepts <- function(con,settings,actor,project_id,version_id,terms_yaml) {
   p <- web_authorize(con,actor,project_id)

@@ -175,6 +175,25 @@ web_c3_revised_checks <- function(x,proof,root,engine) {
     lock_sha256=proof$lock_sha256,semantic_route="Exact-version selective R/40 and Human review")
 }
 
+# An analysis still counts as produced by the current canonical runtime when
+# its R version and the version of every package it recorded equal the current
+# lock. Packages added to the lock later (for example for network
+# meta-analysis) therefore do not invalidate earlier analyses, while any change
+# to a package the analysis used still does. Records without a package list
+# keep the stricter whole-lock fingerprint comparison.
+web_c3_analysis_runtime_current <- function(result,lock,lock_sha256) {
+  runtime<-paste0("R version ",lock$R$Version)
+  r<-as.character(result$R %||b2% "")
+  if(length(r)!=1L || is.na(r) || !startsWith(r,runtime))return(FALSE)
+  pk<-result$packages
+  if(!is.list(pk) || !length(pk) || is.null(names(pk)) || any(!nzchar(names(pk))))
+    return(identical(as.character(result$lock_sha256 %||b2% ""),as.character(lock_sha256 %||b2% "")))
+  all(vapply(names(pk),function(p){
+    v<-lock$Packages[[p]]$Version
+    !is.null(v) && length(pk[[p]])==1L && identical(as.character(v),as.character(pk[[p]]))
+  },logical(1)))
+}
+
 web_c3_checks <- function(x,proof,root,engine,check_docx_xml=TRUE) {
  if(is.list(x$revision))return(web_c3_revised_checks(x,proof,root,engine))
  if(identical(x$source$route,"NARRATIVE"))return(web_c3_narrative_checks(x,proof,root,engine))
@@ -277,6 +296,6 @@ web_c3_checks <- function(x,proof,root,engine,check_docx_xml=TRUE) {
  for(k in c("Methods/protocol","Study/report/PRISMA counts and RoB descriptions","Visual Word and all selected figures"))add("human_review","MAJOR",k,proof$source_sha256,"Compare every descriptive statement to frozen evidence, verify no unsupported claims or unreadable output; a severe visual failure requires upstream correction.","HUMAN","REVIEW_REQUIRED")
  pass<-!any(vapply(findings,function(f)f$mode=="MACHINE"&&f$severity %in% c("BLOCKER","MAJOR"),logical(1)))
  lock<-jsonlite::read_json(file.path(engine,"renv.lock"));runtime<-paste0("R version ",lock$R$Version)
- canonical<-startsWith(R.version.string,runtime)&&startsWith(proof$docx_job$R %||b2% "",runtime)&&all(vapply(x$source$analyses,function(a)startsWith(a$result$R,runtime)&&a$result$lock_sha256==proof$lock_sha256,logical(1)))
+ canonical<-startsWith(R.version.string,runtime)&&startsWith(proof$docx_job$R %||b2% "",runtime)&&all(vapply(x$source$analyses,function(a)web_c3_analysis_runtime_current(a$result,lock,proof$lock_sha256),logical(1)))
  list(machine_pass=pass,checks=checks,findings=findings,canonical_sources=canonical,ruleset=web_c3_ruleset(),proof_sha256=web_c2_hash(proof),R=R.version.string,lock_sha256=proof$lock_sha256,canonical_r40_sha256=web_sha(list.files(file.path(engine,"R"),pattern="^40_",full.names=TRUE)),semantic_route="Explicit Human scientific review; no R40 provider-semantic PASS claimed")
 }

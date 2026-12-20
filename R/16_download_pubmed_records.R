@@ -26,6 +26,8 @@
 
 required_packages <- c(
   "rentrez",
+  "httr",
+  "jsonlite",
   "xml2",
   "dplyr",
   "purrr",
@@ -861,13 +863,27 @@ cat(project_title, "\n\n")
 
 cat("Checking current PubMed record count before download...\n")
 
+# ESearch by HTTP POST: a long, quality-approved query exceeds the URL length
+# PubMed accepts by GET (HTTP 414). Same parameters and History Server result
+# as rentrez::entrez_search(use_history = TRUE).
+pubmed_esearch_post <- function(term) {
+  params <- list(db = "pubmed", term = term, retmax = 0L, usehistory = "y",
+    retmode = "json", tool = "srma_toolkit")
+  if (nzchar(ncbi_email)) params$email <- ncbi_email
+  if (nzchar(ncbi_api_key)) params$api_key <- ncbi_api_key
+  response <- httr::RETRY("POST", "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi",
+    body = params, encode = "form", times = 3, httr::timeout(120), quiet = TRUE)
+  if (httr::http_error(response)) stop("HTTP failure ", httr::status_code(response), call. = FALSE)
+  x <- jsonlite::fromJSON(httr::content(response, as = "text", encoding = "UTF-8"), simplifyVector = TRUE)$esearchresult
+  if (!is.null(x$ERROR)) stop(x$ERROR, call. = FALSE)
+  history <- if (!is.null(x$webenv) && !is.null(x$querykey)) {
+    h <- list(WebEnv = x$webenv, QueryKey = x$querykey); class(h) <- list("web_history", "list"); h
+  }
+  list(count = x$count, web_history = history)
+}
+
 search_result <- tryCatch(
-  rentrez::entrez_search(
-    db = "pubmed",
-    term = pubmed_search,
-    retmax = 0,
-    use_history = TRUE
-  ),
+  pubmed_esearch_post(pubmed_search),
   error = function(error) {
     stop(
       "PubMed ESearch failed: ",

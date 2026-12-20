@@ -183,6 +183,25 @@ web_create_seed_review <- function(con, settings, actor, workspace_id, topic, ti
     list(project_id = project_id, version_id = version_id)
   })
 }
+# Earlier review-setup decisions that still hold for a new version of the same review:
+# - registration: a final status (Registered / Not registered) stays true; "in progress" is asked again;
+# - configuration review: only when the plan and search concepts are byte-identical to an approved version.
+web_carried_decisions <- function(con, project_id, manifest) {
+  latest <- function(kind) web_query(con, paste("SELECT g.id,g.version_id,g.reviewer_id,g.rationale,pv.manifest_json FROM gates g",
+    "JOIN project_versions pv ON pv.id=g.version_id WHERE g.project_id=?p AND g.gate_type=?k AND g.status='APPROVED'",
+    "ORDER BY g.decided_at DESC, g.created_at DESC"), p = project_id, k = kind)
+  out <- list()
+  reg <- latest("protocol_registration")
+  if (nrow(reg) && grepl("^Registration status: (Registered|Not registered)(\\n|$)", reg$rationale[[1L]])) out$protocol_registration <- as.list(reg[1L, ])
+  keys <- c("config/project_config.yml", "config/search_terms.yml")
+  if (all(keys %in% names(manifest))) {
+    cfg <- latest("configuration_human_review")
+    same <- vapply(cfg$manifest_json, function(m) { m <- jsonlite::fromJSON(m)
+      all(keys %in% names(m)) && identical(unname(unlist(m[keys])), unname(unlist(manifest[keys]))) }, logical(1))
+    if (any(same)) out$configuration_human_review <- as.list(cfg[which(same)[1L], ])
+  }
+  out
+}
 web_import_project <- function(con, settings, actor, workspace_id, source_root, configuration_only = FALSE, draft_gates = FALSE, transaction = web_tx) {
   web_assert(nrow(web_query(con, "SELECT user_id FROM workspace_members WHERE workspace_id=?w AND user_id=?u", w = workspace_id, u = actor)) == 1L,
     "This workspace is not accessible.")
@@ -219,13 +238,24 @@ web_import_project <- function(con, settings, actor, workspace_id, source_root, 
       locator = relative, manifest = as.character(web_json(info$manifest)), now = web_now())
     project <- web_authorize(con, actor, project_id)
     web_audit(con, project, "PROJECT_VERSION_IMPORTED", version_id, actor, list(version = n, engine_release = engine))
-    if (draft_gates) for (op in c("generate_search", "retrieve_pubmed"))
+    if (draft_gates) {
+      carried <- web_carried_decisions(con, project_id, info$manifest)
+      for (op in c("generate_search", "retrieve_pubmed"))
       for (kind in c("protocol_registration", "configuration_human_review")) {
-        gate <- web_id()
-        web_exec(con, "INSERT INTO gates(id,project_id,workspace_id,version_id,gate_type,required_operation,status,created_at) VALUES(?id,?p,?w,?v,?k,?o,'PENDING',?now)",
-          id = gate, p = project_id, w = workspace_id, v = version_id, k = kind, o = op, now = web_now())
-        web_audit(con, project, "GATE_REQUIRED", gate, actor)
+        gate <- web_id(); prior <- carried[[kind]]
+        if (is.null(prior)) {
+          web_exec(con, "INSERT INTO gates(id,project_id,workspace_id,version_id,gate_type,required_operation,status,created_at) VALUES(?id,?p,?w,?v,?k,?o,'PENDING',?now)",
+            id = gate, p = project_id, w = workspace_id, v = version_id, k = kind, o = op, now = web_now())
+          web_audit(con, project, "GATE_REQUIRED", gate, actor)
+        } else {
+          # Minimal Human Decisions: an unchanged decision is carried forward, not asked again.
+          web_exec(con, paste("INSERT INTO gates(id,project_id,workspace_id,version_id,gate_type,required_operation,status,decision,reviewer_id,decided_at,rationale,created_at)",
+            "VALUES(?id,?p,?w,?v,?k,?o,'APPROVED','APPROVED',?u,?now,?r,?now)"),
+            id = gate, p = project_id, w = workspace_id, v = version_id, k = kind, o = op, u = prior$reviewer_id, now = web_now(), r = prior$rationale)
+          web_audit(con, project, "GATE_CARRIED_FORWARD", gate, actor, list(source_gate = prior$id, source_version = prior$version_id))
+        }
       }
+    }
     list(project_id = project_id, version_id = version_id)
   })
 }
@@ -298,6 +328,12 @@ web_decide_gate <- function(con, actor, project_id, gate_id, decision, rationale
     web_assert(nrow(a)==1L&&nzchar(trimws(rationale)),"Explicit analysis review rationale is required.")
     web_c1_current(con,project_id,a$evidence_version_id)
     web_assert(a$stage==if(gate$gate_type=="analysis_plan")"PLAN" else "RESULT","This gate does not match the analysis stage.")
+  }
+  if(nrow(gate)&&gate$gate_type %in% c("nma_plan","nma_results")) {
+    a<-web_query(con,"SELECT n.* FROM nma_versions n JOIN gates g ON g.version_id=n.version_id WHERE g.id=?g AND n.project_id=?p",g=gate_id,p=project_id)
+    web_assert(nrow(a)==1L&&is.character(rationale)&&length(rationale)==1L&&!is.na(rationale)&&nzchar(trimws(rationale)),"Give a reason for this network analysis decision.")
+    web_c1_current(con,project_id,a$evidence_version_id)
+    web_assert(a$stage==if(gate$gate_type=="nma_plan")"PLAN" else "RESULT","This approval does not match the network analysis stage.")
   }
   if(nrow(gate)&&gate$gate_type %in% c("manuscript_plan","manuscript_review")) {
     m<-web_query(con,"SELECT m.* FROM manuscript_versions m JOIN gates g ON g.version_id=m.version_id WHERE g.id=?g AND m.project_id=?p",g=gate_id,p=project_id)
@@ -408,11 +444,12 @@ web_view <- function(con, actor, project_id) {
     "AND pv.manifest_json NOT LIKE '%config/project_config.yml%' THEN 'SEED' ELSE 'CANONICAL' END AS kind,",
     "COALESCE(vo.kind,'') AS origin_kind,",
     "COALESCE(ev.stage,'') AS evidence_stage,COALESCE(av.stage,'') AS analysis_stage,",
-    "COALESCE(mv.stage,'') AS manuscript_stage ",
+    "COALESCE(mv.stage,'') AS manuscript_stage,COALESCE(nv.stage,'') AS nma_stage ",
     "FROM project_versions pv LEFT JOIN version_origins vo ON vo.version_id=pv.id ",
     "LEFT JOIN evidence_versions ev ON ev.version_id=pv.id ",
     "LEFT JOIN analysis_versions av ON av.version_id=pv.id ",
     "LEFT JOIN manuscript_versions mv ON mv.version_id=pv.id ",
+    "LEFT JOIN nma_versions nv ON nv.version_id=pv.id ",
     "WHERE pv.project_id=?p ORDER BY pv.version DESC"
   ), p = project_id)
   versions$label <- web_version_label(versions)
@@ -455,13 +492,15 @@ web_version_label <- function(versions) {
     VERIFIED = "Data verified", ROB = "Risk of bias", READY = "Study data ready"))
   analysis <- pick(col("analysis_stage"), c(PLAN = "Analysis plan", RESULT = "Analysis results",
     APPROVED = "Approved results"))
+  network <- pick(col("nma_stage"), c(PLAN = "Network analysis plan", RESULT = "Network analysis results",
+    APPROVED = "Approved network results"))
   manuscript <- pick(col("manuscript_stage"), c(PLAN = "Manuscript plan", DRAFT = "Manuscript draft",
     HUMAN_EDITED = "Edited manuscript", REVIEW_REQUIRED = "Manuscript for approval",
     APPROVED = "Approved manuscript"))
   origin <- pick(col("origin_kind"), c(ACTIVATED = "Approved review plan", MANUAL_DRAFT = "Review plan draft"))
-  what <- ifelse(nzchar(manuscript), manuscript, ifelse(nzchar(analysis), analysis,
+  what <- ifelse(nzchar(manuscript), manuscript, ifelse(nzchar(network), network, ifelse(nzchar(analysis), analysis,
     ifelse(nzchar(evidence), evidence, ifelse(nzchar(origin), origin,
-      ifelse(col("kind") == "SEED", "Research topic", "Review plan")))))
+      ifelse(col("kind") == "SEED", "Research topic", "Review plan"))))))
   # Saved times are UTC; name the day as the researcher's computer sees it.
   created <- col("created_at")
   stamp <- as.POSIXct(sub("Z$", "", created), format = "%Y-%m-%dT%H:%M:%OS", tz = "UTC")

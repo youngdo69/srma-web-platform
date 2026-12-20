@@ -139,6 +139,9 @@ web_request <- function(con, token, action, args = list(), csrf = NULL, expected
     manuscript_prepare_ai=c("project_id","version_id","section"),manuscript_accept=c("project_id","version_id","job_id"),
     manuscript_approve=c("project_id","version_id","confirmed","rationale"),
     analysis_catalog=c("project_id","version_id"),analysis_view=c("project_id","version_id"),
+    nma_catalog=c("project_id","version_id"),nma_view=c("project_id","version_id"),nma_check=c("project_id","version_id","spec"),
+    nma_plan=c("project_id","version_id","spec"),nma_accept=c("project_id","version_id","job_id"),
+    nma_approve=c("project_id","version_id","confirmed","rationale","certainty"),
     protocol_view=c("project_id","version_id"),protocol_amend=c("project_id","version_id","values"),
     certainty_save=c("project_id","version_id","entries_json","rationale"),
     analysis_plan=c("project_id","version_id","spec"),analysis_accept=c("project_id","version_id","job_id"),
@@ -173,7 +176,7 @@ web_request <- function(con, token, action, args = list(), csrf = NULL, expected
     "The request contains unsupported fields.")
   web_assert(is.list(args) && !any(c("actor", "user_id", "identity", "con", "settings", "upload_root", "private") %in% names(args)),
     "The request contains an unsupported identity field.")
-  reads <- c("service_status","audit_list","audit_export","security_summary","release_qc_list","release_catalog","release_package_list","release_download_item","release_download_package","qc_list","qc_view","manuscript_catalog","manuscript_view","analysis_catalog","analysis_view","evidence_view", "initialization_review", "view", "projects", "workspaces", "configuration", "download", "database_info", "download_strategy", "database_status")
+  reads <- c("service_status","audit_list","audit_export","security_summary","release_qc_list","release_catalog","release_package_list","release_download_item","release_download_package","qc_list","qc_view","manuscript_catalog","manuscript_view","analysis_catalog","analysis_view","nma_catalog","nma_view","nma_check","evidence_view", "initialization_review", "view", "projects", "workspaces", "configuration", "download", "database_info", "download_strategy", "database_status")
   if (!action %in% c(reads,"qc_confirmation","qc_review_pdf","manuscript_author_ready","r40_status","dossier_status"))
     web_assert(is.character(csrf) && length(csrf) == 1L && !is.null(expected_csrf) && identical(csrf, expected_csrf),
       "Refresh this page before trying again.")
@@ -230,6 +233,12 @@ web_request <- function(con, token, action, args = list(), csrf = NULL, expected
     manuscript_approve=do.call(web_c2_approve,c(list(con=con,settings=settings,actor=actor),args)),
 
     analysis_catalog=do.call(web_c1_catalog,c(list(con=con,settings=settings,actor=actor),args)),
+    nma_catalog=do.call(web_nma_catalog,c(list(con=con,settings=settings,actor=actor),args)),
+    nma_view=do.call(web_nma_view,c(list(con=con,settings=settings,actor=actor),args)),
+    nma_check=do.call(web_nma_check,c(list(con=con,settings=settings,actor=actor),args)),
+    nma_plan=do.call(web_nma_plan,c(list(con=con,settings=settings,actor=actor),args)),
+    nma_accept=do.call(web_nma_accept,c(list(con=con,settings=settings,actor=actor),args)),
+    nma_approve=do.call(web_nma_approve,c(list(con=con,settings=settings,actor=actor),args)),
     protocol_view=do.call(web_pc_view,c(list(con=con,settings=settings,actor=actor),args)),
     protocol_amend=do.call(web_pc_amend,c(list(con=con,settings=settings,actor=actor),args)),
     certainty_save=do.call(web_pc_certainty_save,c(list(con=con,settings=settings,actor=actor),args)),

@@ -142,6 +142,34 @@ web_b2_selective_review_targets <- function(x) {
                uncertain=sum(groups=="UNCERTAIN"),exclude=sum(groups=="EXCLUDE")))
 }
 
+# Optional Human check of AI exclusions: the workbook lists the AI Exclude
+# records; writing Include next to one brings it into Human review as a
+# Human Include. Nothing is required: an empty sheet changes nothing.
+web_b2_ai_excluded_frame <- function(z) {
+  ex <- z$ai[z$groups=="EXCLUDE"]
+  f <- function(k) vapply(ex,function(r)as.character(r[[k]] %||b2% ""),character(1))
+  data.frame(`Screening ID`=f("screening_id"),Title=f("title"),`AI Exclusion Reason`=f("exclusion_reason"),
+    `AI Rationale`=f("notes"),PMID=f("pmid"),`Include instead?`=rep("",length(ex)),`Human Notes`=rep("",length(ex)),
+    check.names=FALSE,stringsAsFactors=FALSE)
+}
+web_b2_read_ai_excluded_rescues <- function(src,z) {
+  sheets <- tryCatch(openxlsx::getSheetNames(src),error=function(e)character())
+  none <- data.frame(screening_id=character(),notes=character(),stringsAsFactors=FALSE)
+  if (!"AI_Excluded" %in% sheets) return(none)
+  d <- tryCatch(openxlsx::read.xlsx(src,sheet="AI_Excluded",startRow=3,colNames=TRUE,check.names=FALSE,sep.names=" "),error=function(e)NULL)
+  if (is.null(d) || !nrow(d)) return(none)
+  web_assert(all(c("Screening ID","Include instead?","Human Notes") %in% names(d)),
+    "The AI_Excluded sheet columns changed. Keep the original template frame.","USER_ACTION_REQUIRED")
+  v <- trimws(as.character(d[["Include instead?"]])); v[is.na(v)] <- ""
+  web_assert(all(v %in% c("","Include")),"In the AI_Excluded sheet, write Include or leave the cell empty.","USER_ACTION_REQUIRED")
+  ids <- trimws(as.character(d[["Screening ID"]]))[v=="Include"]
+  excluded <- z$ids[z$groups=="EXCLUDE"]
+  web_assert(!anyDuplicated(ids) && all(ids %in% excluded),
+    "Only records the AI excluded in this screening can be included from the AI_Excluded sheet.","USER_ACTION_REQUIRED")
+  notes <- as.character(d[["Human Notes"]])[v=="Include"]; notes[is.na(notes)] <- ""
+  data.frame(screening_id=ids,notes=notes,stringsAsFactors=FALSE)
+}
+
 # RC28.6 — generic, opt-in study-design triage. The supplementary AI pass
 # is restricted to authenticated Reviewer 1 INCLUDE records, never AI Unclear.
 # It is a separate AI recommendation, not a replacement R/19 decision.
@@ -354,6 +382,7 @@ web_b2_export_selective_excel <- function(x,version_id,path,policy="PASS",ration
   openxlsx::addWorksheet(wb,"Guide",gridLines=FALSE)
   openxlsx::addWorksheet(wb,"Human_Review",gridLines=FALSE)
   openxlsx::addWorksheet(wb,"Design_Triage",gridLines=FALSE)
+  openxlsx::addWorksheet(wb,"AI_Excluded",gridLines=FALSE)
   openxlsx::addWorksheet(wb,"Metadata",visible=FALSE)
   openxlsx::addWorksheet(wb,"Lists",visible=FALSE)
   head<-openxlsx::createStyle(fontColour="#FFFFFF",fgFill="#16324F",textDecoration="bold",wrapText=TRUE,valign="center")
@@ -368,7 +397,7 @@ web_b2_export_selective_excel <- function(x,version_id,path,policy="PASS",ration
       "Human final decision (G) is mandatory for EVERY row. Yellow cells require action.",
       "When G = Exclude, column H must contain a configured exclusion reason.",
       "Choose Include or Exclude from the dropdown. Leave no G cell blank.",
-      "AI Exclude items do not appear here and remain labelled AI-only in audit outputs.",
+      "AI Exclude items are not in Human_Review. Optional: the AI_Excluded sheet lists them; write Include next to any record the AI wrongly excluded.",
       "Keep the Toolkit rows, Screening IDs and column headers unchanged. Optional descriptive corrections are recorded as Human annotations; the original AI source remains immutable.",
       "Upload the completed XLSX in the current review. Toolkit validates its source and required decisions; an older template from the same screening set is accepted.",
       paste0("Source Evidence Version: ",version_id),
@@ -398,6 +427,16 @@ web_b2_export_selective_excel <- function(x,version_id,path,policy="PASS",ration
         rationale=character(),evidence_excerpt=character(),model=character(),
         response_id=character(),policy_auto_excluded=logical())
   openxlsx::writeData(wb,"Design_Triage",design_audit,headerStyle=head,withFilter=TRUE)
+  excluded<-web_b2_ai_excluded_frame(web_b2_selective_review_targets(x))
+  openxlsx::writeData(wb,"AI_Excluded",paste0("Optional check of the ",nrow(excluded),
+    " records the AI excluded. Write Include in column F only for a record that should be screened in; leave the rest empty."),startRow=1)
+  openxlsx::writeData(wb,"AI_Excluded",excluded,startRow=3,headerStyle=head,withFilter=TRUE,keepNA=FALSE)
+  if(nrow(excluded)) {
+    openxlsx::addStyle(wb,"AI_Excluded",input,rows=4:(nrow(excluded)+3L),cols=6:7,gridExpand=TRUE,stack=TRUE)
+    openxlsx::dataValidation(wb,"AI_Excluded",cols=6,rows=4:(nrow(excluded)+3L),type="list",value="'Lists'!$A$2")
+  }
+  openxlsx::setColWidths(wb,"AI_Excluded",1:7,c(16,70,30,70,12,18,40))
+  openxlsx::freezePane(wb,"AI_Excluded",firstActiveRow=4)
   openxlsx::setColWidths(wb,"Design_Triage",1:8,c(19,20,22,65,65,24,35,24))
   openxlsx::setColWidths(wb,"Guide",1,26);openxlsx::setColWidths(wb,"Guide",2,102)
   openxlsx::setRowHeights(wb,"Guide",rows=4:(nrow(guide)+3L),heights=33)
@@ -606,6 +645,17 @@ web_b2_import_selective_excel <- function(con,settings,actor,project_id,version_
         screening_id=ids[[i]],field=key,previous=original[[i]],submitted=submitted[[i]])
     }
   }
+  rescued<-web_b2_read_ai_excluded_rescues(src,z)
+  if(nrow(rescued)) {
+    ai_rows<-z$ai[match(rescued$screening_id,z$ids)]
+    g<-function(k)vapply(ai_rows,function(r)as.character(r[[k]] %||b2% ""),character(1))
+    d<-rbind(d,data.frame(screening_id=rescued$screening_id,title=g("title"),abstract=g("abstract"),
+      ai_decision=g("decision"),ai_exclusion_reason=g("exclusion_reason"),ai_rationale=g("notes"),
+      human_final_decision="Include",human_exclusion_reason="",
+      human_notes=trimws(paste("Human included a record the AI excluded.",rescued$notes)),stringsAsFactors=FALSE))
+    ids<-c(ids,rescued$screening_id)
+    p$review_ids<-c(p$review_ids,rescued$screening_id)
+  }
   ord<-match(p$review_ids,ids)
   d<-d[ord,,drop=FALSE]
   decision<-norm(d$human_final_decision);reason<-norm(d$human_exclusion_reason)
@@ -648,7 +698,7 @@ web_b2_import_selective_excel <- function(con,settings,actor,project_id,version_
       "NOT_INDIVIDUALLY_ASSESSED" else "LEGACY_USER_MAPPED_REASON"
     x$tables$Reviewer_2[[i]]<-b
   }
-  for(id in z$ids[z$groups=="EXCLUDE"]) {
+  for(id in setdiff(z$ids[z$groups=="EXCLUDE"],rescued$screening_id)) {
     i<-match(id,humanids);a<-z$ai[[match(id,z$ids)]]
     b<-x$tables$Reviewer_2[[i]]
     web_assert(is.null(b$.actor) || identical(b$.source,"AI-ONLY AUTO EXCLUSION"),
@@ -664,8 +714,8 @@ web_b2_import_selective_excel <- function(con,settings,actor,project_id,version_
      human_include_policy_overrides=as.list(overrides),
      human_actor=actor,human_timestamp=now,target_count=length(idx),
      design_result_sha256=p$design_digest,
-    ai_only_exclude_count=sum(z$groups=="EXCLUDE"),comparative_option=policy,
-    comparative_rationale=rationale,
+    ai_only_exclude_count=sum(z$groups=="EXCLUDE")-nrow(rescued),comparative_option=policy,
+    comparative_rationale=rationale,human_included_ai_excludes=as.list(rescued$screening_id),
     policy_reason_single_arm=p$reason_single_arm,
     policy_reason_ai_unclear=p$reason_ai_unclear,
     policy_exclusion_marker=if(length(p$auto_ids))web_b2_policy_exclusion_label() else "",
@@ -821,16 +871,16 @@ web_b2_guard <- function(con,settings,actor,project_id,version_id,operation,acce
   if(identical(operation,"generate_scope_advisory")) {
     path<-file.path(c$version$root,"results/extraction/research_scope_advisory/research_scope_advisory.json")
     web_assert(!file.exists(path),
-      "The R/25A advisory is already saved in this Evidence Version; do not pay for another AI run.","USER_ACTION_REQUIRED")
+      "The AI scope advice is already saved in this version; running it again would cost AI time for nothing.","USER_ACTION_REQUIRED")
     web_assert(length(c$packet$tables$AI_outcome_data %||b2% list())>0L,
-      "Save the R/25 AI Extraction result first.","USER_ACTION_REQUIRED")
+      "Save the AI extraction result first.","USER_ACTION_REQUIRED")
   }
   if(identical(operation,"prepare_targeted_verification")) {
     path<-file.path(c$version$root,"results/extraction/research_scope_advisory/research_scope_advisory.json")
     web_assert(file.exists(path),
-      "R/25B requires a saved R/25A Research Scope Advisory; run it explicitly first.","USER_ACTION_REQUIRED")
+      "Focused verification is built from the AI scope advice. Run and save \"Optional: AI research scope and analysis strategy advice\" first, or enter and verify the numbers directly in Step 5.","USER_ACTION_REQUIRED")
     web_assert(is.null(c$packet$targeted_verification_source),
-      "The R/25B verification plan is already saved; edit the existing Human worksheet instead.","USER_ACTION_REQUIRED")
+      "The focused verification is already saved; edit the existing rows in Step 5 instead.","USER_ACTION_REQUIRED")
     already<-unlist(lapply(c$packet$tables[c("Target_Study_Verification","Target_Outcome_Verification")],
       function(rows)vapply(rows %||b2% list(),function(a)!is.null(a$.actor)||!is.null(a$.verified_by),logical(1))),use.names=FALSE)
     web_assert(!any(already),
@@ -1749,6 +1799,140 @@ web_b2_assert_latest_evidence <- function(con,project_id,version_id) {
     "USER_ACTION_REQUIRED")
   invisible(TRUE)
 }
+# Reports with no uploaded PDF and no Human full-text decision yet. One Human
+# action records all of them as "Not retrieved" (PRISMA 2020: sought but not
+# obtained), instead of one edit per report. Reports with a PDF or an earlier
+# Human decision are left as they are.
+web_b2_not_retrieved_candidates <- function(x) {
+  rows<-x$tables$Author_Final_Review %||b2% list()
+  keep<-vapply(rows,function(a)is.null(a$.pdf_sha256) && is.null(a$.actor) &&
+    !identical(as.character(a$retrieval_status %||b2% ""),"Not retrieved"),logical(1))
+  vapply(rows[keep],function(a)as.character(a$.row_id),character(1))
+}
+
+web_b2_mark_not_retrieved <- function(con,settings,actor,project_id,version_id,values) {
+  c<-web_b2_context(con,settings,actor,project_id,version_id);x<-c$packet
+  web_assert(identical(x$stage,"FULLTEXT") && length(x$tables$Author_Final_Review),
+    "Reports can be marked as not retrieved only during full-text review.","USER_ACTION_REQUIRED")
+  reason<-trimws(as.character(values$reason %||b2% ""))
+  web_assert(length(reason)==1L && nzchar(reason) && nchar(reason)<=2000L,
+    "Write why these reports could not be obtained.","USER_ACTION_REQUIRED")
+  ids<-web_b2_not_retrieved_candidates(x)
+  web_assert(length(ids)>0L,"Every report already has a PDF or a Human decision.","USER_ACTION_REQUIRED")
+  now<-web_now();rows<-x$tables$Author_Final_Review
+  for(i in which(vapply(rows,function(a)as.character(a$.row_id) %in% ids,logical(1)))) {
+    r<-rows[[i]]
+    r$retrieval_status<-"Not retrieved";r$author_final_decision<-"";r$author_final_exclusion_reason<-""
+    r$study_id<-"";r$author_notes<-reason
+    r$.actor<-actor;r$.timestamp<-now;r$.source<-"HUMAN DECISION"
+    for(n in intersect(names(r),c("author_reviewer")))r[[n]]<-actor
+    for(n in intersect(names(r),c("author_reviewed_at")))r[[n]]<-now
+    rows[[i]]<-r
+  }
+  x$tables$Author_Final_Review<-rows;x$stage<-"FULLTEXT";x<-web_b2_invalidate_packet(x)
+  x$history<-c(x$history,list(list(event="HUMAN_BULK_NOT_RETRIEVED",count=length(ids),
+    reason=reason,actor=actor,at=now,source_version=version_id)))
+  root<-tempfile("review-edit-",settings$data_root);dir.create(root);on.exit(unlink(root,recursive=TRUE))
+  web_copy_version(con,settings,actor,project_id,version_id,root)
+  web_b2_invalidate(root,x$stage);web_b2_write(root,x)
+  web_b2_save_snapshot(con,settings,actor,project_id,version_id,root,x$stage)
+}
+
+# Reviewed bulk acceptance of the saved AI risk-of-bias proposals. Only RoB
+# judgements with no Human entry yet are filled; Human-entered rows are never
+# changed. A proposal is used only when the AI gave one unambiguous judgement
+# in the tool's own vocabulary. An overall judgement is accepted only when
+# every domain of that study agrees with the AI domain proposal, so a Human
+# domain override is never silently contradicted by the AI overall result.
+web_b2_rob_vocabulary <- function(tool)
+  if(grepl("ROBINS",as.character(tool %||b2% ""),ignore.case=TRUE))
+    c("Low","Moderate","Serious","Critical","No information") else c("Low","Some concerns","High")
+web_b2_rob_ai_value <- function(rows,field) {
+  v<-unique(trimws(as.character(unlist(lapply(rows,function(a)a[[field]] %||b2% ""),use.names=FALSE))))
+  v<-v[!is.na(v) & nzchar(v)]
+  if(length(v)==1L) v else NA_character_
+}
+web_b2_rob_bulk_candidates <- function(x) {
+  ai<-x$tables$AI_Risk_of_Bias %||b2% list()
+  key<-function(a,...)paste(vapply(c(...),function(k)as.character(a[[k]] %||b2% ""),character(1)),collapse="\r")
+  same<-function(a,b)identical(key(a,"screening_id","rob_tool"),key(b,"screening_id","rob_tool"))
+  label<-function(sid){
+    hit<-Filter(function(a)identical(as.character(a$screening_id %||b2% ""),sid),x$tables$Author_Final_Review %||b2% list())
+    s<-if(length(hit))as.character(hit[[1L]]$study_id %||b2% "") else ""
+    if(length(s)==1L && nzchar(trimws(s))) s else sid
+  }
+  domains<-list();agree<-list()
+  for(r in x$tables$Domain_Review %||b2% list()) {
+    src<-Filter(function(a)same(a,r) && identical(key(a,"domain_id"),key(r,"domain_id")),ai)
+    j<-web_b2_rob_ai_value(src,"provisional_domain_judgement")
+    ok<-!is.na(j) && j %in% web_b2_rob_vocabulary(r$rob_tool)
+    sid<-as.character(r$screening_id %||b2% "")
+    if(length(sid)!=1L || !nzchar(sid))next
+    human<-trimws(as.character(r$author_domain_judgement %||b2% ""))
+    agree[[sid]]<-isTRUE(agree[[sid]] %||b2% TRUE) && ok && (is.null(r$.actor) || identical(human,j))
+    if(ok && is.null(r$.actor)) {
+      why<-web_b2_rob_ai_value(src,"domain_rationale")
+      domains[[length(domains)+1L]]<-list(row_id=as.character(r$.row_id),screening_id=sid,study=label(sid),
+        domain_id=as.character(r$domain_id %||b2% ""),domain=as.character(r$domain %||b2% ""),
+        judgement=j,rationale=if(is.na(why))"" else why)
+    }
+  }
+  overall<-list()
+  for(r in x$tables$Overall_Review %||b2% list()) {
+    if(!is.null(r$.actor))next
+    sid<-as.character(r$screening_id %||b2% "")
+    if(length(sid)!=1L || !nzchar(sid) || !isTRUE(agree[[sid]]))next
+    src<-Filter(function(a)same(a,r),ai)
+    j<-web_b2_rob_ai_value(src,"agent_overall_provisional_judgement")
+    if(is.na(j) || !j %in% web_b2_rob_vocabulary(r$rob_tool))next
+    why<-web_b2_rob_ai_value(src,"agent_overall_rationale")
+    overall[[length(overall)+1L]]<-list(row_id=as.character(r$.row_id),screening_id=sid,study=label(sid),
+      judgement=j,rationale=if(is.na(why))"" else why)
+  }
+  pending<-sum(vapply(c(x$tables$Domain_Review %||b2% list(),x$tables$Overall_Review %||b2% list()),
+    function(a)is.null(a$.actor),logical(1)))
+  list(domains=domains,overall=overall,left_for_manual=pending-length(domains)-length(overall))
+}
+
+web_b2_accept_ai_rob <- function(con,settings,actor,project_id,version_id,values) {
+  c<-web_b2_context(con,settings,actor,project_id,version_id);x<-c$packet
+  web_assert(identical(x$stage,"ROB") && length(x$tables$Domain_Review),
+    "AI risk-of-bias judgements can be accepted only during risk-of-bias review.","USER_ACTION_REQUIRED")
+  web_assert(identical(as.character(values$confirm %||b2% ""),"yes"),
+    "Confirm that you read the reports and agree with every AI judgement listed.","USER_ACTION_REQUIRED")
+  cand<-web_b2_rob_bulk_candidates(x)
+  n<-length(cand$domains)+length(cand$overall)
+  web_assert(n>0L,"There are no AI risk-of-bias judgements left to accept.","USER_ACTION_REQUIRED")
+  now<-web_now();prefix<-"Agree with the AI proposal after reading the report: "
+  fill<-function(rows,picked,jfield,rfield,domain){
+    for(p in picked){
+      i<-which(vapply(rows,function(a)identical(as.character(a$.row_id),p$row_id),logical(1)))
+      web_assert(length(i)==1L,"A risk-of-bias record changed; reload and try again.")
+      r<-rows[[i]]
+      r[[jfield]]<-p$judgement
+      r[[rfield]]<-paste0(prefix,if(nzchar(p$rationale))p$rationale else paste0("AI judgement ",p$judgement,"."))
+      if(domain)r$author_override<-"No"
+      r$.ai_proposal_accepted<-TRUE
+      r$.actor<-actor;r$.timestamp<-now;r$.source<-"HUMAN DECISION"
+      for(n in intersect(names(r),"author_reviewer"))r[[n]]<-actor
+      for(n in intersect(names(r),"author_reviewed_at"))r[[n]]<-now
+      rows[[i]]<-r
+    }
+    rows
+  }
+  x$tables$Domain_Review<-fill(x$tables$Domain_Review,cand$domains,
+    "author_domain_judgement","author_domain_rationale",TRUE)
+  x$tables$Overall_Review<-fill(x$tables$Overall_Review %||b2% list(),cand$overall,
+    "author_final_overall_judgement","author_final_overall_rationale",FALSE)
+  x$stage<-"ROB";x<-web_b2_invalidate_packet(x)
+  x$history<-c(x$history,list(list(event="HUMAN_BULK_ACCEPT_AI_ROB",domains=length(cand$domains),
+    overall=length(cand$overall),actor=actor,at=now,source_version=version_id)))
+  root<-tempfile("review-edit-",settings$data_root);dir.create(root);on.exit(unlink(root,recursive=TRUE))
+  web_copy_version(con,settings,actor,project_id,version_id,root)
+  web_b2_invalidate(root,x$stage);web_b2_write(root,x)
+  web_b2_save_snapshot(con,settings,actor,project_id,version_id,root,x$stage)
+}
+
 web_b2_edit <- function(con,settings,actor,project_id,version_id,table,row_id,values,require_current=FALSE,
                         qc_confirmation=NULL) {
   if(identical(table,"__FINAL_STUDY_SELECTION__") && identical(row_id,"__FINAL_STUDIES__"))
@@ -1773,6 +1957,10 @@ web_b2_edit <- function(con,settings,actor,project_id,version_id,table,row_id,va
     return(web_b2_nr_batch_freeze(con,settings,actor,project_id,version_id,values))
   if(identical(table,"__OUTCOME_BATCH_SELECTION__") && identical(row_id,"__BATCH_OUTCOMES__"))
     return(web_b2_save_batch_outcomes(con,settings,actor,project_id,version_id,values))
+  if(identical(table,"__FULLTEXT_NOT_RETRIEVED__") && identical(row_id,"__ALL_WITHOUT_PDF__"))
+    return(web_b2_mark_not_retrieved(con,settings,actor,project_id,version_id,values))
+  if(identical(table,"__ROB_ACCEPT_AI__") && identical(row_id,"__ALL_PENDING__"))
+    return(web_b2_accept_ai_rob(con,settings,actor,project_id,version_id,values))
   c<-web_b2_context(con,settings,actor,project_id,version_id);x<-c$packet;spec<-web_b2_edit_spec()[[table]]
   web_assert(!table %in% c("Reviewer_1","Reviewer_2"),
   "Title/abstract reviewers use AI Reviewer 1 and the selective Human Reviewer 2 Excel; on-page edits are disabled.","USER_ACTION_REQUIRED")

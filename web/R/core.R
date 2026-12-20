@@ -84,6 +84,7 @@ web_registry <- function() {
     registry[[op]]<-list(enabled=TRUE,replay_safe=FALSE,label=label,progress=paste0(label,"…"))
   }
   if(exists("web_c1_operations",mode="function"))for(op in names(web_c1_operations()))registry[[op]]<-list(enabled=TRUE,replay_safe=FALSE,label="Run approved analysis and generate figures/tables",progress="Running the approved analysis…")
+  if(exists("web_nma_operations",mode="function")){registry$run_network_meta_analysis<-list(enabled=TRUE,replay_safe=FALSE,label="Run the approved network meta-analysis",progress="Running the network meta-analysis… large networks can take a few minutes.");registry$build_nma_report<-list(enabled=TRUE,replay_safe=FALSE,label="Build the network meta-analysis report",progress="Writing the network meta-analysis report and checking its numbers…")}
   if(exists("web_c2_operations",mode="function"))for(op in names(web_c2_operations()))registry[[op]]<-list(enabled=TRUE,replay_safe=FALSE,label=gsub("_"," ",op),progress="Preparing author-review manuscript output…")
   registry$run_final_qc<-list(enabled=TRUE,replay_safe=TRUE,label="Final consistency check",progress="Checking the manuscript against your data and files…")
   if(exists("web_r40_operation",mode="function"))
