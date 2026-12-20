@@ -664,3 +664,57 @@ The same facts are kept as a table, `nma_facts.csv` (network, kind, item, metric
 **Next: Phase 7.4.**
 - the R/40 network rules;
 - the network-only route, since the pilot archive is network-only.
+
+### 18.8 Phase 7.4 result (2026-12-20)
+
+**NMA profile** (`web/R/qc_adaptive.R`)
+- Each approved network frozen in the manuscript is an `NMA` method entry. Its validator is `WEB_NETWORK_CONSISTENCY`, and its validation passes when the approved result was frozen.
+- A synthesis-plan group analysed by a network is that network's entry, not a pairwise plan.
+- NMA declared any other way stays blocked, as before: an analysis labelled NMA, or a protocol plan without a frozen network.
+
+**Statistical methods register** (pinned `web/R/statistical_methods.R`, overlay refreshed)
+- Each network adds four records in the report's wording: model, software, inconsistency (by geometry class) and ranking.
+- R/40's STATISTICAL_METHODS_REPORTING checks them against the Methods.
+- They are left out of the pairwise statistics paragraph, so the text is not repeated.
+
+**Input contract** (`web/R/qc_r40_inputs.R`)
+- A new `networks` item. Each network version is still approved, its frozen files match the manuscript snapshot, and the report's traced text re-verifies.
+- In a network-only manuscript, `analyses`, `r38` and `r39` are NOT_APPLICABLE, with the reason recorded, and outcome harmonization is not applicable when no outcome was harmonized.
+
+**Rule matrix `r40-submission-matrix-v3`** (`web/R/qc_r40_full.R`): the nine rules of §18.3.
+- NMA_PRISMA is deterministic. It checks the title, the geometry description, a network figure, the node definitions, the inconsistency methods and the ranking methods.
+- Two deterministic guards can only fail:
+  - ranking stated as a probability of being best, a best treatment or a recommendation (negated sentences excepted);
+  - consistency claimed for a network without closed loops.
+- The other rules are semantic, with exact quotes. For mixed reviews they run in the pinned R/40 AI step, and the evidence quotes come from the network fact block in the R/38 Results blocks.
+- NMA_CONSISTENCY is NOT_APPLICABLE when no network has closed loops.
+- In a network-only review the pairwise rules are NOT_APPLICABLE.
+- NMA counts as supported only when the networks item passes.
+
+**Network-only Web route** (`web/R/qc_r40_network.R`)
+- The pinned R/38 has no network groups, so the pinned R/40 cannot run. This route keeps R/40's contract.
+- Deterministic checks:
+  - every number in the network text is a network fact;
+  - citations follow first-citation order, match the citation map and come from the verified library;
+  - every table and figure is cited in the text;
+  - no internal identifiers appear.
+- Any deterministic failure stops before the AI steps, so nothing is spent.
+- AI step 01 maps every other numeric sentence to network facts. Numbers must match the cited facts, and literature numbers need a citation.
+- AI step 02 checks cross-section semantics and the semantic rules, each PASS needing exact manuscript and evidence quotes.
+- Both steps use the existing journal, approval, budget and cost dialog. The result has the same shape as R/40's, marked `route = WEB_NETWORK`.
+
+**Title:** mixed reviews also name the network meta-analysis (PRISMA-NMA item 1).
+
+**Tests**
+- New `nma_r40` covers:
+  - guards and PRISMA items;
+  - citations, coverage and identifiers;
+  - the profile and the methods register;
+  - the v3 matrix;
+  - the network-only route end to end with a mock transport. One case shows that an untraced number blocks the AI, and another that a wrong mapped number is a finding.
+- A bug found by the test is fixed: headings joined to the following sentence had dropped it from the numeric mapping.
+- `qc_adaptive` and `qc_protocol_requirements` pass with the stricter rule for unfrozen NMA.
+- Still failing, all identically on the committed code (pre-existing): `qc_r40_phase_b` (the known status check), `qc_p4_decision_lineage`, `qc_pdf_followup`, `qc_researcher_review_rc1` and `manuscript_revision`.
+- All other NMA, manuscript, QC and R/40 tests and the standard 9 pass.
+
+**Next: Phase 7.5.** On the pilot: approve the protocol, save the manuscript plan (free), then generate the draft and run the check after the PM approves the cost.

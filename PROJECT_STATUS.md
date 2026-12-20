@@ -1199,6 +1199,20 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      project) must be prepared and approved again before the next check.
      Next valid task: Phase 7.4, R/40 network rules and the network-only
      route.
+  79. Phase 7.4 R/40 for network meta-analyses (2026-12-20). Rule matrix
+     r40-submission-matrix-v3 with nine NMA rules (NMA_PRISMA deterministic,
+     wording guards, semantic rules with exact quotes). Approved frozen
+     networks form the NMA profile and the input contract's networks item.
+     The statistical methods register adds network records. Network-only
+     manuscripts are checked by a new Web route: deterministic checks, then
+     the same journalled, budgeted AI steps. Details:
+     docs/NMA_IMPLEMENTATION_PLAN.md §18.8. Tests: new nma_r40 PASS;
+     NMA/manuscript/QC/R/40 tests and the standard 9 PASS, except failures
+     that are identical on the committed code (qc_r40_phase_b,
+     qc_p4_decision_lineage, qc_pdf_followup, qc_researcher_review_rc1,
+     manuscript_revision).
+     Next valid task: Phase 7.5 on the NMA pilot. The paid draft and check
+     wait for the PM's cost approval.
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.
