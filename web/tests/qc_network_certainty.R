@@ -62,6 +62,13 @@ local({
   stopifnot(is.list(ok), ok$included_studies == 3L, length(ok$artifacts) == 2L,
     is.null(srma_qc_link_r35(payload(2), x, manifest, c("s1", "s2", "s3"))),
     is.null(srma_qc_link_r35(payload(3), x, list(), c("s1", "s2", "s3"))))
+  # A wording revision: the Word file comes from the revision job; the PRISMA
+  # files stay in the production job of the revised manuscript.
+  rev <- x; rev$docx <- list(job_id = "r", version_id = "rv", docx_sha256 = strrep("c", 64))
+  stopifnot(is.null(srma_qc_link_r35(payload(3), rev, manifest, c("s1", "s2", "s3"))))
+  rev$revision <- list(origin = list(version_id = "v0", docx = list(job_id = "j", version_id = "v")))
+  rok <- srma_qc_link_r35(payload(3), rev, manifest, c("s1", "s2", "s3"))
+  stopifnot(is.list(rok), identical(rok$job, "r"), length(rok$artifacts) == 2L)
   x$source$route <- "NARRATIVE" # the narrative route still needs its reconciliation
   stopifnot(is.null(srma_qc_link_r35(payload(3), x, manifest, c("s1", "s2", "s3"))))
 })

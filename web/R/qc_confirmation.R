@@ -978,8 +978,25 @@ web_qc_review_submit <- function(con,settings,actor,project_id,version_id,item_i
       approval="SUBMITTED_FOR_REVIEW")
     event<-web_qc_confirmation_save(con,settings,actor,project_id,version_id,item_id,decision,text,context,metadata)
     if(ai)srma_qc_ai_disposition_write(settings,project_id,item,event,if(is.na(why))"" else why)
+    # Agreeing with the verified PRISMA flow approves its R/35 files (the
+    # same-version flow diagram and count audit) for release.
+    if(identical(item$family,"prisma") && identical(decision,"CONFIRM"))
+      web_qc_prisma_approve(con,actor,project_id,version_id,item,event)
     event
   })
+}
+
+web_qc_prisma_approve <- function(con,actor,project_id,version_id,item,event) {
+  arts<-unlist(lapply(item$sources,function(s)s$artifacts),recursive=FALSE)
+  arts<-Filter(function(a)is.list(a) && web_b2_nr_one(a$kind) %in% c("figure1_prisma.png","prisma_flow_audit.csv",
+    "human_final_prisma_reconciliation.json"),arts)
+  if(!length(arts))return(invisible(0L))
+  n<-0L
+  for(a in arts)n<-n+web_exec(con,paste0("UPDATE artifacts SET approval_state='APPROVED' WHERE project_id=?p AND id=?i ",
+    "AND checksum=?c AND status='AVAILABLE' AND approval_state='UNREVIEWED'"),p=project_id,i=a$id,c=a$checksum)
+  web_audit(con,web_authorize(con,actor,project_id),"PRISMA_APPROVED",version_id,actor,
+    list(artifacts=lapply(arts,function(a)a[c("id","kind","checksum")]),review_event=event$id))
+  invisible(n)
 }
 
 web_qc_review_pdf <- function(con,settings,actor,project_id,version_id,report,sha256) {

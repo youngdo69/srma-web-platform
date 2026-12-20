@@ -1318,9 +1318,17 @@ srma_qc_link_r35 <- function(payload,x,manifest,selected) {
   narrative<-identical(srma_qc_link_one(x$source$route),"NARRATIVE")
   expected<-c("figure1_prisma.png","prisma_flow_audit.csv",
     if(narrative)"human_final_prisma_reconciliation.json")
-  same_job<-Filter(function(a)identical(a$job,docx$job_id) &&
-    identical(a$version,docx$version_id),payload$artifacts)
+  # A wording revision registers a new Word file; its PRISMA files stay in the
+  # production job of the manuscript it revises (the revision origin).
+  origin<-x$revision$origin$docx
+  jobs<-list(docx[c("job_id","version_id")],if(is.list(origin))origin[c("job_id","version_id")])
+  same_job<-Filter(function(a)any(vapply(Filter(Negate(is.null),jobs),function(j)
+    identical(a$job,j$job_id) && identical(a$version,j$version_id),logical(1))),payload$artifacts)
   kinds<-vapply(same_job,function(a)a$kind,character(1))
+  if(any(vapply(expected,function(k)sum(kinds==k)!=1L,logical(1))) && is.list(origin)) {
+    same_job<-Filter(function(a)identical(a$job,origin$job_id) && identical(a$version,origin$version_id),payload$artifacts)
+    kinds<-vapply(same_job,function(a)a$kind,character(1))
+  }
   if(any(vapply(expected,function(k)sum(kinds==k)!=1L,logical(1))))return(NULL)
   records<-same_job[match(expected,kinds)]
   paths<-lapply(records,function(a)tryCatch({
@@ -1579,15 +1587,25 @@ srma_qc_ai_disposition_write <- function(settings,pid,item,event,reason) {
   invisible(d)
 }
 # The Final QC step 2 review items for AI BLOCKED findings of the QC report.
+# An AI finding that blocks release by itself: BLOCKED, or a primary/critical
+# outcome left NOT_ASSESSED. Gaps owned by another approval step (search, RoB,
+# certainty, protocol) are cleared there, not here.
+srma_qc_ai_outcome_gap <- function(a) {
+  id<-srma_qc_one(a$rule_id); detail<-srma_qc_one(a$detail,srma_qc_one(a$observed))
+  identical(srma_qc_one(a$status),"NOT_ASSESSED") && identical(srma_qc_recon_family(id,detail),"outcomes") &&
+    grepl("PRIMARY|CRITICAL|^C03$",id,ignore.case=TRUE)
+}
 srma_qc_ai_blocked_items <- function(qc,qc_version) {
-  checks<-Filter(function(a)identical(srma_qc_one(a$status),"BLOCKED"),srma_qc_link_list(qc$ai$checks))
+  checks<-Filter(function(a)identical(srma_qc_one(a$status),"BLOCKED") || srma_qc_ai_outcome_gap(a),
+    srma_qc_link_list(qc$ai$checks))
   lapply(checks,function(a) {
     observed<-srma_qc_one(a$detail,srma_qc_one(a$observed))
     expected<-srma_qc_one(a$expected,srma_qc_one(a$required_action))
     list(family="ai_blocked",ai_finding_key=srma_qc_ai_blocked_key(qc_version,a),
       ai_rule_id=srma_qc_one(a$rule_id),ai_qc_version=as.character(qc_version),
       title=paste0("AI check ",srma_qc_one(a$rule_id),": ",substr(observed,1L,90L),if(nchar(observed)>90L)"..." else ""),
-      question=paste("The AI check blocked release.",observed),
+      question=paste(if(identical(srma_qc_one(a$status),"BLOCKED"))"The AI check blocked release." else
+        "The AI check could not assess this outcome, which blocks release.",observed),
       proposal=if(nzchar(expected))expected else "Record why this finding is resolved or acceptable.",
       sources=list(list(location=paste("AI check",srma_qc_one(a$rule_id)),excerpt=observed)),
       impact=list("manuscript"))
@@ -1667,6 +1685,10 @@ srma_qc_submission_evaluate <- function(x,qc,snapshot,dispositions=list(),qc_ver
       human[[key]]<-list(id=key,check="scientific_publication_qc",severity="MAJOR",
         affected=id,source=x$source_sha256,machine_result="REVIEW_REQUIRED",
         message=detail,mode="HUMAN",action="Record the evidence and scientific disposition.")
+    } else if(status=="NOT_ASSESSED" && deterministic<0L && !is.null(qc_version) && srma_qc_ai_outcome_gap(a) &&
+       identical(dispositions[[srma_qc_ai_blocked_key(qc_version,a)]]$decision,"CONFIRM")) {
+      d<-dispositions[[srma_qc_ai_blocked_key(qc_version,a)]]
+      disposed[[length(disposed)+1L]]<-list(rule_id=id,decision=d$decision,reason=d$reason,actor=d$actor,at=d$at)
     } else if(status=="NOT_ASSESSED" && (
        (family=="outcomes" && grepl("PRIMARY|CRITICAL|^C03$",id,ignore.case=TRUE)) ||
        (family=="search" && !approved("search")) ||

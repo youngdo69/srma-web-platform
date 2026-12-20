@@ -192,6 +192,28 @@ local({
   stopifnot(det$checks[[1]]$rule_id %in% unlist(srma_qc_submission_evaluate(x,det,approved_snap,d(k),"v-qc")$blockers))
 })
 cat("PASS: the PM can dispose of AI BLOCKED findings; deterministic findings stay blocking\n")
+local({
+  gap<-qc; gap$status<-"NOT_ASSESSED"
+  gap$ai$checks<-list(srma_qc_issue("C03","NOT_ASSESSED","Secondary outcome data for dropout are unavailable."))
+  stopifnot(identical(srma_qc_recon_family("C03","Secondary outcome data for dropout are unavailable."),"outcomes"),
+    srma_qc_ai_outcome_gap(gap$ai$checks[[1]]))
+  items<-srma_qc_ai_blocked_items(gap,"v-qc")
+  stopifnot(length(items)==1L)
+  open<-srma_qc_submission_evaluate(x,gap,approved_snap,list(),"v-qc")
+  stopifnot("C03" %in% unlist(open$blockers))
+  d<-setNames(list(list(decision="CONFIRM",reason="Not analysed in this pilot.",actor="pm",at="t")),items[[1]]$ai_finding_key)
+  stopifnot(!"C03" %in% unlist(srma_qc_submission_evaluate(x,gap,approved_snap,d,"v-qc")$blockers))
+})
+cat("PASS: an AI outcome gap can be disposed of like a BLOCKED finding\n")
+stopifnot(identical(srma_qc_adaptive_design("Randomised, double-blind, placebo-controlled, multicentre, parallel-group trial"),"RCT"),
+  identical(srma_qc_adaptive_design("Three-arm randomized controlled trial; randomization stratified by severity."),"RCT"),
+  identical(srma_qc_adaptive_design("Cluster-randomised pragmatic trial"),"CLUSTER_RCT"),
+  identical(srma_qc_adaptive_design("Randomized crossover study"),"CROSSOVER_RCT"),
+  identical(srma_qc_adaptive_design("Non-randomised controlled trial"),"OTHER_DESIGN"),
+  identical(srma_qc_adaptive_design("Quasi-randomised trial"),"OTHER_DESIGN"),
+  identical(srma_qc_adaptive_design("Prospective cohort"),"OTHER_DESIGN"),
+  identical(srma_qc_adaptive_design("rct"),"RCT"),identical(srma_qc_adaptive_design(""),""))
+cat("PASS: free-text randomized trial designs are classified; non- and quasi-randomized are not\n")
 legacy<-x
 legacy$source$route<-"OTHER"
 legacy$production<-NULL

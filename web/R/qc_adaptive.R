@@ -168,7 +168,17 @@ srma_qc_adaptive_design_catalog <- function() list(
 srma_qc_adaptive_design <- function(value) {
   key<-srma_qc_adaptive_key(srma_qc_one(value))
   hit<-names(Filter(function(z)key %in% z$aliases,srma_qc_adaptive_design_catalog()))
-  if(length(hit)==1L)hit else if(nzchar(key))"OTHER_DESIGN" else ""
+  if(length(hit)==1L)return(hit)
+  # A verified free-text design ("Randomised, double-blind, placebo-controlled,
+  # parallel-group trial") names a randomized trial; non- and quasi-randomized
+  # designs never do.
+  words<-paste0(" ",key," ")
+  if(grepl("random",words) && !grepl(" (non|not|quasi|pseudo) ?random|nonrandom",words)) {
+    if(grepl(" cluster",words))return("CLUSTER_RCT")
+    if(grepl(" cross ?over",words))return("CROSSOVER_RCT")
+    if(grepl(" trial",words))return("RCT")
+  }
+  if(nzchar(key))"OTHER_DESIGN" else ""
 }
 srma_qc_adaptive_tool <- function(value) {
   key<-srma_qc_adaptive_key(srma_qc_one(value))
