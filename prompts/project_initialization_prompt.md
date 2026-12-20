@@ -82,7 +82,7 @@ RESEARCH QUESTION AND FRAMEWORK RULES
 
 ELIGIBILITY RULES
 
-26. Provide concise operational inclusion and exclusion statements.
+26. Provide concise operational inclusion and exclusion statements. When an intervention, exposure or comparator is a class or family of options (for example "standard antidepressants", "active comparators" or "usual care"), name every eligible member class and its typical named agents or forms in the matching `values` array and in `eligibility.inclusion`, so a screener never has to guess whether a named treatment belongs to the class. If which members are eligible is genuinely unresolved, create a human decision instead of guessing.
 27. Populate both:
    - `eligibility.inclusion` and `eligibility.exclusion`
    - structured `eligibility.study_designs.include` and `.exclude`

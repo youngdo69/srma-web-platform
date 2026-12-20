@@ -125,9 +125,14 @@ web_nma_ui_plot <- function(net) {
 web_nma_server <- function(input, output, session, request, safe, notice, refresh) {
   catalog <- shiny::reactiveVal(NULL); packet <- shiny::reactiveVal(NULL)
   names_snap <- shiny::reactiveVal(NULL); checked <- shiny::reactiveVal(NULL)
+  # Arm names typed by the researcher are kept when the table is drawn again,
+  # and the treatment grouping follows later arm-name changes (keeping the
+  # treatment names and reasons already typed for names that stay).
+  snap_labels <- shiny::reactiveVal(NULL); dict_keep <- shiny::reactiveVal(list())
+  arm_id <- function(prefix, row_id) paste0(prefix, gsub("[^A-Za-z0-9_]", "_", row_id))
   args <- function() list(project_id = input$project, version_id = input$version)
   quiet <- function(action) tryCatch(request(action, args()), error = function(e) NULL)
-  reset <- function() { catalog(NULL); packet(NULL); names_snap(NULL); checked(NULL) }
+  reset <- function() { catalog(NULL); packet(NULL); names_snap(NULL); checked(NULL); snap_labels(NULL) }
   shiny::observeEvent(list(input$project, input$version), reset())
   shiny::observeEvent(list(input$page, input$project, input$version), {
     if (!identical(input$page, web_nma_page) || !srma_has_text(input$project) || !srma_has_text(input$version)) return()
@@ -147,7 +152,7 @@ web_nma_server <- function(input, output, session, request, safe, notice, refres
   group_data <- shiny::reactive({ x <- catalog(); shiny::req(x, srma_has_text(input$nma_group)); x$data[[input$nma_group]] })
   shiny::observeEvent(input$nma_group, {
     g <- tryCatch(group_data(), error = function(e) NULL); if (is.null(g)) return()
-    r <- g$rows; names_snap(NULL); checked(NULL)
+    r <- g$rows; names_snap(NULL); checked(NULL); snap_labels(NULL)
     shiny::updateSelectInput(session, "nma_rows", choices = stats::setNames(r$outcome_row_id,
       paste0(r$study_id, " · ", r$outcome_name, " · row ", r$outcome_row_id)), selected = r$outcome_row_id)
   })
@@ -155,40 +160,64 @@ web_nma_server <- function(input, output, session, request, safe, notice, refres
   output$nma_arm_names <- shiny::renderUI({
     g <- group_data(); idx <- selected_rows(); if (!length(idx)) return(NULL)
     sug <- g$suggestions
+    typed <- function(prefix, k, default) {
+      v <- shiny::isolate(input[[arm_id(prefix, g$rows$outcome_row_id[k])]])
+      if (srma_has_text(v)) v else default
+    }
     shiny::tags$table(class = "table table-sm",
       shiny::tags$thead(shiny::tags$tr(shiny::tags$th("Study"), shiny::tags$th("First arm (intervention)"),
         shiny::tags$th("Second arm (comparator)"), shiny::tags$th(""))),
       shiny::tags$tbody(lapply(idx, function(k) shiny::tags$tr(
         shiny::tags$td(g$rows$study_id[k]),
-        shiny::tags$td(shiny::textInput(paste0("nma_i_", k), NULL, sug$intervention_label[k], width = "100%")),
-        shiny::tags$td(shiny::textInput(paste0("nma_c_", k), NULL, sug$comparator_label[k], width = "100%")),
+        shiny::tags$td(shiny::textInput(arm_id("nma_i_", g$rows$outcome_row_id[k]), NULL, typed("nma_i_", k, sug$intervention_label[k]), width = "100%")),
+        shiny::tags$td(shiny::textInput(arm_id("nma_c_", g$rows$outcome_row_id[k]), NULL, typed("nma_c_", k, sug$comparator_label[k]), width = "100%")),
         shiny::tags$td(shiny::tags$small(sug$note[k]))))))
   })
   labels <- function() {
     g <- group_data(); idx <- selected_rows()
     data.frame(outcome_row_id = g$rows$outcome_row_id[idx],
-      intervention_label = vapply(idx, function(k) input[[paste0("nma_i_", k)]] %||b2% "", character(1)),
-      comparator_label = vapply(idx, function(k) input[[paste0("nma_c_", k)]] %||b2% "", character(1)), stringsAsFactors = FALSE)
+      intervention_label = vapply(idx, function(k) input[[arm_id("nma_i_", g$rows$outcome_row_id[k])]] %||b2% "", character(1)),
+      comparator_label = vapply(idx, function(k) input[[arm_id("nma_c_", g$rows$outcome_row_id[k])]] %||b2% "", character(1)), stringsAsFactors = FALSE)
   }
+  remember_dictionary <- function() {
+    n <- shiny::isolate(names_snap()); if (!length(n)) return(invisible())
+    m <- shiny::isolate(dict_keep())
+    for (k in seq_along(n)) {
+      t <- shiny::isolate(input[[paste0("nma_t_", k)]])
+      if (!is.null(t) && nzchar(n[k])) m[[n[k]]] <- list(t = t, r = shiny::isolate(input[[paste0("nma_r_", k)]]) %||b2% "")
+    }
+    dict_keep(m)
+  }
+  build_names <- function() {
+    remember_dictionary()
+    r <- safe(request("nma_check", c(args(), list(spec = spec_base()))))
+    if (is.null(r)) return(NULL)
+    checked(r); names_snap(r$names); snap_labels(shiny::isolate(labels())); r
+  }
+  arm_labels_now <- shiny::debounce(shiny::reactive(tryCatch(labels(), error = function(e) NULL)), 800)
+  shiny::observeEvent(arm_labels_now(), {
+    l <- arm_labels_now(); old <- snap_labels()
+    if (is.null(l) || is.null(old) || identical(l, old)) return()
+    build_names()
+  })
   spec_base <- function() list(group = input$nma_group, row_ids = as.list(input$nma_rows), labels = web_nma_records(labels()),
     reported_ci_level = input$nma_ci_level)
   shiny::observeEvent(input$nma_names_done, {
     shiny::req(catalog(), length(input$nma_rows))
-    r <- safe(request("nma_check", c(args(), list(spec = spec_base()))))
+    r <- build_names()
     if (is.null(r)) return()
-    checked(r); names_snap(r$names)
     if (nrow(r$issues)) notice("Some rows need attention before the network can be built. See the list under step 1.")
   })
   output$nma_dictionary <- shiny::renderUI({
-    n <- names_snap(); if (!length(n)) return(NULL)
+    n <- names_snap(); if (!length(n)) return(NULL); keep <- shiny::isolate(dict_keep()); kept <- function(nm) if (nzchar(nm)) keep[[nm]] else NULL
     shiny::tagList(shiny::h5("Group the reported names into treatments"),
       shiny::p(class = "srma-step-hint", "Each reported name becomes a treatment. To merge names (for example two doses of one drug),",
         "give them the same treatment name and a reason. Keep doses separate if they may work differently."),
       shiny::tags$table(class = "table table-sm",
         shiny::tags$thead(shiny::tags$tr(shiny::tags$th("Reported name"), shiny::tags$th("Treatment"), shiny::tags$th("Reason (only if grouped or renamed)"))),
         shiny::tags$tbody(lapply(seq_along(n), function(k) shiny::tags$tr(shiny::tags$td(n[k]),
-          shiny::tags$td(shiny::textInput(paste0("nma_t_", k), NULL, n[k], width = "100%")),
-          shiny::tags$td(shiny::textInput(paste0("nma_r_", k), NULL, "", width = "100%")))))))
+          shiny::tags$td(shiny::textInput(paste0("nma_t_", k), NULL, kept(n[k])$t %||b2% n[k], width = "100%")),
+          shiny::tags$td(shiny::textInput(paste0("nma_r_", k), NULL, kept(n[k])$r %||b2% "", width = "100%")))))))
   })
   dictionary <- function() { n <- names_snap(); shiny::req(length(n))
     data.frame(arm_label = n, treatment = vapply(seq_along(n), function(k) input[[paste0("nma_t_", k)]] %||b2% "", character(1)),

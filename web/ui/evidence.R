@@ -122,6 +122,48 @@ web_b2_ui_final_screening_counts <- function(packet) {
       consistent=isTRUE(all(actual==expected)) && pending==0L)
 }
 
+# Labels of the records in the review list. Several outcome rows of one report
+# (for example extra comparisons of a multi-arm trial) used to share one
+# label; the time point, the numbers and the review state now tell them
+# apart, and any label that is still the same gets a running number.
+web_b2_ui_row_labels <- function(rows) {
+  f<-function(a,k){v<-as.character(a[[k]] %||b2% "");if(length(v)!=1L||is.na(v))"" else trimws(v)}
+  pair<-function(a,e,n){x<-f(a,e);y<-f(a,n);if(nzchar(x)&&nzchar(y))paste0(x,"/",y) else ""}
+  out<-vapply(rows,function(a){
+    name<-f(a,"title");if(!nzchar(name))name<-f(a,"outcome_name")
+    if(!nzchar(name))name<-f(a,"domain");if(!nzchar(name))name<-f(a,"question_id")
+    if(nchar(name)>70L)name<-paste0(substr(name,1L,67L),"...")
+    parts<-c(f(a,"screening_id"),if(nzchar(f(a,"study_id")))paste0("(",f(a,"study_id"),")"),name)
+    if(!is.null(a$outcome_name)) {
+      tp<-f(a,"human_verified_timepoint");if(!nzchar(tp))tp<-f(a,"timepoint")
+      i<-pair(a,"intervention_events","intervention_total");c_<-pair(a,"comparator_events","comparator_total")
+      parts<-c(parts,if(nzchar(tp))paste0("| ",tp),if(nzchar(i)&&nzchar(c_))paste0("| ",i," vs ",c_),
+        if(!is.null(a$.verified_by))"| verified" else if(!is.null(a$.actor))"| entered" else "| needs entry")
+    }
+    lab<-paste(parts[nzchar(parts)],collapse=" ")
+    if(nzchar(lab)) lab else "Record"
+  },character(1))
+  seen<-list()
+  for(i in seq_along(out)){k<-out[[i]];seen[[k]]<-(seen[[k]] %||b2% 0L)+1L;if(seen[[k]]>1L)out[[i]]<-paste0(k," #",seen[[k]])}
+  out
+}
+# Heading of the record-by-record review section, named after what the current
+# stage actually asks of the researcher (the section serves every stage).
+web_b2_ui_review_heading <- function(stage) {
+  stage<-as.character(stage %||b2% "")
+  if(length(stage)!=1L || is.na(stage))stage<-""
+  switch(stage,
+    SCREENING=list(title="Review single records",
+      hint="Screening decisions are made in the selective Human Review Excel above; this section only shows single records."),
+    FULLTEXT=list(title="Full-text review: upload PDFs and record decisions",
+      hint="Choose a report, upload its PDF, then record Include or Exclude with the Study ID. Reports you could not get can be recorded in one step at the end of this section."),
+    EXTRACTION=list(title="Step 5 — Human Numeric Verification (required for quantitative analysis)",
+      hint="Open this section only when verifying source numbers or correcting an extraction. Pooled analyses still require independent human verification of the numbers."),
+    ROB=list(title="Risk of bias: check or change single judgements",
+      hint="Use this section to change a single AI judgement or to enter one the AI did not give. The rest can be accepted together above."),
+    list(title="Review single records",
+      hint="Open this section to look at single records of this evidence version."))
+}
 # Display-only context control rules. Invalid/non-selected rows never expose actions.
 # All actual writes remain guarded by the existing server-side version/stage/actor checks.
 web_b2_ui_review_control_visibility <- function(stage,table,has_row=FALSE,
@@ -448,8 +490,8 @@ Shiny.addCustomMessageHandler('srmaTargetOutcomeSaveButton', function(x) {
  shiny::uiOutput("evidence_study_to_analysis_ui"),
  shiny::tags$details(style="margin:15px 0;border:1px solid #dbe3ec;border-radius:8px;padding:12px;",
    shiny::tags$summary(style="cursor:pointer;font-size:1.18em;font-weight:600;",
-     "Step 5 — Human Numeric Verification (required for quantitative analysis)"),
- shiny::p("Open this section only when verifying source numbers or correcting an extraction. Pooled analyses still require independent human verification of the numbers."),
+     shiny::textOutput("evidence_review_title",inline=TRUE)),
+ shiny::p(shiny::textOutput("evidence_review_hint",inline=TRUE)),
  shiny::selectInput("evidence_table","Review section",character()),
  shiny::uiOutput("evidence_reviewer_summary"),shiny::textInput("evidence_filter","Find title, ID or review status"),
  shiny::selectInput("evidence_queue","Show records",c("All records"="all","AI Include / Unclear priority"="ai_priority","Needs Human entry"="pending","Unclear / needs attention"="uncertain")),
@@ -502,7 +544,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
  set_save_button<-function(disabled=TRUE,label="Save result as new evidence version") {
   session$sendCustomMessage("srmaEvidenceSaveButton",list(disabled=isTRUE(disabled),label=label))
  }
- labels<-c(generate_scope_advisory="Optional: AI research scope and analysis strategy advice (AI cost)",prepare_targeted_verification="Prepare focused verification of studies and outcomes (no AI cost; needs the AI scope advice first)",recommend_screening="AI title/abstract screening",recommend_study_design="Classify included studies by design (AI)",recommend_eligibility="AI full-text eligibility review",recommend_extraction="Extract study and outcome data from full-text PDFs (AI)",discover_pdf_results="Find PDF-reported outcomes (AI)",recommend_risk_of_bias="AI risk-of-bias assessment proposals",prepare_screening="Prepare records for screening",finalize_screening="Finalize title/abstract screening",register_fulltext="Register full-text PDFs",finalize_included_studies="Finalize eligible studies and Study IDs",prepare_extraction="Prepare human extraction forms",finalize_extraction="Finalize human-verified extraction data",prepare_risk_of_bias="Prepare risk-of-bias review",finalize_evidence="Finalize approved evidence package")
+ labels<-c(generate_scope_advisory="Optional: AI research scope and analysis strategy advice (AI cost)",prepare_targeted_verification="Prepare focused verification of studies and outcomes from the AI scope advice (no AI cost)",recommend_screening="AI title/abstract screening",recommend_study_design="Classify included studies by design (AI)",recommend_eligibility="AI full-text eligibility review",recommend_extraction="Extract study and outcome data from full-text PDFs (AI)",discover_pdf_results="Find PDF-reported outcomes (AI)",recommend_risk_of_bias="AI risk-of-bias assessment proposals",prepare_screening="Prepare records for screening",finalize_screening="Finalize title/abstract screening",register_fulltext="Register full-text PDFs",finalize_included_studies="Finalize eligible studies and Study IDs",prepare_extraction="Prepare human extraction forms",finalize_extraction="Finalize human-verified extraction data",prepare_risk_of_bias="Prepare risk-of-bias review",finalize_evidence="Finalize approved evidence package")
  # Resolve the same canonical data root used by the background Worker.
  # The Shiny server may not have SRMA_WEB_DATA set, and the authorized
  # project view need not expose internal diagnostic_locator paths.
@@ -611,6 +653,29 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
   view<-job_view()
   if(is.null(view))return(data.frame(id=character(),operation=character(),source_version=character()))
   web_b2_ui_saved_job_history(x,view$jobs)
+ })
+ # A step started on this page is saved automatically once it completes, so the
+ # researcher does not have to press Save after every Start. Saving only keeps
+ # the result as a new version; every approval is still asked for as before.
+ # Results of steps started elsewhere, or after the researcher moved to another
+ # version, are left for the Save button.
+ auto_save_ids<-shiny::reactiveVal(character())
+ shiny::observe({
+  ids<-auto_save_ids();if(!length(ids))return()
+  view<-job_view();if(is.null(view)||is.null(view$jobs)||!nrow(view$jobs))return()
+  j<-view$jobs[view$jobs$id %in% ids,,drop=FALSE]
+  finished<-j[j$state %in% c("COMPLETE","FAILED","USER_ACTION_REQUIRED","CANCELLED"),,drop=FALSE]
+  if(!nrow(finished))return()
+  auto_save_ids(setdiff(ids,as.character(finished$id)))
+  ok<-finished[finished$state=="COMPLETE" & finished$operation %in% names(web_b2_operations()) &
+    finished$version_id==shiny::isolate(input$version %||b2% ""),,drop=FALSE]
+  if(nrow(ok)!=1L)return()
+  if(ok$id[[1L]] %in% shiny::isolate(saved_history())$id)return()
+  result<-safe(request("evidence_accept",list(project_id=shiny::isolate(input$project),
+    version_id=as.character(ok$version_id[[1L]]),job_id=as.character(ok$id[[1L]]))))
+  if(is.null(result))return()
+  op<-as.character(ok$operation[[1L]])
+  saved(result,auto_load=TRUE,return_kind=if(identical(op,"discover_pdf_results"))"DISCOVERY" else "PROCESSING")
  })
  names_table<-c(Verification_Plan="Focused verification plan",Included_Not_Targeted="Included studies not selected for focused verification",Audit_Checks="Additional study and cohort audit checks",Advisory_Meta_Analysis_Sets="Recommended meta-analysis study sets",Advisory_Outcome_Harmonization="Suggested outcome definitions and time windows",Advisory_Study_Roles="Recommended study roles",AI_study_characteristics="AI-extracted study characteristics (read-only)",AI_group_characteristics="AI-extracted treatment group characteristics (read-only)",AI_outcome_data="AI-extracted outcomes and effect data (read-only)",Reviewer_1="AI Reviewer 1 (read-only)",AI_Study_Design="AI study-design triage (Include only)",Reviewer_2="Human Reviewer 2",Author_Final_Review="Full-text eligibility and Study IDs",Target_Study_Verification="Study characteristics — human review",Target_Outcome_Verification="Outcome values — human review",Signalling_Questions="Bias assessment questions",Domain_Review="Bias assessment by domain",Overall_Review="Overall bias assessment")
  output$evidence_gate_ui<-shiny::renderUI({
@@ -743,6 +808,8 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     notice("Synthesis decisions were saved, but the new Evidence Version did not load. Click Load selected evidence version; do not save again.")
    else if(identical(target$return_kind,"FINAL_STUDY_SELECTION"))
     notice("The study selection was saved, but the new Evidence Version did not load. Click Load selected evidence version; do not save again.")
+   else if(identical(target$return_kind,"PROCESSING"))
+    notice("The finished step was saved in a new version, but it did not load automatically. Click Load selected evidence version; do not start the step again.")
    else if(identical(target$return_kind,"SYNTHESIS_EXECUTION"))
     notice("Automatic synthesis was saved, but the Evidence Version did not load. Load the latest version; do not regenerate.")
    else
@@ -750,6 +817,10 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
    return()
   }
   packet(x)
+  if(identical(target$return_kind,"PROCESSING")) {
+    notice("The finished step was saved as a new version and loaded. Approve it below if asked, then choose the next step.")
+    return()
+  }
   # A final study selection is not a screening import: report its own result
   # and never fall through to the title/abstract Excel summary below.
   if(identical(target$return_kind,"FINAL_STUDY_SELECTION")) {
@@ -1775,6 +1846,11 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     selected=shiny::isolate(input$evidence_table))
   ops<-names(web_b2_operations())[web_b2_operations()==x$stage]
   if(is.null(ops))ops<-character()
+  # Focused verification is built from the saved AI scope advice and can be
+  # prepared once. Offer it only when that is possible, so the list never
+  # leads to a step that will be refused; Step 5 direct entry stays open.
+  if(!identical(x$advisory_source,"CANONICAL_R25A") || !is.null(x$targeted_verification_source))
+    ops<-setdiff(ops,"prepare_targeted_verification")
   op_labs<-unname(labels[ops])
   # When the saved Evidence Version already contains the completed AI Include
   # classification, default to that completed operation. A generic first
@@ -1996,7 +2072,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
    if(length(i)==1L){aa<-x$tables$Reviewer_1[[i]];bb<-x$tables$Reviewer_2[[i]];disagree<-!is.null(aa$.actor)&&!is.null(bb$.actor)&&(!identical(aa$decision,bb$decision)||!identical(aa$exclusion_reason,bb$exclusion_reason))}
    disagree||grepl("uncertain|unclear|awaiting|clarification",paste(unlist(a),collapse=" "),ignore.case=TRUE)
   },rows)
-  q<-tolower(input$evidence_filter %||b2% "");if(nzchar(q))rows<-Filter(function(a)grepl(q,tolower(paste(unlist(a),collapse=" ")),fixed=TRUE),rows);shiny::updateSelectInput(session,"evidence_row",choices=if(length(rows))stats::setNames(vapply(rows,`[[`,character(1),".row_id"),vapply(rows,function(a)paste(a$screening_id %||b2% "",a$title %||b2% a$outcome_name %||b2% a$domain %||b2% a$question_id %||b2% ""),character(1))) else character(),selected=shiny::isolate(input$evidence_row))})
+  q<-tolower(input$evidence_filter %||b2% "");if(nzchar(q))rows<-Filter(function(a)grepl(q,tolower(paste(unlist(a),collapse=" ")),fixed=TRUE),rows);shiny::updateSelectInput(session,"evidence_row",choices=if(length(rows)){all<-x$tables[[input$evidence_table]];labs<-stats::setNames(web_b2_ui_row_labels(all),vapply(all,function(a)as.character(a$.row_id %||b2% ""),character(1)));ids<-vapply(rows,`[[`,character(1),".row_id");stats::setNames(ids,unname(labs[ids]))} else character(),selected=shiny::isolate(input$evidence_row))})
  output$evidence_details<-shiny::renderTable({a<-selected();keys<-names(a)[!startsWith(names(a),".")];data.frame(Field=gsub("_"," ",keys),Value=vapply(a[keys],function(v)paste(unlist(v),collapse="; "),character(1)))})
  output$evidence_context<-shiny::renderUI({a<-selected();shiny::tagList(shiny::strong(if(identical(a$.source,"AI RECOMMENDATION"))"AI RECOMMENDATION — HUMAN REVIEW REQUIRED / UNVERIFIED" else a$.source %||b2% "SYSTEM OUTPUT"),shiny::p(paste("Report:",a$screening_id %||b2% ""," | Source location:",a$source_location %||b2% "")),shiny::p(a$title %||b2% ""),shiny::p(a$abstract %||b2% ""),shiny::p(a$agent_rationale %||b2% a$source_evidence %||b2% a$evidence_summary %||b2% ""),shiny::p(paste("Bias instrument:",a$rob_tool %||b2% "Not applicable")),shiny::p(if(!is.null(a$.human_review))paste("Proposal review:",a$.human_review$decision,a$.human_review$rationale) else ""),shiny::p("Saved PDFs and results are under Results."))})
  field_names<-shiny::reactive({
@@ -2344,6 +2420,8 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
    shiny::textInput("evidence_not_retrieved_reason","Why could they not be obtained?",width="100%"),
    shiny::actionButton("evidence_not_retrieved_save",paste0("Mark ",n," report",if(n==1)"" else "s"," as Not retrieved")))
  })
+ output$evidence_review_title<-shiny::renderText(web_b2_ui_review_heading(packet()$stage)$title)
+ output$evidence_review_hint<-shiny::renderText(web_b2_ui_review_heading(packet()$stage)$hint)
  # Reviewed bulk acceptance of the AI risk-of-bias proposals: one table of
  # every pending AI judgement, one explicit confirmation, one new version.
  # Rows already entered by a Human are never changed.
@@ -2417,6 +2495,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
   id<-safe(request("submit",list(project_id=input$project,version_id=input$version,operation=input$evidence_operation)))
   if(is.null(id))set_run_button(FALSE,"Start")
   else {
+    auto_save_ids(unique(c(shiny::isolate(auto_save_ids()),as.character(id))))
     if(identical(input$evidence_operation,"recommend_screening")) {
       all<-safe(request("view",list(project_id=input$project)))
       if(!is.null(all) && !is.null(all$jobs) && nrow(all$jobs)) {
@@ -2431,7 +2510,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
           notice("A compatible Luna screening version was created automatically; existing decisions will be restored without re-screening.")
         } else notice("AI screening started. Decisions already made are kept.")
       } else notice("AI screening started. Decisions already made are kept.")
-    } else notice("Processing started. When it finishes, save the result as a new version.")
+    } else notice("Processing started. When it finishes, the result is saved as a new version automatically.")
   }
  })
  shiny::observeEvent(input$evidence_accept,{

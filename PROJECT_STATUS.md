@@ -1053,6 +1053,30 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      differs from the AI. No AI cost. Code: web_b2_rob_bulk_candidates and
      web_b2_accept_ai_rob in web/R/evidence.R, evidence_rob_bulk_ui in
      web/ui/evidence.R; new test web/tests/rob_bulk_accept.R (4 PASS).
+  71. Remaining pilot UX follow-ups (2026-12-20, PM request).
+     (a) The record review section is named after the stage (full text: "Full-text
+     review: upload PDFs and record decisions"; RoB: "Risk of bias: check or
+     change single judgements"; "Step 5 — Human Numeric Verification" only at
+     extraction). (b) Record labels show study ID, time point, numbers
+     (e.g. 76/106 vs 29/47) and state (needs entry / entered / verified);
+     identical labels get "#2". (c) NMA arm names typed by the researcher are
+     kept when the table is redrawn (inputs keyed by outcome row), and the
+     treatment-grouping table follows later arm-name changes automatically,
+     keeping treatment names and reasons already typed (checked in the live app
+     on Version 64; nothing saved). (d) The plan-drafting prompt
+     (prompts/project_initialization_prompt.md, rule 26) now asks the AI to
+     name every eligible member class and named agents when an intervention or
+     comparator is a class, or to raise a human decision (cause of the pilot's
+     amitriptyline false exclusion). Not exercised with a paid AI call.
+     (e) "Prepare focused verification" is offered only when the AI scope advice
+     is saved and focused verification is not yet prepared (no dead end; Step 5
+     direct entry unchanged; the R/25B engine still needs the advice).
+     (f) A step started with Start on the evidence page is saved automatically
+     as a new version when it completes and the new version is loaded; results
+     of steps started elsewhere or after moving to another version keep the
+     Save button. Approvals (gates) are unchanged: one per stage and version is
+     a scientific audit rule and was not relaxed. New test
+     web/tests/evidence_ux_followups.R (3 PASS).
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.
