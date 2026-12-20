@@ -1077,6 +1077,27 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      Save button. Approvals (gates) are unchanged: one per stage and version is
      a scientific audit rule and was not relaxed. New test
      web/tests/evidence_ux_followups.R (3 PASS).
+  72. NMA Phase 6: merge feature/nma into main (2026-12-20, PM approved: fix
+     the QC lock check first, then open a PR and merge it). Checked before
+     merge: origin/main and every _modify branch are ancestors of feature/nma
+     (main 95 commits + 24 NMA commits); _modify has no uncommitted code; the
+     old 6.3.16-rc1 / block-c7 branches are superseded snapshots (all their
+     files exist in feature/nma). One toolkit serves both pairwise SR-MA and
+     NMA (Analysis > Meta-analysis / Network analysis).
+     Final QC lock check (plan §9 risk): an analysis is "current runtime" when
+     its R version and the versions of the packages it recorded equal the
+     current lock (web_c3_analysis_runtime_current), so adding netmeta and its
+     dependencies does not invalidate analyses run before the merge; a changed
+     package version still does; records without a package list keep the
+     whole-lock comparison. New test web/tests/final_qc_runtime_match.R (4 PASS).
+     Known, not caused by NMA: c3_operator_acceptance, c3_reconciliation and
+     c3_ui fail identically on main (_modify, 74814ea) and feature/nma
+     (stale fixtures, like b2_e2e / b2_reconciliation).
+     After merge: the _modify workspace needs `git pull` and the new packages
+     (netmeta, abind, colorspace, ggrepel, igraph, magic, mvtnorm, plyr,
+     reshape2) in its R 4.6 library before using Network analysis; the lock
+     change means a new engine release acceptance there; the paid R/40 check
+     is a separate PM approval.
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.
