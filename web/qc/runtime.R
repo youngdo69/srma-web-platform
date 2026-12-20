@@ -548,6 +548,8 @@ srma_qc_report_restore <- function(settings,key,policy,project_id,version_id,x) 
   }
   NULL
 }
+srma_qc_ai_retryable <- function(notice)
+  grepl("^QC_(AI|CHILD|PROVIDER|INVALID_JSON|EMPTY_AI_OUTPUT)",srma_qc_one(notice))
 srma_qc_safe_error <- function(e) {
   # No arbitrary messages, paths, secrets, or raw provider responses in saved UI.
   msg<-conditionMessage(e)
@@ -1220,7 +1222,11 @@ srma_qc_link_primary_inventory <- function(x,e,manifest,narrative_final) {
 
 srma_qc_link_r35 <- function(payload,x,manifest,selected) {
   docx<-x$docx
-  expected<-c("figure1_prisma.png","prisma_flow_audit.csv","human_final_prisma_reconciliation.json")
+  # Only the narrative route writes a selection reconciliation; analysis and
+  # network routes are bound through the R/35 count audit below instead.
+  narrative<-identical(srma_qc_link_one(x$source$route),"NARRATIVE")
+  expected<-c("figure1_prisma.png","prisma_flow_audit.csv",
+    if(narrative)"human_final_prisma_reconciliation.json")
   same_job<-Filter(function(a)identical(a$job,docx$job_id) &&
     identical(a$version,docx$version_id),payload$artifacts)
   kinds<-vapply(same_job,function(a)a$kind,character(1))
@@ -1232,12 +1238,21 @@ srma_qc_link_r35 <- function(payload,x,manifest,selected) {
     if(length(path)==1L && identical(web_sha(path),a$checksum))path
   },error=function(e)NULL))
   if(any(lengths(paths)!=1L))return(NULL)
+  count<-as.character(length(selected))
+  if(!narrative) {
+    counts<-tryCatch(web_c2_9cd_prisma_counts(paths[[2L]]),error=function(e)list())
+    included<-suppressWarnings(as.integer(unlist(counts[["Studies included in review"]],use.names=FALSE)))
+    if(length(included)!=1L || !identical(as.character(included),count) ||
+       sum(basename(as.character(names(manifest)))=="included_studies.csv")!=1L)return(NULL)
+    return(list(version=docx$version_id,job=docx$job_id,manifest_sha256=web_c2_hash(manifest),
+      docx_sha256=docx$docx_sha256,included_studies=length(selected),
+      artifacts=lapply(records,function(a)a[c("id","kind","checksum","approval_state")])))
+  }
   audit<-tryCatch({
     if(file.info(paths[[3L]])$size<=1000000L)
       jsonlite::read_json(paths[[3L]],simplifyVector=FALSE)
   },error=function(e)NULL)
   hashes<-audit$original_source_sha256
-  count<-as.character(length(selected))
   if(!identical(audit$evidence_version,x$evidence_version) ||
      !setequal(srma_qc_link_ids(audit$human_final_study_ids),selected) ||
      !identical(srma_qc_one(audit$human_final_included_count),count) ||
@@ -2234,7 +2249,7 @@ srma_qc_attach <- function(input,output,session,request,settings,con) {
   output$srma_qc_retry_ui<-shiny::renderUI({
     x<-report()
     if(!is.list(x)||is.list(x$ai)||!nzchar(srma_qc_one(x$notice)))return(NULL)
-    if(!grepl("^QC_(AI|CHILD|PROVIDER|INVALID_JSON|EMPTY_AI_OUTPUT)",srma_qc_one(x$notice)))return(NULL)
+    if(!srma_qc_ai_retryable(x$notice))return(NULL)
     shiny::actionButton("srma_qc_retry","Retry the AI check (paid)")
   })
   srma_qc_execute <- function(force=FALSE) {
@@ -2254,7 +2269,11 @@ srma_qc_attach <- function(input,output,session,request,settings,con) {
       # Even an earlier NOT_ASSESSED report does not silently trigger paid AI.
       if(!isTRUE(force)) {
         saved_report<-srma_qc_restore_selected(request,settings,con,pid,vid)
-        if(!is.null(saved_report)) {
+        # A saved report without an AI result is only reused for AI failures,
+        # which have their own paid Retry button; other failures (DOCX access,
+        # blocked sources) are re-checked, and the AI cache below still applies.
+        if(!is.null(saved_report) && (is.list(saved_report$ai) ||
+           srma_qc_ai_retryable(saved_report$notice))) {
           completion$cached <<- TRUE
           return(saved_report)
         }

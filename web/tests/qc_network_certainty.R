@@ -39,4 +39,31 @@ cat("PASS: the AI check button is in step 1 of Final QC\n")
 stopifnot(srma_r40_checkable("REVIEW_REQUIRED"), srma_r40_checkable("APPROVED"),
   !srma_r40_checkable("DRAFT"), !srma_r40_checkable(NULL))
 cat("PASS: the manuscript check is offered before and after author approval\n")
+# Only AI failures keep their saved report (with a paid Retry button); a DOCX
+# access failure is re-checked by the ordinary Run button.
+stopifnot(srma_qc_ai_retryable("QC_AI_TIMEOUT"), srma_qc_ai_retryable("QC_PROVIDER_ERROR: x"),
+  !srma_qc_ai_retryable("DOCX access needs repair (QC_DOCX_XML2_MISSING_IN_APP). AI QC NOT_ASSESSED"),
+  !srma_qc_ai_retryable(NULL))
+cat("PASS: only AI failures need the paid retry\n")
+
+# Analysis and network routes bind PRISMA through the R/35 count audit.
+local({
+  dir <- tempfile("prisma"); dir.create(dir); on.exit(unlink(dir, recursive = TRUE))
+  png <- file.path(dir, "f.png"); writeBin(as.raw(1:9), png)
+  audit <- function(n) { p <- file.path(dir, paste0("a", n, ".csv"))
+    writeLines(c("item,count", "Records screened,100", paste0("Studies included in review,", n)), p); p }
+  art <- function(kind, path) list(id = kind, kind = kind, job = "j", version = "v",
+    checksum = web_sha(path), approval_state = "UNREVIEWED", path = path)
+  payload <- function(n) list(artifacts = list(art("figure1_prisma.png", png), art("prisma_flow_audit.csv", audit(n))),
+    read_artifact = function(a) a$path)
+  x <- list(docx = list(job_id = "j", version_id = "v", docx_sha256 = strrep("a", 64)), source = list(route = NULL))
+  manifest <- list("data/included_studies.csv" = strrep("b", 64))
+  ok <- srma_qc_link_r35(payload(3), x, manifest, c("s1", "s2", "s3"))
+  stopifnot(is.list(ok), ok$included_studies == 3L, length(ok$artifacts) == 2L,
+    is.null(srma_qc_link_r35(payload(2), x, manifest, c("s1", "s2", "s3"))),
+    is.null(srma_qc_link_r35(payload(3), x, list(), c("s1", "s2", "s3"))))
+  x$source$route <- "NARRATIVE" # the narrative route still needs its reconciliation
+  stopifnot(is.null(srma_qc_link_r35(payload(3), x, manifest, c("s1", "s2", "s3"))))
+})
+cat("PASS: PRISMA binds for non-narrative routes only when the R/35 count matches\n")
 cat("qc_network_certainty: PASS\n")
