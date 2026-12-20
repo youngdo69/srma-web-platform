@@ -35,4 +35,8 @@ step1 <- regexpr("Check the manuscript", ui, fixed = TRUE); step2 <- regexpr("Re
 run <- regexpr('id="srma_qc_run"', ui, fixed = TRUE); admin <- regexpr("Administrator tools", ui, fixed = TRUE)
 stopifnot(step1 > 0, run > step1, run < step2, run < admin, lengths(regmatches(ui, gregexpr('id="srma_qc_run"', ui, fixed = TRUE))) == 1L)
 cat("PASS: the AI check button is in step 1 of Final QC\n")
+# An approved manuscript can be checked again from the Manuscript page.
+stopifnot(srma_r40_checkable("REVIEW_REQUIRED"), srma_r40_checkable("APPROVED"),
+  !srma_r40_checkable("DRAFT"), !srma_r40_checkable(NULL))
+cat("PASS: the manuscript check is offered before and after author approval\n")
 cat("qc_network_certainty: PASS\n")

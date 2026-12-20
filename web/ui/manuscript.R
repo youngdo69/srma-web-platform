@@ -1,3 +1,7 @@
+# A saved manuscript can be checked before the author approves it and again
+# after approval (for example when the toolkit changed and the earlier check
+# no longer applies); the author-approval panel stays before approval only.
+srma_r40_checkable <- function(stage) isTRUE(stage %in% c("REVIEW_REQUIRED", "APPROVED"))
 web_c2_ui <- function() shiny::tabPanel("Manuscript",
   # RC28.25.8A: presentation-only simplification. No claims of production acceptance.
   shiny::tags$style(shiny::HTML("
@@ -485,7 +489,7 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
        shiny::tags$ul(lapply(open,function(r)shiny::tags$li(
          paste0(if(identical(r$result,"FAIL"))"Failed: " else "Not checked yet: ",srma_plain_check(r$id,r$basis)),
          revision_findings(r))))),
-     if(identical(x$stage,"REVIEW_REQUIRED") && isTRUE(status$bound_ready) && !content_ready &&
+     if(srma_r40_checkable(x$stage) && isTRUE(status$bound_ready) && !content_ready &&
         !isTRUE(latest_check %in% c("QUEUED","RUNNING")))shiny::tagList(
        # T6: shown by the browser at once; preparing the check can take about a minute.
        shiny::actionButton("manuscript_revision_verify","Check manuscript",
@@ -542,7 +546,7 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
    # The browser disabled the button; redraw the panel whatever the outcome.
    on.exit(revision_tick(revision_tick()+1),add=TRUE)
    key<-args()
-   shiny::req(identical(packet_version(),key$version_id),identical(packet()$stage,"REVIEW_REQUIRED"))
+   shiny::req(identical(packet_version(),key$version_id),srma_r40_checkable(packet()$stage))
    status<-safe(request("r40_bound_start",key))
    cost<-if(is.list(status))status$cost_confirmation
    if(is.list(cost)) {
@@ -597,7 +601,7 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
  # Re-asks a question left open before a reconnect, with freshly computed costs.
  shiny::observeEvent(revision_restore(),{
    key<-revision_restore()
-   shiny::req(identical(key,args()),identical(packet_version(),key$version_id),identical(packet()$stage,"REVIEW_REQUIRED"))
+   shiny::req(identical(key,args()),identical(packet_version(),key$version_id),srma_r40_checkable(packet()$stage))
    status<-tryCatch(request("r40_bound_start",key),error=function(e)NULL)
    if(is.list(status$cost_confirmation))revision_cost_dialog(status$cost_confirmation)
  })
@@ -609,7 +613,7 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
  shiny::observeEvent(input$manuscript_revision_verify_yes,{
    shiny::removeModal()
    key<-args()
-   shiny::req(identical(packet_version(),key$version_id),identical(packet()$stage,"REVIEW_REQUIRED"))
+   shiny::req(identical(packet_version(),key$version_id),srma_r40_checkable(packet()$stage))
    shown<-revision_cost_shown()
    choice<-list(confirmed="yes",budget_usd=input$manuscript_revision_ai_budget)
    if(isTRUE(shown$approve)) {
