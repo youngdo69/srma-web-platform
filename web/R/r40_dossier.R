@@ -118,6 +118,29 @@ web_dossier_r38_hashes <- function(con, settings, actor, pid, r38) {
   setNames(lapply(basename(paths), function(n) rows$checksum[rows$logical_name == n][[1L]]), unname(paths))
 }
 
+# The manuscript analysis a GRADE entry applies to. An entry recorded for an
+# analysis that was later re-run from the SAME approved plan and re-approved
+# with IDENTICAL pooled results (for example after a forest-plot template
+# change) still applies and is carried forward to the re-approved analysis,
+# under the same rule as the figure refresh (web_refresh_mapping). Any plan or
+# numeric difference returns NULL, so GRADE must be re-approved.
+web_dossier_grade_analysis <- function(con, settings, actor, pid, x, id) {
+  a <- web_manuscript_analysis(x, id)
+  if (is.list(a)) return(a)
+  old <- tryCatch(web_c1_context(con, settings, actor, pid, id, TRUE)$packet, error = function(e) NULL)
+  if (!is.list(old) || !is.list(old$plan)) return(NULL)
+  key <- function(z) paste(as.character(z$plan$group %||b2% ""), as.character(z$plan$role %||b2% ""), sep = "\n")
+  hit <- Filter(function(k) identical(key(x$source$analyses[[k]]), key(old)), names(x$source$analyses))
+  if (length(hit) != 1L) return(NULL)
+  plan_sha <- function(v) web_query(con, "SELECT plan_sha256 FROM analysis_versions WHERE project_id=?p AND version_id=?v",
+    p = pid, v = v)$plan_sha256
+  old_sha <- plan_sha(id); new_sha <- plan_sha(hit[[1L]])
+  if (length(old_sha) != 1L || is.na(old_sha) || !identical(old_sha, new_sha)) return(NULL)
+  new <- x$source$analyses[[hit[[1L]]]]
+  if (!isTRUE(web_refresh_summary_equal(old$result$summary, new$result$summary))) return(NULL)
+  new
+}
+
 web_dossier_start <- function(con, settings, actor, pid, vid, kind) {
   web_qc_runtime_ensure(settings)
   x <- web_r40_candidate(con, settings, actor, pid, vid)
@@ -243,10 +266,11 @@ web_dossier_stage_r38 <- function(con, settings, actor, pid, canonical, x, root,
   labels <- character()
   if (is.list(certainty) && length(certainty$entries)) {
     labels <- vapply(certainty$entries, function(g) {
-      a <- web_manuscript_analysis(x, as.character(g$analysis_version))
+      a <- web_dossier_grade_analysis(con, settings, actor, pid, x, as.character(g$analysis_version))
       web_assert(is.list(a), "The GRADE assessment names an analysis outside this manuscript. Re-approve GRADE.", "USER_ACTION_REQUIRED")
       as.character(a$plan$group)
     }, "")
+    web_assert(!anyDuplicated(labels), "Two GRADE assessments name the same analysis. Re-approve GRADE.", "USER_ACTION_REQUIRED")
     protocol$certainty <- list(required = TRUE, method = "GRADE", outcome_ids = as.list(labels))
   }
   cfg$protocol <- protocol
