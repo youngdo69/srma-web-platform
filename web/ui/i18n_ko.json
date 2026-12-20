@@ -140,6 +140,7 @@
 "AI extraction proposal available — review before use": "AI 추출 제안 있음 — 사용 전에 검토하세요",
 "AI full-text eligibility review": "AI 전문 적격성 검토",
 "AI is reading the selected PDFs and extracting actual numerical results…": "AI가 선택한 PDF를 읽고 실제 수치 결과를 추출하고 있습니다…",
+"AI model": "AI 모델",
 "AI outcome rows exist for this report, but the outcome names differ from this Human review row. For safety, values were not copied into a different outcome. Compare the labels below in the AI-extracted outcomes review section.": "이 보고서에 AI 결과변수 행이 있지만 이 연구자 검토 행과 결과변수 이름이 다릅니다. 안전을 위해 다른 결과변수로 값을 복사하지 않았습니다. 아래 AI 추출 결과변수 검토 영역에서 라벨을 비교하세요.",
 "AI outcome suggestions — no candidate for this report": "AI 결과변수 제안 — 이 보고서에는 후보가 없습니다",
 "AI processing costs apply. When it finishes, save the result to see it.": "AI 처리 비용이 발생합니다. 끝나면 결과를 저장해야 볼 수 있습니다.",
@@ -2915,6 +2916,7 @@
 "original findings classified; no new AI call, no scientific approval changed.": "개 원래 지적 사항 분류됨; 새 AI 호출 없음, 과학적 승인 변경 없음.",
 "outcomes selected": "개 결과변수 선택됨",
 "paper-reported results. Review Step 2; AI results are not Human approvals.": "개 논문 보고 결과. 2단계를 검토하세요. AI 결과는 연구자 승인이 아닙니다.",
+"passed": "통과",
 "previously checked · Original AI extraction is preserved.": "이전에 확인함 · 원래 AI 추출은 보존됩니다.",
 "processing failed": "처리 실패",
 "processing step": "처리 단계",
@@ -2993,6 +2995,10 @@
 "✕ Processing failed": "✕ 처리 실패"
 },
 "patterns": [
+[
+"Automatic checks: PRISMA diagram (passed|needs a look); tables and figures (passed|need a look)\\. Please read the draft and make your own final check\\.",
+"자동 점검: PRISMA 흐름도 $1, 표와 그림 $2. 초안을 직접 읽고 최종 확인을 해 주세요."
+],
 [
 "You are viewing (.+)",
 "보고 있는 버전: $1"

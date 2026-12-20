@@ -168,6 +168,15 @@ web_r40_revision_complete <- function(rules,native) {
     all(vapply(rows,function(r)identical(r$result,"PASS"),logical(1)))
 }
 
+# Rules the bound worker executes, so a complete run supplies their result. The
+# network PRISMA check is deterministic (not a semantic rule) but is executed by
+# the Web network route, so a required one is carried over like the others.
+web_r40_proof_rule_ids <- function(roster) {
+  required<-names(Filter(function(r)identical(r$applicability,"REQUIRED"),roster))
+  c(names(web_r40_semantic_rules(roster)),"NUMERIC_CLAIMS","CITATION_INTEGRITY","ARTIFACT_COVERAGE",
+    "IDENTIFIER_INTEGRITY","CROSS_SECTION_SEMANTICS",intersect("NMA_PRISMA",required))
+}
+
 web_r40_execution_proof <- function(con,settings,actor,pid,plan,contract) {
   scope<-plan$execution_scope
   if(!is.list(scope) || !isTRUE(contract$execution$ready))return(NULL)
@@ -201,9 +210,7 @@ web_r40_execution_proof <- function(con,settings,actor,pid,plan,contract) {
   }
   if(is.list(plan$revision) && !identical(z$native$canonical$manuscript_sha256,
       contract$binding$inputs$revision$binding$revised_archive[["manuscript.md"]]$sha256))return(NULL)
-  reusable<-names(web_r40_semantic_rules(roster))
-  reusable<-c(reusable,"NUMERIC_CLAIMS","CITATION_INTEGRITY","ARTIFACT_COVERAGE","IDENTIFIER_INTEGRITY","CROSS_SECTION_SEMANTICS")
-  for(id in reusable) {
+  for(id in web_r40_proof_rule_ids(roster)) {
     row<-z$rules[[id]]
     if(!identical(row$id,id) || !identical(row$result,"PASS") || !identical(row$execution,"EXECUTED"))return(NULL)
     roster[[id]]$result<-"PASS"

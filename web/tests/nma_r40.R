@@ -102,6 +102,10 @@ stopifnot(isTRUE(plan$supported), identical(plan$binding$ruleset, "r40-submissio
   all(vapply(plan$rules[c("PAIRWISE_STUDY_COUNTS", "PAIRWISE_ESTIMATES_CI", "PAIRWISE_DIRECTION")], `[[`, "", "applicability") == "NOT_APPLICABLE"),
   all(c("NMA_RANKING", "NMA_ESTIMATES_CI") %in% names(web_r40_semantic_rules(plan$rules))), !"NMA_PRISMA" %in% names(web_r40_semantic_rules(plan$rules)),
   is.list(plan$execution_scope))
+# A complete bound run carries the executed network PRISMA check into the receipt
+# (it is deterministic, not semantic, so it needs its own place in the list).
+stopifnot(identical(plan$rules$NMA_PRISMA$applicability, "REQUIRED"), "NMA_PRISMA" %in% web_r40_proof_rule_ids(plan$rules),
+  !"NMA_PRISMA" %in% web_r40_proof_rule_ids(plan$rules[setdiff(names(plan$rules), "NMA_PRISMA")]))
 cat("PASS: rule matrix v3 adds the network rules; pairwise rules do not apply to a network-only review\n")
 
 # ---- 5. The network-only route end to end (mock AI) -----------------------------------
