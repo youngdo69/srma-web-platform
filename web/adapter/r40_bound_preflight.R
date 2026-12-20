@@ -61,6 +61,8 @@ semantic_request <- function(system_prompt,user_prompt,raw_name,max_output_token
     user_prompt <- paste(user_prompt,"Add a top-level checks array for these rules:",
       as.character(jsonlite::toJSON(rules,auto_unbox=TRUE)),"Frozen manuscript Methods:",methods,
       "Approved Protocol configuration:",protocol,"Full manuscript:",context$manuscript_text,sep="\n")
+    if(any(startsWith(names(rules),"NMA_")))
+      system_prompt <- paste(system_prompt,"For the NMA_ rules, copy the evidence_quote from the section 'Network meta-analysis \u2014 approved network facts' of the frozen R/38 results text, and judge every network meta-analysis in the manuscript.",sep="\n")
     for(id in intersect(names(required_metrics),names(rules)))
       system_prompt <- paste(system_prompt,sprintf(paste("For %s, fact_ids must include, for every pooled analysis, its %s fact IDs;",
         "the evidence_quote must be copied from the frozen R/38 results text."),id,paste(required_metrics[[id]],collapse=", ")),sep="\n")

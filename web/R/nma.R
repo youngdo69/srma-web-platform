@@ -807,9 +807,12 @@ web_nma_manuscript_freeze <- function(con, settings, actor, project_id, evidence
     web_assert(identical(checks$text_sha256, files[["nma_report_text.md"]]$sha256) && identical(checks$numbers$status, "PASS") &&
       identical(checks$nma_id, x$nma_id) && !any(vapply(checks$qc_section6, function(q) identical(q$status, "FAIL"), logical(1))),
       "The network report did not pass its own checks. Prepare it again (Network analysis, step 6).", "USER_ACTION_REQUIRED")
+    # Geometry of the analysed studies, for the statistical methods register.
+    g <- web_nma_geometry(web_nma_designs_from_studies(utils::read.csv(file.path(root, files[["nma_studies.csv"]]$path),
+      check.names = FALSE, stringsAsFactors = FALSE, na.strings = "")))
     out[[id]] <- list(version_id = id, nma_id = x$nma_id, label = web_nma_manuscript_label(x$plan), plan = x$plan,
       result = x$result[c("status", "R", "packages", "warnings")], result_review = x$result_review,
-      report_job_id = job, files = files)
+      report_job_id = job, files = files, geometry = list(class = g$class, loops = g$loops, inconsistency_df = g$inconsistency_df))
   }
   out
 }

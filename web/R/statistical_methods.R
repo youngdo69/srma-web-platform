@@ -69,7 +69,8 @@ web_stat_report <- function(x,evidence,profiles,protocol,verified_analyses=chara
   }
   narrative<-"NARRATIVE_SWIM" %in% profiles
   pairwise<-"PAIRWISE_META" %in% profiles
-  if(!length(profiles) || !all(profiles %in% c("NARRATIVE_SWIM","PAIRWISE_META")))gap("synthesis","approved_supported_route")
+  network<-"NMA" %in% profiles
+  if(!length(profiles) || !all(profiles %in% c("NARRATIVE_SWIM","PAIRWISE_META","NMA")))gap("synthesis","approved_supported_route")
   if(narrative) {
     plan<-evidence$synthesis_plan
     sets<-evidence$synthesis_execution$sets
@@ -106,6 +107,29 @@ web_stat_report <- function(x,evidence,profiles,protocol,verified_analyses=chara
   ids<-names(s$analyses)
   if(pairwise && (!length(ids) || !setequal(ids,verified_analyses)))gap("pairwise","approved_executions")
   if(!pairwise && length(ids))gap("synthesis","unexpected_quantitative_execution")
+  # Approved network meta-analyses frozen in the manuscript plan (plan §18): the
+  # methods their number-traced report states, bound to the approved result.
+  if(network && !length(s$networks))gap("network","approved_networks")
+  if(!network && length(s$networks))gap("synthesis","unexpected_network_execution")
+  for(id in names(s$networks)) {
+    n<-s$networks[[id]];p<-n$plan;r<-n$result
+    proof<-list(network_version=id,nma_id=n$nma_id,report_job_id=n$report_job_id,
+      result_sha256=web_c2_hash(r),approval=n$result_review$gate_id)
+    tau<-c(REML="restricted maximum likelihood",DL="the DerSimonian-Laird method",ML="maximum likelihood")[web_stat_text(p$method_tau)]
+    if(!identical(r$status,"PASS") || !nzchar(web_stat_text(proof$approval)) || is.na(tau) ||
+       !nzchar(web_stat_text(r$packages$netmeta)) || !nzchar(web_stat_text(r$R)) || !is.list(n$geometry)) {
+      gap(id,"network_result_binding");next
+    }
+    add(id,"network_model",paste0("A frequentist network meta-analysis with a random-effects model was performed for ",p$outcome,
+      " at ",p$timepoint,". The between-study variance was estimated with ",tau," and assumed to be common to all comparisons."),proof)
+    add(id,"network_software",paste0("The network models were fitted with the netmeta package (version ",r$packages$netmeta,") in ",r$R,"."),proof)
+    add(id,"network_inconsistency",if(identical(n$geometry$class,"CLOSED_LOOPS"))
+      paste("Global inconsistency was assessed with the design-by-treatment interaction test, and local inconsistency by",
+        "separating direct and indirect evidence for each comparison.") else
+      paste("Because different studies formed no closed loops, inconsistency between direct and indirect evidence could not",
+        "be assessed, and the indirect comparisons rest on the transitivity assumption."),c(proof,list(geometry=n$geometry$class)))
+    add(id,"network_ranking","Treatments were ranked by P-scores, which were interpreted together with the estimates and their confidence intervals.",proof)
+  }
   for(id in intersect(ids,verified_analyses)) {
     a<-s$analyses[[id]]
     p<-a$plan
@@ -238,7 +262,10 @@ web_stat_report <- function(x,evidence,profiles,protocol,verified_analyses=chara
 }
 
 web_stat_methods_prose <- function(report) {
-  prose<-paste(unique(vapply(report$records,`[[`,character(1),"text")),collapse="\n\n")
+  # Network methods are written by the network section of the manuscript; R/40
+  # still checks each of their records against the Methods.
+  records<-Filter(function(r)!startsWith(as.character(r$field),"network_"),report$records)
+  prose<-paste(unique(vapply(records,`[[`,character(1),"text")),collapse="\n\n")
   if(!identical(report$status,"PASS"))paste(prose,
     "[AUTHOR REQUIRED: complete the statistical methods evidence for the selected analyses.]",sep="\n\n") else prose
 }

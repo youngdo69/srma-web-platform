@@ -1962,7 +1962,7 @@ web_c2_9b_title <- function(x) {
     title<-paste0(title,": a systematic review")
   if(identical(route,"QUANTITATIVE") &&
      !grepl("meta[- ]analysis",title,ignore.case=TRUE))
-    title<-paste0(title,if(length(x$source$networks) && !length(x$source$analyses))" and network meta-analysis" else " and meta-analysis")
+    title<-paste0(title,if(length(x$source$networks))" and network meta-analysis" else " and meta-analysis")
   title
 }
 web_c2_9b_methods <- function(x,narrative=TRUE,original="",extraction_plan=NULL,search_record=NULL) {

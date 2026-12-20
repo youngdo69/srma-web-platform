@@ -17,7 +17,7 @@ web_r40_approval_parent <- function(con,request,pid,vid,x) {
 web_r40_semantic_rules <- function(rules) {
   ids<-c("STUDY_AND_PARTICIPANT_COUNTS","METHODS_PROTOCOL","STATISTICAL_METHODS_REPORTING","NARRATIVE_STUDY_RESULTS","NARRATIVE_INTERPRETATION",
     "PAIRWISE_STUDY_COUNTS","PAIRWISE_ESTIMATES_CI","PAIRWISE_ADDITIONAL_ANALYSES","PAIRWISE_ARTIFACT_NUMERICS",
-    "PAIRWISE_DIRECTION","MIXED_CONSISTENCY")
+    "PAIRWISE_DIRECTION","MIXED_CONSISTENCY",setdiff(names(web_r40_network_rules()),"NMA_PRISMA"))
   Filter(function(r)r$applicability=="REQUIRED",rules[intersect(ids,names(rules))])
 }
 
@@ -156,7 +156,8 @@ web_r40_execution_complete <- function(rules,native) {
   release_only<-c("INPUT_HUMAN_CONFIRMATION","PRISMA_SELECTION","REFERENCE_APPROVAL","ROB_APPROVAL","GRADE_APPROVAL")
   required<-Filter(function(r)r$applicability=="REQUIRED",rules[setdiff(names(rules),release_only)])
   length(required)>0L && all(vapply(required,function(r)identical(r$result,"PASS"),logical(1))) &&
-    identical(native$state,"COMPLETE") && identical(native$canonical$overall_status,"PASS_READY_FOR_SUBMISSION_FORMATTING") &&
+    identical(native$state,"COMPLETE") && (identical(native$canonical$overall_status,"PASS_READY_FOR_SUBMISSION_FORMATTING") ||
+      identical(native$route,"WEB_NETWORK") && identical(native$canonical$overall_status,"NETWORK_WEB_CHECKS_PASS")) &&
     isTRUE(native$canonical$deterministic_pass) && isTRUE(native$canonical$semantic_pass)
 }
 
