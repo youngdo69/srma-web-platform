@@ -409,7 +409,7 @@ web_c2_prepare_ai <- function(con,settings,actor,project_id,version_id,section) 
  if(!methods_plan)web_c2_plan_gate(con,project_id,x)
  web_assert(methods_plan || (section %in% web_c2_sections() && x$stage %in% c("DRAFT","HUMAN_EDITED","REVIEW_REQUIRED")),"Select an editable section.")
  web_assert(nzchar(Sys.getenv("OPENAI_API_KEY")),"AI drafting is unavailable; enter Human-authored sections or ask the operator to configure credentials.","PROVIDER_UNAVAILABLE")
- x$generation<-list(section=section,source_sha256=x$source_sha256,model=Sys.getenv("SRMA_MANUSCRIPT_MODEL","gpt-5.6"),provider="OpenAI",template="web-manuscript-section-v1");x$stage<-"DRAFT";x$docx<-NULL
+ x$generation<-list(section=section,source_sha256=x$source_sha256,model=web_c2_ai_config()$model,reasoning_effort=web_c2_ai_config()$effort,provider="OpenAI",template="web-manuscript-section-v1");x$stage<-"DRAFT";x$docx<-NULL
  if(methods_plan)x$generation$return_stage<-"PLAN"
  web_c2_mutate(con,settings,actor,project_id,version_id,c,x)
 }
@@ -1562,6 +1562,65 @@ web_c2_ref_citation_summary <- function(x) {
 # RC28.25.8E: Private, source-bound retry checkpoints.  The worker stores only
 # validated draft text, never credentials or provider request/response logs.
 # Cache is OUTSIDE the scientific engine, workspace and approved Web sources.
+# Manuscript drafting AI (PM decision 2026-12-20): model and reasoning effort are
+# operator settings, sent with every drafting request; what the provider actually
+# used is recorded with the manuscript. The canonical R/39 helper is not changed:
+# this Web caller has the same signature and output.
+web_c2_ai_config <- function() {
+  model<-trimws(Sys.getenv("SRMA_MANUSCRIPT_MODEL",unset="gpt-6.3-astra"))
+  if(!nzchar(model))model<-"gpt-6.3-astra"
+  effort<-tolower(trimws(Sys.getenv("SRMA_MANUSCRIPT_REASONING_EFFORT",unset="xhigh")))
+  if(!nzchar(effort))effort<-"xhigh"
+  web_assert(grepl("^[A-Za-z0-9._-]+$",model),"Invalid manuscript model name.","VALIDATION_FAILED")
+  web_assert(effort %in% c("low","medium","high","xhigh"),
+    "Manuscript reasoning effort must be low, medium, high or xhigh.","VALIDATION_FAILED")
+  list(model=model,effort=effort)
+}
+# Reasoning tokens count against max_output_tokens, so the section budget gets
+# extra room; otherwise a long reasoning pass could leave no text.
+web_c2_ai_headroom <- function(effort) c(low=4000L,medium=12000L,high=32000L,xhigh=64000L)[[effort]]
+web_c2_ai_payload <- function(ai,system_prompt,user_prompt,max_output_tokens) {
+  msg<-function(role,text)list(role=role,content=list(list(type="input_text",text=text)))
+  list(model=ai$model,input=list(msg("system",system_prompt),msg("user",user_prompt)),
+    reasoning=list(effort=ai$effort),
+    max_output_tokens=as.integer(max_output_tokens)+web_c2_ai_headroom(ai$effort))
+}
+web_c2_ai_call_record <- function(label,ai,json) {
+  u<-json$usage
+  num<-function(v)if(is.numeric(v) && length(v)==1L)as.integer(v) else NA_integer_
+  list(label=label,requested_model=ai$model,model=as.character(json$model %||b2% ""),
+    reasoning_effort=ai$effort,status=as.character(json$status %||b2% ""),
+    input_tokens=num(u$input_tokens),output_tokens=num(u$output_tokens),
+    reasoning_tokens=num(u$output_tokens_details$reasoning_tokens))
+}
+web_c2_ai_bind <- function(e,ai) {
+  e$model_name<-ai$model;e$reasoning_effort<-ai$effort
+  log<-new.env(parent=emptyenv());log$calls<-list();e$ai_log<-log
+  e$call_openai<-function(system_prompt,user_prompt,raw_name,max_output_tokens=12000L) {
+    response<-httr2::request("https://api.openai.com/v1/responses") |>
+      httr2::req_headers(Authorization=paste("Bearer",e$openai_api_key),`Content-Type`="application/json") |>
+      httr2::req_body_json(web_c2_ai_payload(ai,system_prompt,user_prompt,max_output_tokens),auto_unbox=TRUE) |>
+      httr2::req_retry(max_tries=3) |> httr2::req_timeout(seconds=900) |> httr2::req_perform()
+    json<-httr2::resp_body_json(response,simplifyVector=FALSE)
+    jsonlite::write_json(json,file.path(e$raw_root,paste0(raw_name,".json")),pretty=TRUE,auto_unbox=TRUE,null="null")
+    record<-web_c2_ai_call_record(raw_name,ai,json)
+    log$calls[[length(log$calls)+1L]]<-record
+    if(identical(record$status,"incomplete"))stop("The AI stopped before finishing the ",raw_name,
+      " section (",as.character(json$incomplete_details$reason %||b2% "limit"),").",call.=FALSE)
+    text<-e$extract_response_text(json)
+    if(!nzchar(trimws(text)))stop("OpenAI response contained no usable output text for: ",raw_name,call.=FALSE)
+    text
+  }
+  e
+}
+web_c2_ai_summary <- function(e) {
+  calls<-if(is.environment(e$ai_log))e$ai_log$calls else list()
+  total<-function(k)sum(vapply(calls,function(r)as.integer(r[[k]] %||b2% NA_integer_),integer(1)),na.rm=TRUE)
+  list(requested_model=e$model_name,reasoning_effort=e$reasoning_effort %||b2% "",
+    models_used=as.list(unique(vapply(calls,function(r)as.character(r$model),character(1)))),
+    calls=calls,input_tokens=total("input_tokens"),output_tokens=total("output_tokens"),
+    reasoning_tokens=total("reasoning_tokens"))
+}
 web_c2_8e_cache_dir <- function(x, engine, model) {
   root <- Sys.getenv("SRMA_WEB_DATA", unset="")
   if(!nzchar(root)) root <- tools::R_user_dir("srma-web", "data")
@@ -1598,16 +1657,20 @@ web_c2_8e_cached_section <- function(cache_dir,label,prompt,context,e,engine,max
      is.character(old$text) && length(old$text)==1L &&
      identical(old$text_sha256,digest::digest(old$text,algo="sha256",serialize=FALSE))) {
     web_c2_text(old$text,engine)
+    if(is.environment(e$ai_log) && is.list(old$ai))
+      e$ai_log$calls[[length(e$ai_log$calls)+1L]]<-c(old$ai,list(cached=TRUE))
     return(old$text)
   }
   draft <- e$call_openai(prompt,context,label,max_output_tokens=as.integer(max_tokens))
+  ai_record <- if(is.environment(e$ai_log) && length(e$ai_log$calls))
+    e$ai_log$calls[[length(e$ai_log$calls)]] else NULL
   draft <- trimws(gsub("^```[[:alnum:]_-]*|```$","",trimws(draft),perl=TRUE))
   web_c2_text(draft,engine)
   web_assert(nzchar(draft),"AI returned an empty manuscript section.",
     "DOCUMENT_GENERATION_FAILED")
   # Save only a complete, validated text response. Atomic new-file creation.
   record <- list(prompt_sha256=prompt_sha,
-    text_sha256=digest::digest(draft,algo="sha256",serialize=FALSE),text=draft)
+    text_sha256=digest::digest(draft,algo="sha256",serialize=FALSE),text=draft,ai=ai_record)
   tmp <- tempfile(".section-",tmpdir=cache_dir,fileext=".json")
   on.exit(unlink(tmp),add=TRUE)
   jsonlite::write_json(record,tmp,auto_unbox=TRUE,null="null",pretty=FALSE)
@@ -2561,8 +2624,8 @@ web_c2_auto_draft <- function(x, engine, out, job_id="", scientific_library="", 
     "PROVIDER_UNAVAILABLE")
   e <- web_c2_defs(engine,39)
   n <- web_c2_defs(engine,40)
-  e$model_name <- Sys.getenv("SRMA_MANUSCRIPT_MODEL",unset="gpt-5.6")
   e$openai_api_key <- Sys.getenv("OPENAI_API_KEY")
+  e <- web_c2_ai_bind(e,web_c2_ai_config())
   private <- tempfile("srma-automanuscript-raw-")
   dir.create(private,mode="0700")
   on.exit(unlink(private,recursive=TRUE,force=TRUE),add=TRUE)
@@ -2620,7 +2683,7 @@ web_c2_auto_draft <- function(x, engine, out, job_id="", scientific_library="", 
     "Do not include a heading, numbered reference list, code fence, or commentary.",
     "Use ordinary paragraphs. Mark author-required information explicitly if unavailable.")
   if(is.list(nma))base_rules<-paste(base_rules,web_nma_manuscript_rules())
-  cache <- web_c2_8e_cache_dir(x,engine,e$model_name)
+  cache <- web_c2_8e_cache_dir(x,engine,paste0(e$model_name,"@",e$reasoning_effort))
   progress<-function(phase,message,cov=NULL,round=NULL)
     web_c2_8g_progress_write(job_id,phase,message,
       if(is.null(cov))NULL else web_c2_8g_progress_coverage(cov,limits),round)
@@ -2851,7 +2914,8 @@ web_c2_auto_draft <- function(x, engine, out, job_id="", scientific_library="", 
     additional_verified_count=length(extra$records),
     expansion_method="BOUNDED_DISCUSSION_FIRST_WITH_OPTIONAL_OLDER_PUBMED",
     publication_9b=publication_qc,
-    numeric_source_preflight=numeric_precheck)
+    numeric_source_preflight=numeric_precheck,
+    ai_generation=web_c2_ai_summary(e))
   list(text=doc_text,citations=numbers,legends=labels,blocks=blocks,qc=qc,
     verification=list(base_library_sha256=x$reference_sha256,
       supplementary=extra,all_records=refs))

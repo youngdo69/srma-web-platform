@@ -14,7 +14,8 @@ web_c2_canonical <- function(request,config,paths,root,input_manifest) {
   result<-web_refresh_render(root,out,x,result,engine)
  } else if(request$action=="generate_manuscript_section") {
   web_assert(nzchar(Sys.getenv("OPENAI_API_KEY")),"AI unavailable; use Human entry.","PROVIDER_UNAVAILABLE")
-  e<-web_c2_defs(engine,39);e$model_name<-x$generation$model;e$openai_api_key<-Sys.getenv("OPENAI_API_KEY")
+  e<-web_c2_defs(engine,39);e$openai_api_key<-Sys.getenv("OPENAI_API_KEY")
+  e<-web_c2_ai_bind(e,list(model=x$generation$model,effort=x$generation$reasoning_effort %||b2% web_c2_ai_config()$effort))
   # Canonical API helper writes raw responses only to private temporary space, destroyed on exit.
   private<-tempfile("manuscript-provider-");dir.create(private,mode="0700");on.exit(unlink(private,recursive=TRUE),add=TRUE);e$raw_root<-private
   k<-x$generation$section
