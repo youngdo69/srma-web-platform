@@ -1239,8 +1239,18 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      English. Tests: new ui_language PASS; standard 9, nma_r40 and
      nma_ui_plain_language PASS; b1_ui, b1_review_ui, b1_pipeline_ui, c2_ui,
      c3_ui, manuscript_revision and b1_security fail identically without this
-     change (pre-existing). Next valid task: the approved final R/40 check on
-     Version 71, then the merge into main.
+     change (pre-existing).
+  82. Final R/40 check of the NMA pilot (2026-12-20). The first final run
+     (job 6946aff0) passed every content rule but was not recorded as
+     complete: the receipt did not carry the executed NMA_PRISMA check
+     (fixed generically in f007e35, test in nma_r40). The re-run (job
+     ff504021, Version 71, flex, USD 0.106) is complete: 25 PASS, no FAIL;
+     the 8 non-applicable pairwise/R38/R39 rules are NOT_ASSESSED by design,
+     and the Human release approvals (author approval, PRISMA selection,
+     references, certainty) are pending. Author approval is now open in
+     the Manuscript page. R/40 cost on the pilot: about USD 0.82.
+     The toolkit is merged into main as its final version.
+     Next valid task: the Human release approvals of the pilot (PM).
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.

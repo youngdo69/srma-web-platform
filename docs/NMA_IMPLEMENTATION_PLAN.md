@@ -752,3 +752,14 @@ The PM asked for an English/Korean mode before the final check. Korean mode tran
 - `web/ui/i18n_ko.json` holds the Korean dictionary: exact texts, patterns for sentences with numbers or names, and phrase fragments.
 - Test: `web/tests/ui_language.R`.
 
+### 18.11 Final R/40 check (2026-12-20)
+
+The first final run of Version 71 passed every content rule, but it was not recorded as complete. The reason: NMA_PRISMA is deterministic, not a semantic rule, so the receipt never copied its executed result. `web_r40_proof_rule_ids` now carries a required NMA_PRISMA over (commit f007e35). A check is bound to the Web code fingerprint, so the fix needed one re-run.
+
+Re-run (job ff504021, flex, USD 0.106):
+- 25 rules PASS and none FAIL. This includes METHODS_PROTOCOL, NMA_TRANSITIVITY and CROSS_SECTION_SEMANTICS.
+- The pairwise, R/38 and R/39 rules do not apply to a network-only manuscript.
+- The release approvals (author, PRISMA selection, references, certainty) wait for the Human.
+- Author approval is open.
+- Total R/40 cost on the pilot is about USD 0.82.
+
