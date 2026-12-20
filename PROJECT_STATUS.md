@@ -1141,6 +1141,17 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      manuscript), then one more paid check (about USD 1), then the human
      steps, author approval, Final QC and export. Known open item: the
      Protocol & Certainty screen still keys prior GRADE by analysis version.
+  75. Discussion corrected (2026-12-20, PI decision: correct and stop, no
+     paid re-check). In the app (Revise manuscript, Wording, entered by Claude
+     (AI) on behalf of the PI) the ketoacidosis sentence now reads:
+     "Ketoacidosis was reported in two studies with few events (1/392 versus
+     0/392 in a randomized trial [14] and 2/117 versus 0/392 in an
+     observational cohort [18]), which did not permit quantitative synthesis;
+     these sparse data cannot establish safety." Version 461
+     (bd3113424e280edcabcdd1e18be78b98) holds the new Word file; the old
+     sentence is gone. R/40 for Version 461 has not been run (PI decision).
+     Next: the PM approves the Phase 7 plan (docs/NMA_IMPLEMENTATION_PLAN.md
+     §18: NMA in the main manuscript, R/40 NMA rules, network geometry).
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.
