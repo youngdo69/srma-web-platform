@@ -3597,6 +3597,8 @@ web_c2_9e_append_endmatter <- function(doc,assets,e) {
       note<-web_c2_9e_abbrev_note(panels[[k]],title,defined)
       if(nzchar(note))doc<-officer::body_add_par(doc,note,style=e$style_map$normal)
     }
+    # A table's own reading note (for example, how to read a league table).
+    if(nzchar(web_c2_9b_one(tab$note)))doc<-officer::body_add_par(doc,web_c2_9b_one(tab$note),style=e$style_map$normal)
   }
   doc<-officer::body_add_break(doc)
   doc<-officer::body_add_par(doc,"Figures",style=e$style_map$heading1)
@@ -3690,6 +3692,7 @@ web_c2_9cd_insert_assets <- function(doc,assets,e) {
   for(tab in assets$tables) {
     doc<-officer::body_add_par(doc,tab$title,style=e$style_map$heading2)
     doc<-flextable::body_add_flextable(doc,web_c2_9cd_word_table(tab$data))
+    if(nzchar(web_c2_9b_one(tab$note)))doc<-officer::body_add_par(doc,web_c2_9b_one(tab$note),style=e$style_map$normal)
     doc<-officer::body_add_par(doc,paste0("Source: ",tab$origin,". NR = not reported or not verified."),
       style=e$style_map$normal)
   }

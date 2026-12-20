@@ -59,5 +59,8 @@ nma_check_exact <- function(run, nm, ref, tol = 1e-10) {
   tr <- nma_table(run, "treatments_and_ranking")
   rk <- netrank(nm, small.values = nm$small.values)$ranking.random
   stopifnot(isTRUE(all.equal(tr$p_score, unname(rk[tr$treatment]), tolerance = tol)))
+  # Study-level forest plot of the directly compared pairs (with the study data).
+  figs <- file.path(run$out, "figures", paste0("nma_forest_direct.", c("pdf", "png")))
+  stopifnot(all(file.exists(figs)), all(file.info(figs)$size > 0))
   invisible(TRUE)
 }

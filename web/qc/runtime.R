@@ -307,7 +307,18 @@ srma_qc_child_library_env <- function(script,app_script,app_libs,
   inherited
 }
 
-srma_qc_ai <- function(x,doc_text,policy,project_id,version_number,engine) {
+# Approved network facts of a manuscript that reports network meta-analyses:
+# the same checksum-verified fact lines the numbers check (R/40) reads.
+srma_qc_network_facts <- function(con,settings,pid,vid,x) {
+  if(!length(x$source$networks))return(NULL)
+  tryCatch({
+    v<-web_query(con,"SELECT snapshot_locator FROM project_versions WHERE id=?v AND project_id=?p",v=vid,p=pid)
+    if(nrow(v)!=1L)return(NULL)
+    root<-web_inside(file.path(settings$data_root,v$snapshot_locator[[1L]]),settings$data_root)
+    web_nma_dossier_facts(root,x,settings$engine_root)$lines
+  },error=function(e){message("[SRMA QC network facts] ",conditionMessage(e));NULL})
+}
+srma_qc_ai <- function(x,doc_text,policy,project_id,version_number,engine,network_facts=NULL) {
   # The scientific child receives full, verified policy as SYSTEM instruction.
   # No DB / Evidence writes and no credential serialized in a request.
   if(!nzchar(trimws(doc_text)))stop("QC_TEXT_NOT_ASSESSED: DOCX text unavailable; no AI call.")
@@ -328,7 +339,13 @@ srma_qc_ai <- function(x,doc_text,policy,project_id,version_number,engine) {
     expected_study_inclusion=x$source$final_study_selection,
     human_selection=x$source$narrative$human_final_selection,
     study_artifacts=x$source$artifacts,
-    approved_production_qc=x$production$qc)
+    approved_production_qc=x$production$qc,
+    registration_decision=x$source$registration_record,
+    protocol_amendment=x$source$protocol_amendment,
+    statistical_methods=x$source$statistical_methods,
+    approved_networks=lapply(x$source$networks,function(n)n[setdiff(names(n),"files")]),
+    approved_network_facts=if(length(x$source$networks)) (if(length(network_facts)) network_facts else
+      "Approved network facts could not be read for this check."))
   # Preserve the immutable source; only an ephemeral AI input copy is masked.
   # Manuscript content with a private pattern requires author review, not silent edits.
   if(grepl(srma_qc_private_pattern,doc_text,perl=TRUE))
@@ -2326,7 +2343,8 @@ srma_qc_attach <- function(input,output,session,request,settings,con) {
           }
           if(is.null(ai)) {
             try(web_provider_ready(settings),silent=TRUE)
-            ai<-tryCatch(srma_qc_ai(x,text,policy,pid,number,settings$engine_root),error=function(e)e)
+            ai<-tryCatch(srma_qc_ai(x,text,policy,pid,number,settings$engine_root,
+              srma_qc_network_facts(con,settings,pid,vid,x)),error=function(e)e)
             if(inherits(ai,"error")) {
               notice<-srma_qc_safe_error(ai);ai<-NULL
             } else {

@@ -44,6 +44,10 @@
 #           treatment ("." when no study compared them directly)
 #       figures/nma_network_graph.{pdf,png}
 #       figures/nma_forest_vs_reference.{pdf,png}
+#       figures/nma_forest_direct.{pdf,png}: study-level forest plot of each
+#         directly compared pair, with the study data (events and totals,
+#         means, SDs and totals, or the reported effect and its SE) and the
+#         direct and network estimates of that pair from this model
 #       nma_result_summary.json   (status, inputs, versions, file hashes)
 #       nma_execution_summary.csv (status, plain message)
 #   results/logs/network_meta_analysis_report.txt
@@ -177,6 +181,7 @@ run <- function() {
       problem(sprintf("Treatment names cannot contain \":\" (found \"%s\").", x[grepl(":", x, fixed = TRUE)][1]))
   }
   arm_n <- data.frame(study_id = character(), treatment = character(), n = numeric(), stringsAsFactors = FALSE)
+  arm_values <- NULL
   pieces <- list()
   arm_pairwise <- NULL
   warnings <- character()
@@ -216,6 +221,7 @@ run <- function() {
         "the number of events must be a whole number between 0 and the number of participants")
       if (!binary) first_bad(a$sd <= 0, "the standard deviation must be above 0")
       arm_n <- a[c("study_id", "treatment", "n")]
+      arm_values <- a[c("study_id", "treatment", vals)]
       ids <- unique(a$study_id)
       split_arms <- split(a, factor(a$study_id, levels = ids))
       k <- max(vapply(split_arms, nrow, integer(1)))
@@ -442,6 +448,51 @@ run <- function() {
   draw(file.path(fig_dir, "nma_forest_vs_reference"), 8, max(2.5, 1 + .35 * nm$n), function()
     meta::forest(nm, pooled = "random", reference.group = ref, drop.reference.group = TRUE,
       smlab = sprintf("Random effects, vs %s", ref)))
+  # Study-level forest plot of each directly compared pair "A vs B" (netsplit
+  # order). Study rows show the study data and the study effect of A vs B; the
+  # two summary rows are this model's direct and network estimates of A vs B.
+  # No pairwise pooling: nothing here is a number the tables do not hold.
+  pairs <- ns$comparison[is.finite(ns$k) & ns$k > 0]
+  cols <- if (!is.null(pieces$con) || is.null(arm_values)) "effect" else if (binary) "binary" else "continuous"
+  arm_cell <- function(id, t, v) { r <- arm_values$study_id == id & arm_values$treatment == t
+    if (any(r)) arm_values[[v]][r][1] else NA_real_ }
+  rows <- list()
+  for (cmp in pairs) {
+    ab <- strsplit(cmp, ":", fixed = TRUE)[[1]]; A <- ab[1]; B <- ab[2]
+    st_rows <- pw[(pw$treat1 == A & pw$treat2 == B) | (pw$treat1 == B & pw$treat2 == A), , drop = FALSE]
+    st_rows <- st_rows[order(st_rows$studlab), , drop = FALSE]; sgn <- ifelse(st_rows$treat1 == A, 1, -1)
+    i <- match(cmp, ns$comparison)
+    blk <- data.frame(block = paste0(A, " (1) vs ", B, " (2)"), label = st_rows$studlab, TE = sgn * st_rows$TE,
+      seTE = st_rows$seTE, kind = "square", stringsAsFactors = FALSE)
+    for (v in setdiff(names(arm_values), c("study_id", "treatment"))) {
+      blk[[paste0(v, "_1")]] <- vapply(st_rows$studlab, arm_cell, numeric(1), t = A, v = v)
+      blk[[paste0(v, "_2")]] <- vapply(st_rows$studlab, arm_cell, numeric(1), t = B, v = v)
+    }
+    summ <- data.frame(block = blk$block[1], label = c("Direct estimate (network model)", "Network estimate"),
+      TE = c(ns$direct.random$TE[i], ns$random$TE[i]), seTE = c(ns$direct.random$seTE[i], ns$random$seTE[i]),
+      kind = "diamond", stringsAsFactors = FALSE)
+    for (v in setdiff(names(blk), names(summ))) summ[[v]] <- NA_real_
+    rows[[length(rows) + 1L]] <- rbind(blk, summ[names(blk)])
+  }
+  fd <- do.call(rbind, rows); rownames(fd) <- NULL
+  te_lab <- if (ratio) paste0("log", spec$effect_measure) else spec$effect_measure
+  lay <- switch(cols,
+    binary = list(c("studlab", "events_1", "n_1", "events_2", "n_2"), c("Study", "Events (1)", "Total (1)", "Events (2)", "Total (2)")),
+    continuous = list(c("studlab", "mean_1", "sd_1", "n_1", "mean_2", "sd_2", "n_2"),
+      c("Study", "Mean (1)", "SD (1)", "Total (1)", "Mean (2)", "SD (2)", "Total (2)")),
+    effect = list(c("studlab", "TE", "seTE"), c("Study", te_lab, paste0("SE(", te_lab, ")"))))
+  fm <- suppressWarnings(meta::metagen(TE = fd$TE, seTE = fd$seTE, studlab = fd$label, data = fd, sm = spec$effect_measure,
+    subgroup = fd$block, common = FALSE, random = FALSE, overall = FALSE, overall.hetstat = FALSE,
+    test.subgroup = FALSE, print.subgroup.name = FALSE, level = level))
+  # Which side favours treatment (1) follows the recorded outcome direction.
+  fav <- if (spec$small_values == "GOOD") c("Favours (1)", "Favours (2)") else c("Favours (2)", "Favours (1)")
+  colour <- ifelse(fd$kind == "square", "#F4A6B4", ifelse(fd$label == "Network estimate", "#2BB34A", "grey75"))
+  draw(file.path(fig_dir, "nma_forest_direct"), max(10, 6.5 + 0.9 * length(lay[[1]])), 1.4 + .3 * (nrow(fd) + 2 * length(pairs)), function()
+    meta::forest(fm, leftcols = lay[[1]], leftlabs = lay[[2]], rightcols = c("effect", "ci"),
+      rightlabs = c(spec$effect_measure, sprintf("%g%%-CI", 100 * level)), type.study = fd$kind, weight.study = "same",
+      col.square = colour, col.square.lines = ifelse(fd$kind == "square", "#E07A8E", "black"), col.study = "black",
+      digits = 2, digits.se = 3, digits.mean = 2, digits.sd = 2, smlab = "", label.left = fav[1], label.right = fav[2],
+      hetstat = FALSE, fontsize = 9, new = TRUE))
 
   # ---------- 8. Summary ----------
   files <- list.files(out_dir, recursive = TRUE, full.names = TRUE)

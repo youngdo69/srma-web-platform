@@ -62,7 +62,28 @@ web_nma_report_derived <- function(tables) {
 web_nma_report_geometry <- function(tables) web_nma_geometry(web_nma_designs_from_studies(tables$studies), tables$direct_indirect)
 
 # Cross-references the text may use: the report's own table and figure labels.
-web_nma_report_labels <- function() c(paste("Table", 1:5), paste("Figure", 1:2), paste0("Supplementary Table S", 1:6))
+web_nma_report_labels <- function() c(paste("Table", 1:5), paste("Figure", 1:3), paste0("Supplementary Table S", 1:6))
+
+# The study-level forest plot of the directly compared pairs (R/27N); runs
+# approved before it existed do not have it.
+web_nma_direct_figure <- "results/network_meta_analysis/figures/nma_forest_direct.png"
+web_nma_has_direct_figure <- function(packet) !is.null(packet$result$output_hashes[[web_nma_direct_figure]])
+# Treatment grouping recorded in the plan: which treatments combine or rename
+# reported arm names, and whether each of those has a recorded reason.
+web_nma_grouping <- function(p) {
+  d <- web_nma_ui_frame_rows(p$dictionary)
+  if (!nrow(d)) return(list(any = FALSE, reasons = TRUE, dict = d))
+  changed <- unique(d$treatment[trimws(d$arm_label) != trimws(d$treatment)])
+  why <- vapply(changed, function(t) any(nzchar(trimws(d$rationale[d$treatment == t]))), logical(1))
+  list(any = length(changed) > 0L, changed = changed, reasons = all(why), dict = d)
+}
+# Notes printed under the league and heterogeneity tables.
+web_nma_league_note <- function(p) paste0("Below the diagonal: network estimate (", p$effect_measure,
+  ", 95% CI) of the column treatment versus the row treatment. Above the diagonal: direct estimate of the row treatment versus",
+  " the column treatment from the studies that compared them head to head; an empty cell means no study compared them directly.")
+web_nma_hetero_note <- function() paste("The design-by-treatment test is the random-effects interaction model.",
+  "Within-designs and between-designs Q are the common-effect decomposition of the total Q (total = within + between),",
+  "so they are not on the same scale as the random-effects test.")
 
 web_nma_measure_name <- function(m) c(OR = "odds ratio", RR = "risk ratio", MD = "mean difference",
   SMD = "standardised mean difference", HR = "hazard ratio")[[m]]
@@ -116,8 +137,12 @@ web_nma_report_text <- function(packet, tables) {
     web_nma_measure_name(m), "s with "); w$p("confidence_level", "level"); w$t("% confidence intervals")
   if (identical(p$outcome_type, "BINARY")) { w$t("; for studies with zero events in an arm, "); w$p("zero_event_increment", "plain")
     w$t(" was added to each cell of that study") }
-  w$t(". Each treatment (network node) and the reported arm names it includes are listed in "); w$r("Table 1")
-  w$t("; groupings and renamings were decided by the review team with a recorded reason. Transitivity was assessed by comparing",
+  grp <- web_nma_grouping(p)
+  if (grp$any) { w$t(". Each treatment (network node) and the reported arm names it includes are listed in "); w$r("Table 1")
+    w$t("; groupings and renamings were decided by the review team", if (grp$reasons) " with a recorded reason" else "", ".")
+  } else { w$t(". The treatments (network nodes) are listed in "); w$r("Table 1")
+    w$t("; arm names were used as recorded in the extracted data, without further grouping or renaming.") }
+  w$t(" Transitivity was assessed by comparing",
     " study characteristics across comparisons ("); w$r("Supplementary Table S1"); w$t("); the review team judged the studies ",
     if (identical(p$transitivity, "SIMILAR")) "similar enough to compare indirectly" else
       "to raise some concerns about indirect comparisons, which are therefore read with caution", " (")
@@ -138,6 +163,8 @@ web_nma_report_text <- function(packet, tables) {
     " left out because it had no usable data for this outcome") }
   if (D$participants > 0) { w$t(". Studies with arm-level data included "); w$d("participants"); w$t(" participants")
     if (D$studies_without_arm_counts > 0) w$t(" (studies that reported only effect estimates are not counted)") }
+  if (web_nma_has_direct_figure(packet)) { w$t(". The study data and the direct and network estimates of each directly compared pair are shown in ")
+    w$r("Figure 3") }
   w$t(". Compared with "); w$s(ref, "treatment"); w$t(" ("); w$r("Table 2"); w$t(", "); w$r("Figure 2"); w$t("):")
   for (i in seq_len(nrow(est))) {
     w$t(if (i == 1L) " " else "; "); w$s(est$treatment[[i]], "treatment"); w$t(", ", m, " ")
@@ -291,12 +318,15 @@ web_nma_png_size <- function(path) {
 web_nma_report_display <- function(packet, tables, root) {
   p <- packet$plan; est <- tables$estimates_vs_reference; f2 <- function(v) vapply(v, web_nma_fmt, "", kind = "est")
   ci <- function(e, l, u) paste0(f2(e), " (", f2(l), " to ", f2(u), ")")
-  dict <- web_nma_ui_frame_rows(p$dictionary); trk <- tables$treatments_and_ranking
+  grp <- web_nma_grouping(p); dict <- grp$dict; trk <- tables$treatments_and_ranking
   nodes <- data.frame(Treatment = trk$treatment,
     `Reported as` = vapply(trk$treatment, function(t) paste(dict$arm_label[dict$treatment == t], collapse = "; "), ""),
     Studies = trk$studies, `Participants (arm data)` = trk$participants_from_arm_data,
-    `Reason for grouping or renaming` = vapply(trk$treatment, function(t) paste(unique(dict$rationale[dict$treatment == t & nzchar(dict$rationale)]), collapse = "; "), ""),
+    `Reason for grouping or renaming` = vapply(trk$treatment, function(t) if (!t %in% grp$changed) "Not grouped or renamed" else
+      paste(unique(dict$rationale[dict$treatment == t & nzchar(dict$rationale)]), collapse = "; "), ""),
     check.names = FALSE, stringsAsFactors = FALSE)
+  # Nothing grouped or renamed: the two columns would only repeat the names.
+  if (!grp$any) nodes <- nodes[c("Treatment", "Studies", "Participants (arm data)")]
   cert <- packet$result_review$certainty
   crt <- function(t, k) { h <- Filter(function(z) identical(z$treatment, t), cert); if (length(h)) as.character(h[[1]][[k]] %||b2% "") else "" }
   estimates <- data.frame(Treatment = est$treatment, `Compared with` = est$reference,
@@ -309,7 +339,8 @@ web_nma_report_display <- function(packet, tables, root) {
   league <- tables$league_table_display; league[is.na(league)] <- ""; league <- cbind(Treatment = names(league), league)
   h <- tables$heterogeneity_consistency
   hetero <- data.frame(Measure = c("Studies", "Treatments", "Designs", "Multi-arm studies", "Between-study variance (tau²)", "I²",
-    "Design-by-treatment Q (df)", "Design-by-treatment P", "Within-designs Q (df)", "Between-designs Q (df)"),
+    "Design-by-treatment Q (df), random effects", "Design-by-treatment P, random effects", "Within-designs Q (df), common effect",
+    "Between-designs Q (df), common effect"),
     Value = c(h$studies, h$treatments, h$designs, h$multi_arm_studies, web_nma_fmt(h$tau2, "tau2"), web_nma_fmt(h$i2, "percent"),
       paste0(web_nma_fmt(h$design_by_treatment_q, "stat"), " (", h$design_by_treatment_df, ")"),
       sub("^P [=<] ?", "", web_nma_fmt(h$design_by_treatment_p, "p")),
@@ -350,7 +381,7 @@ web_nma_report_display <- function(packet, tables, root) {
       strsplit(report_of(s), "; ", fixed = TRUE)[[1]]]), collapse = "; "), "") else "", check.names = FALSE, stringsAsFactors = FALSE)
   rob_studies <- if (length(rob_col)) st$study_id[nzchar(s2$`Risk of bias (overall)`)] else character()
   list(nodes = nodes, estimates = estimates, league = league, hetero = hetero, split = split, ranking = ranking, s1 = s1, s2 = s2,
-    rob_studies = rob_studies)
+    rob_studies = rob_studies, notes = list(league = web_nma_league_note(p), hetero = web_nma_hetero_note()))
 }
 web_nma_ui_frame_rows <- function(x) {
   if (is.data.frame(x)) return(x)
@@ -369,12 +400,13 @@ web_nma_report_docx <- function(path, title, text, disp, prisma, coverage, qc, f
     block <- trimws(block); if (!nzchar(block)) next
     doc <- if (startsWith(block, "## ")) para(doc, sub("^## ", "", block), "heading 2") else para(doc, block)
   }
-  tab <- function(doc, caption, d) { doc <- para(doc, caption, "heading 3"); flextable::body_add_flextable(doc, ft(d)) }
+  tab <- function(doc, caption, d, note = "") { doc <- para(doc, caption, "heading 3"); doc <- flextable::body_add_flextable(doc, ft(d))
+    if (nzchar(note)) para(doc, note) else doc }
   doc <- para(doc, "Tables", "heading 2")
   doc <- tab(doc, "Table 1. Treatments (network nodes)", disp$nodes)
   doc <- tab(doc, "Table 2. Estimates against the reference treatment, with certainty of evidence", disp$estimates)
-  doc <- tab(doc, "Table 3. League table (below the diagonal: column vs row treatment, network estimate; above: row vs column, head-to-head studies only)", disp$league)
-  doc <- tab(doc, "Table 4. Heterogeneity and inconsistency", disp$hetero)
+  doc <- tab(doc, "Table 3. League table of all treatment pairs", disp$league, disp$notes$league)
+  doc <- tab(doc, "Table 4. Heterogeneity and inconsistency", disp$hetero, disp$notes$hetero)
   doc <- tab(doc, "Table 5. Ranking by P-score (read with the estimates; not the probability of being best)", disp$ranking)
   doc <- para(doc, "Figures", "heading 2")
   for (k in seq_along(figures)) {
@@ -408,6 +440,8 @@ web_nma_report_build <- function(root, packet) {
   writeLines(enc2utf8(txt$text), file.path(out, "nma_report_text.md"), useBytes = TRUE)
   figures <- list("Figure 1. Network of treatments (line thickness: number of studies)" = file.path(root, "results/network_meta_analysis/figures/nma_network_graph.png"),
     "Figure 2. Estimates against the reference treatment" = file.path(root, "results/network_meta_analysis/figures/nma_forest_vs_reference.png"))
+  if (web_nma_has_direct_figure(packet)) figures[["Figure 3. Study data and estimates for each directly compared pair (1) vs (2); studies with more than two arms appear in each of their pairs"]] <-
+    file.path(root, web_nma_direct_figure)
   title <- paste0("Network meta-analysis: ", packet$plan$outcome, if (!web_nma_tp_in_outcome(packet$plan)) paste0(" (", packet$plan$timepoint, ")"))
   web_nma_report_docx(file.path(out, "nma_report.docx"), title, txt$text, disp, web_nma_prisma_items(), web_nma_ho_coverage(), qc, figures)
   sheets <- list(Treatments = disp$nodes, Estimates = disp$estimates, League = disp$league, Heterogeneity = disp$hetero, Ranking = disp$ranking,

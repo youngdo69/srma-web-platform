@@ -19,7 +19,7 @@ rehash <- function(r, rel) {  # simulate a consistent-looking but edited output
 
 r <- fresh()
 ok <- web_nma_numeric_contract(r$root)
-stopifnot(identical(ok$status, "PASS"), length(ok$output_sha256) == 13)
+stopifnot(identical(ok$status, "PASS"), length(ok$output_sha256) == 15)  # 9 tables + workbook + 3 figures (pdf, png)
 
 # An edited table is caught by its fingerprint.
 r <- fresh(); f <- file.path(r$out, "tables/nma_estimates_vs_reference.csv")
