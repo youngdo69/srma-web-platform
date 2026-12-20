@@ -77,7 +77,8 @@ web_nma_ui <- function() shiny::tabPanel(web_nma_page,
     shiny::uiOutput("nma_certainty"),
     shiny::checkboxInput("nma_result_confirm", "I checked the network, the warnings, the estimates and the consistency results", FALSE),
     shiny::textAreaInput("nma_result_reason", "Reason", rows = 2),
-    shiny::actionButton("nma_approve", "Approve results", class = "btn-primary")))),
+    shiny::actionButton("nma_approve", "Approve results", class = "btn-primary"),
+    shiny::uiOutput("nma_approve_msg")))),
   shiny::conditionalPanel("output.nma_mode == 'APPROVED'",
   srma_step(6, "Prepare the report",
     hint = paste("Writes the Methods and Results text, the tables, the figures and a reporting checklist as a Word file,",
@@ -401,8 +402,19 @@ web_nma_server <- function(input, output, session, request, safe, notice, refres
   certainty <- function() { t <- cert_treatments()
     lapply(seq_along(t), function(k) list(treatment = t[k], rating = input[[paste0("nma_cert_", k)]] %||b2% "",
       reason = input[[paste0("nma_cert_reason_", k)]] %||b2% "")) }
-  shiny::observeEvent(input$nma_approve, saved(safe(request("nma_approve", c(args(), list(confirmed = isTRUE(input$nma_result_confirm),
-    rationale = input$nma_result_reason %||b2% "", certainty = certainty()))))))
+  # What is missing is said next to the button, not only at the top of the page.
+  approve_msg <- shiny::reactiveVal("")
+  output$nma_approve_msg <- shiny::renderUI({ m <- approve_msg(); if (nzchar(m)) shiny::div(class = "srma-inline-status", role = "alert", m) })
+  shiny::observeEvent(input$version, approve_msg(""), ignoreInit = TRUE)
+  shiny::observeEvent(input$nma_approve, {
+    missing <- c(if (!isTRUE(input$nma_result_confirm)) "tick the box above to confirm you checked the results",
+      if (!nzchar(trimws(input$nma_result_reason %||b2% ""))) "enter a reason")
+    if (length(missing)) { approve_msg(paste0("Not approved yet: ", paste(missing, collapse = " and "), "."))
+      notice(approve_msg()); return() }
+    v <- safe(request("nma_approve", c(args(), list(confirmed = TRUE,
+      rationale = input$nma_result_reason %||b2% "", certainty = certainty()))))
+    approve_msg(if (is.null(v)) "Not approved. See the message at the top of the page." else "")
+    saved(v) })
 
   # ---- Step 6: report -----------------------------------------------------
   report_tick <- shiny::reactiveVal(0L)
