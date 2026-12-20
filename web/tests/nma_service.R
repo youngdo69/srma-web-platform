@@ -167,6 +167,35 @@ stopifnot(grepl("and network meta-analysis$", web_c2_9b_title(mx)))
 mx$nma_numbers <- parts$numbers
 src <- web_c2_9f_approved_numeric_sources(mx, web_c2_defs(s$engine_root, 40))
 stopifnot(length(src) >= length(unique(parts$numbers)) - 2L)
+# ---- 8. Network facts for the R/40 evidence package (Phase 7.3) -------------
+nf <- web_nma_dossier_facts(mroot, mx, s$engine_root)
+stopifnot(is.data.frame(nf$facts), all(c("network", "geometry", "transitivity", "estimate", "league", "ranking", "heterogeneity",
+  "consistency", "evidence") %in% nf$facts$kind), nrow(nf$facts[nf$facts$kind == "estimate", ]) == nrow(assets$tables[[3]]$data),
+  any(grepl("^- Drug A versus Placebo: OR ", nf$lines)), any(grepl("Transitivity judgement \\(Human decision\\)", nf$lines)),
+  any(grepl("not a probability of being best", nf$lines, fixed = TRUE)), any(grepl("lower values are (better|worse)[.]", nf$lines)), startsWith(nf$lines[[1]], "## Network meta-analysis"))
+# The probe: the pinned R/40 turns every numeric line of the Results blocks into
+# facts with this pattern; every number of the network text and abstract must be one.
+r40_values <- function(lines) { z <- gsub("\u2212", "-", lines, fixed = TRUE)
+  as.numeric(unlist(regmatches(z, gregexpr("(?<![A-Za-z0-9.])[-+]?(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)(?:[eE][-+]?[0-9]+)?", z, perl = TRUE)))) }
+known <- r40_values(nf$lines)
+said <- r40_values(c(gsub("(Supplementary )?(Table|Figure) S?[0-9]+", "", c(parts$methods, parts$results)),
+  parts$abstract$results, parts$abstract$conclusion))
+missing <- setdiff(said, known)
+if (length(missing)) print(missing)
+stopifnot(length(said) > 10L, !length(missing))
+# Groups analysed only by a network leave the pairwise R/38 synthesis plan.
+ev <- list(synthesis_plan = list(decisions = list(list(analysis_group = nets[[1]]$plan$group, mode = "QUANTITATIVE_CANDIDATE"),
+  list(analysis_group = "OTHER", mode = "QUANTITATIVE_CANDIDATE"))))
+stopifnot(identical(web_dossier_network_groups(mx, ev), nets[[1]]$plan$group),
+  !length(web_dossier_network_groups(list(source = list(networks = nets, analyses = list(a = list(plan = list(group = nets[[1]]$plan$group))))), ev)),
+  !length(web_dossier_network_groups(list(source = list(analyses = list())), ev)))
+# Appended after the R/38 Results blocks, with the hashes recorded.
+rf <- tempfile(fileext = ".md"); writeLines(c("# Results factual blocks", "- k = 4"), rf); r0 <- web_sha(rf)
+ap <- web_dossier_append_network(mroot, mx, s$engine_root, rf); rt <- readLines(rf, encoding = "UTF-8")
+stopifnot(identical(ap$r38_results_sha256, r0), identical(rt[1:2], c("# Results factual blocks", "- k = 4")),
+  "## Network meta-analysis — approved network facts" %in% rt, identical(unlist(ap$versions), names(nets)),
+  identical(unlist(ap$groups), nets[[1]]$plan$group), grepl("^[a-f0-9]{64}$", ap$facts_sha256))
+cat("PASS: network facts for the R/40 evidence package cover every number of the network text\n")
 # A frozen file that changes afterwards is refused.
 f1 <- file.path(mroot, nets[[1]]$files[["nma_estimates_vs_reference.csv"]]$path); cat("x\n", file = f1, append = TRUE)
 reject(web_nma_manuscript_read(mroot, nets[[1]]))

@@ -945,3 +945,76 @@ web_nma_manuscript_parts <- function(root, x, engine, assets) {
     abstract = web_nma_manuscript_abstract(root, x, engine), numbers = web_nma_manuscript_numbers(root, x),
     pairwise = length(x$source$analyses) > 0L)
 }
+
+# ---- Network facts for the R/40 evidence package (plan §18, Phase 7.3) --------
+# The frozen, hash-checked network records of a manuscript become (1) fact
+# lines appended to the R/38 Results factual blocks, which the pinned R/40
+# numeric check reads as its source lines, and (2) a fact table for the network
+# rules. Numbers use the report's own format, so text and facts agree exactly.
+web_nma_dossier_facts <- function(root, x, engine) {
+  nets <- x$source$networks
+  if (!length(nets)) return(NULL)
+  env <- new.env(parent = globalenv()); sys.source(file.path(engine, "web/adapter/nma_report.R"), env)
+  f <- function(v, k = "est") env$web_nma_fmt(v, k)
+  rows <- list(); lines <- c("## Network meta-analysis — approved network facts", "",
+    "> Frozen from the approved network meta-analyses of this manuscript (R/27N engine tables and the number-traced network report; every file checksum-verified). Added by the Web toolkit after R/38.", "")
+  fact <- function(net, kind, item, metric, value, text) rows[[length(rows) + 1L]] <<- data.frame(network_version = net,
+    kind = kind, item = item, metric = metric, value = as.character(value), text = text, stringsAsFactors = FALSE)
+  for (vid in names(nets)) {
+    n <- web_nma_manuscript_read(root, nets[[vid]]); p <- n$packet$plan; t <- n$tables
+    what <- web_nma_manuscript_what(p); m <- p$effect_measure; ref <- p$reference_treatment
+    D <- env$web_nma_report_derived(t); g <- env$web_nma_report_geometry(t)
+    hc <- t$heterogeneity_consistency[1, , drop = FALSE]; est <- t$estimates_vs_reference
+    ev <- web_nma_evidence_label(web_nma_evidence_vs(g, est$treatment, ref))
+    cert <- web_nma_rows(n$packet$result_review$certainty %||b2% list(), c("treatment", "rating", "reason"))
+    add <- function(kind, item, metric, value, text) { fact(vid, kind, item, metric, value, text); lines <<- c(lines, paste0("- ", text)) }
+    lines <- c(lines, paste0("### ", n$record$label), "")
+    add("network", "network", "size", D$studies_used, sprintf("%s: %s studies, %s treatments, %s directly compared pairs; multi-arm studies: %s; participants in studies with arm counts: %s.",
+      what, f(D$studies_used, "count"), f(D$treatments, "count"), f(D$direct_comparisons, "count"), f(D$multi_arm, "count"), f(D$participants, "count")))
+    add("geometry", "network", "class", g$class, paste0("Network geometry (computed): ", web_nma_geometry_sentence(g, after_run = TRUE),
+      sprintf(" Independent closed loops: %s; inconsistency degrees of freedom: %s.", f(g$loops, "count"), f(g$inconsistency_df, "count"))))
+    add("plan", "network", "model", p$method_tau, sprintf("Model: frequentist random-effects network meta-analysis, %s (%s), reference treatment %s, %s. Outcome direction (Human decision): lower values are %s.",
+      env$web_nma_measure_name(m), m, ref, env$web_nma_method_name(p$method_tau),
+      c(GOOD = "better", BAD = "worse")[[as.character(p$small_values)]]))
+    add("transitivity", "network", "judgement", p$transitivity, sprintf("Transitivity judgement (Human decision): %s. Note: %s",
+      c(SIMILAR = "studies similar enough to compare", SOME_CONCERNS = "some concerns")[[p$transitivity]], as.character(p$transitivity_note)))
+    for (i in seq_len(nrow(est))) {
+      k <- match(est$treatment[i], cert$treatment)
+      add("estimate", paste(est$treatment[i], "vs", ref), m, est$effect[i], sprintf("%s versus %s: %s %s (95%% CI %s to %s); %s; evidence: %s; certainty: %s%s.",
+        est$treatment[i], ref, m, f(est$effect[i]), f(est$lower_ci[i]), f(est$upper_ci[i]), f(est$p_value[i], "p"), ev[i] %||b2% "",
+        if (is.na(k)) "not rated" else cert$rating[k], if (!is.na(k) && nzchar(cert$reason[k])) paste0(" (", cert$reason[k], ")") else ""))
+    }
+    lg <- t$league_table
+    for (i in seq_len(nrow(lg))) add("league", paste(lg$treatment_1[i], "vs", lg$treatment_2[i]), m, lg$effect[i],
+      sprintf("League: %s versus %s: %s %s (95%% CI %s to %s).", lg$treatment_1[i], lg$treatment_2[i], m, f(lg$effect[i]), f(lg$lower_ci[i]), f(lg$upper_ci[i])))
+    rk <- t$treatments_and_ranking
+    for (i in seq_len(nrow(rk))) add("ranking", rk$treatment[i], "p_score", rk$p_score[i],
+      sprintf("Ranking: %s P-score %s (rank %s of %s; a P-score is not a probability of being best).", rk$treatment[i], f(rk$p_score[i], "pscore"),
+        f(rk$p_score_rank[i], "count"), f(nrow(rk), "count")))
+    add("heterogeneity", "network", "tau2", hc$tau2, sprintf("Heterogeneity: tau² %s, tau %s, I² %s (95%% CI %s to %s); total Q %s with %s df, %s.",
+      f(hc$tau2, "tau2"), f(hc$tau, "stat"), f(hc$i2, "percent"), f(hc$i2_lower, "percent"), f(hc$i2_upper, "percent"),
+      f(hc$q_total, "stat"), f(hc$q_total_df, "count"), f(hc$q_total_p, "p")))
+    if (identical(g$class, "CLOSED_LOOPS")) {
+      add("consistency", "network", "design_by_treatment", hc$design_by_treatment_q, sprintf("Inconsistency (design-by-treatment): Q %s with %s df, %s; between designs Q %s with %s df, %s.",
+        f(hc$design_by_treatment_q, "stat"), f(hc$design_by_treatment_df, "count"), f(hc$design_by_treatment_p, "p"),
+        f(hc$q_between_designs, "stat"), f(hc$q_between_designs_df, "count"), f(hc$q_between_designs_p, "p")))
+      di <- t$direct_indirect; split <- is.finite(suppressWarnings(as.numeric(di$indirect_effect)))
+      add("consistency", "network", "split_disagree", D$split_disagree, sprintf("Direct and indirect estimates were compared for %s comparisons and differed (P < 0.05) for %s.",
+        f(D$split_comparisons, "count"), f(D$split_disagree, "count")))
+      for (i in which(split)) add("split", di$comparison[i], m, di$difference_p[i], sprintf("Split %s: direct %s (95%% CI %s to %s), indirect %s (95%% CI %s to %s); difference %s.",
+        di$comparison[i], f(di$direct_effect[i]), f(di$direct_lower_ci[i]), f(di$direct_upper_ci[i]),
+        f(di$indirect_effect[i]), f(di$indirect_lower_ci[i]), f(di$indirect_upper_ci[i]), f(di$difference_p[i], "p")))
+    } else add("consistency", "network", "not_assessable", "NOT_APPLICABLE",
+      "Inconsistency could not be assessed: the network has no closed loops formed by different studies; the indirect comparisons rest on transitivity.")
+    add("evidence", "network", "vs_reference", D$vs_mixed, sprintf("Comparisons with %s by evidence: %s direct and indirect, %s direct only, %s indirect only.",
+      ref, f(D$vs_mixed, "count"), f(D$vs_direct, "count"), f(D$vs_indirect, "count")))
+    # The report's own traced text, without its table and figure references.
+    text <- paste(vapply(n$checks$segments, function(s) as.character(s$text), ""), collapse = "")
+    body <- sub("^[\\s\\S]*?## Methods\n", "", text, perl = TRUE)
+    body <- gsub(" ?\\((Supplementary )?(Tables?|Figures?) [^)]*\\)", "", body)
+    body <- gsub("(Supplementary )?(Table|Figure) S?[0-9]+", "the network report", body)
+    para <- trimws(unlist(strsplit(body, "\n+"))); para <- para[nzchar(para) & !startsWith(para, "#") & grepl("[0-9]", para)]
+    lines <- c(lines, "", "Approved network report text (number-traced):", "", paste0("- ", para), "")
+  }
+  list(lines = lines, facts = do.call(rbind, rows))
+}

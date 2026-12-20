@@ -1182,6 +1182,23 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      clicked (paid).
      Next valid task: Phase 7.3, network facts in the R/38 dossier. The
      first AI draft (Phase 7.5) needs the PI's cost approval.
+  78. Phase 7.3 network facts for R/40 (2026-12-20).
+     Probe: the pinned R/40 numeric step reads every numeric line of R/38's
+     results_factual_blocks.md as a fact and does not hash-check that file,
+     so network facts appended to it are checked by unchanged R/40.
+     The evidence package job appends one fact block per approved network
+     (sizes, geometry, model, transitivity, estimates with evidence type and
+     certainty, league, P-scores, heterogeneity, split or "could not be
+     assessed", report text) and adds nma_facts.csv. In a mixed review, groups
+     analysed only by a network leave the staged R/38 synthesis plan (recorded
+     in the binding). Network-only reviews stop with a plain message until
+     Phase 7.4. Details: docs/NMA_IMPLEMENTATION_PLAN.md §18.7.
+     Tests: nma_service section 8 (new), NMA/R/40/manuscript tests and the
+     standard 9 PASS. Not yet run on a real mixed project.
+     Note: the dossier producer changed, so earlier R/38 dossiers (SGLT2
+     project) must be prepared and approved again before the next check.
+     Next valid task: Phase 7.4, R/40 network rules and the network-only
+     route.
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.

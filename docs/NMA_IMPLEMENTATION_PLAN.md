@@ -624,3 +624,43 @@ The report checks must agree with its text: the text hash matches, all numbers P
 - the first AI draft end to end (Phase 7.5, with cost approval).
 
 **Next: Phase 7.3.**
+
+### 18.7 Phase 7.3 result (2026-12-20)
+
+**Probe: the pinned R/40 numeric step.** No change to R/38 or R/40 is needed for network numbers.
+- R/40 turns every line of R/38's `results_factual_blocks.md` that contains a number into a fact. The AI numeric mapping and the audit then compare manuscript sentences with those facts.
+- Neither R/40 nor the web input contract checks the hash of that file against the R/38 state. The web contract binds the dossier job's artifacts by checksum, and a Human approves them.
+- So network facts appended to that file are checked by the unchanged R/40 numeric step. A deterministic test reproduces R/40's number pattern: every number of the manuscript's network Methods, Results and abstract is one of the appended facts.
+
+**Network facts** (`web_nma_dossier_facts` in `web/R/nma.R`). They come from the manuscript's frozen network records, each file hash-checked again. Numbers use the report's own format. One block per network covers:
+- size: studies, treatments, directly compared pairs, multi-arm studies, participants;
+- the computed geometry, independent loops and inconsistency df;
+- the model, effect measure, reference and outcome direction;
+- the transitivity judgement, a Human decision, with its note;
+- each estimate against the reference, with its CI, P value, evidence type and certainty rating and reason;
+- every league cell;
+- P-scores and ranks, stated as not a probability of being best;
+- heterogeneity;
+- the design-by-treatment and split tests (closed-loop networks only), or the statement that inconsistency could not be assessed;
+- the evidence-type counts;
+- the report's own number-traced Methods and Results text, without table references.
+
+The same facts are kept as a table, `nma_facts.csv` (network, kind, item, metric, value, text), for the network rules of Phase 7.4.
+
+**R/38 evidence package** (`web/R/r40_dossier.R`)
+- **Mixed review:** a synthesis group analysed only by an approved network is left out of the staged synthesis plan that R/38 reads. Pairwise R/38 groups need a pairwise analysis. The binding records the left-out groups and the original evidence hash. Pairwise-only bindings are unchanged.
+- **After R/38 succeeds:** the network block is appended (UTF-8) to `results_factual_blocks.md` and `nma_facts.csv` is added to the dossier job. The provenance records the networks, the original R/38 file hash, and the block and facts hashes.
+- **Network-only review:** R/38 has no groups. The job stops with a plain message; the full check for network-only reviews comes in Phase 7.4.
+- **Producer change:** the producer code changed, so earlier R/38 dossiers are no longer current. They are prepared and approved again before the next manuscript check.
+
+**Tests:** `nma_service` has a new section 8 covering:
+- the fact kinds and wording;
+- the R/40 number probe;
+- which groups leave the R/38 plan;
+- the append, with the hashes recorded.
+
+`nma_service`, `nma_geometry`, `nma_manuscript_numbers`, `r40_dossier`, `qc_r40_input_contract`, `manuscript_acceptance`, `r40_grade_carry_forward` and the standard 9 pass. A real mixed R/38 run has not been done: there is no mixed project yet.
+
+**Next: Phase 7.4.**
+- the R/40 network rules;
+- the network-only route, since the pilot archive is network-only.
