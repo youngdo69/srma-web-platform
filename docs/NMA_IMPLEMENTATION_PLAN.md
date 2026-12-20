@@ -462,3 +462,53 @@ The approved network results now produce a checked report: **Analysis → Networ
 
 **Next: Phase 5** needs PM decision 4.
 
+
+## 18. Phase 7 plan: NMA in the main manuscript and in R/40 (2026-12-20, draft for PM approval)
+
+**PM direction (2026-12-20):** the toolkit is universal only when an NMA review ends the same way as a pairwise review: an AI-written, complete manuscript checked by R/40. R/40 needs NMA rules (PRISMA-NMA, transitivity and consistency reporting, ranking wording). The toolkit must also tell networks with closed loops apart from networks without them.
+
+### 18.1 Network geometry (closed loops or not)
+
+The toolkit already handles part of this:
+- The report says "The network had no closed loops, so inconsistency could not be assessed" when the design-by-treatment test has no result (`web/adapter/nma_report.R`).
+- QC marks consistency NOT_APPLICABLE in that case.
+
+It does not yet classify the network explicitly. Phase 7.1 adds a classification, computed from the approved engine inputs. No engine change is needed: it counts independent loops in the comparison graph, and a loop formed only by one multi-arm trial does not count.
+
+| Class | Meaning | What changes |
+|---|---|---|
+| No closed loops (star or chain) | Every comparison between active treatments is indirect only | Inconsistency cannot be assessed. The text must not claim that consistency was tested. Transitivity becomes the key assumption, and the page asks for it more firmly. Certainty: incoherence cannot be judged. |
+| Loops only inside multi-arm trials | Loops exist, but only within single trials | Same as above: within-trial loops are consistent by construction. |
+| Closed loops from independent studies | Direct and indirect evidence can be compared | The global test and the direct/indirect split are required and reported. "No evidence of inconsistency" is never written as "consistent". |
+
+For every comparison the toolkit also labels the evidence as direct only, indirect only, or mixed. The labels come from the direct/indirect split table. They appear on step 2 (network), step 5 (results), in the report and in the R/40 facts.
+
+### 18.2 Phases
+
+| Phase | Work | Paid AI |
+|---|---|---|
+| 7.1 | Geometry class and per-comparison evidence type: step 2 and 5 screens, report text, QC §6, certainty prompt. Tests use project-neutral fixtures: a star network, Linde 2015 and Cipriani 2018. | None |
+| 7.2 | Manuscript route NETWORK, plus MIXED (pairwise and network outcomes in one manuscript). The manuscript source takes the approved network versions. Methods and Results are deterministic, built from the existing number-traced segments. The Word file gets the network graph, league table, forest plot, ranking and the PRISMA-NMA supplement. The AI writes the Title, Abstract, Introduction, Discussion and Limitations from verified references, as for pairwise, with NMA rules in the prompt: no recommendation from rank, indirect evidence named, consistency wording by geometry class. | Drafting, through the existing cost dialog |
+| 7.3 | Evidence package for R/40: frozen NMA facts (estimates and CIs against the reference, league cells, P-scores, global test, split results, geometry class, transitivity judgment, certainty). They are written as a hashed file in the R/38 dossier and bound like the other inputs. It starts with a probe of whether the pinned R/40 numeric step accepts NMA numbers. If it does not, NMA numbers are checked by the web number trace, and the pinned step checks only the pairwise numbers. | None |
+| 7.4 | R/40 ruleset `r40-submission-matrix-v3` with profile NMA. The rules are listed in 18.3. Each rule is deterministic where possible; the semantic part runs in the existing bound AI step. | Checks, through the existing cost dialog |
+| 7.5 | Acceptance: tests, then one paid end-to-end run on the NMA pilot archive (the PM approves the cost at the dialog). | One run |
+
+### 18.3 R/40 NMA rules
+
+| Rule | Checks |
+|---|---|
+| NMA_PRISMA | PRISMA-NMA items (Hutton 2015) present: geometry description, network figure, inconsistency methods, ranking methods, and the treatment-node definitions. |
+| NMA_GEOMETRY | The text matches the computed class and the counts of treatments, studies, comparisons and loops. It makes no claim of a consistency test for a network without loops. |
+| NMA_ESTIMATES_CI | Every network estimate and CI in the text, tables and figures equals the approved result (number trace and AI quote check). |
+| NMA_DIRECT_INDIRECT | "Head-to-head" or "direct" claims appear only where direct evidence exists. |
+| NMA_TRANSITIVITY | The reported transitivity judgment and effect modifiers match the recorded Human Decision. |
+| NMA_CONSISTENCY | Inconsistency statements match the global test and the split. Absence of evidence is not stated as proof. NOT_APPLICABLE for networks without loops. |
+| NMA_RANKING | Ranking is stated with its uncertainty. A P-score is not called a probability of being best. No recommendation is made from rank alone. |
+| NMA_CERTAINTY | The certainty per comparison equals the approved ratings. |
+| NMA_DIRECTION | The direction and interpretation of each comparison match the outcome direction in the plan. |
+
+### 18.4 Decisions for the PM
+
+1. **Where the change lives.** Recommended: only in the web layer. The pinned R/38–R/40 scripts stay unchanged, so no new engine release or engine acceptance is needed. The alternative is a new engine release with NMA support inside R/38 and R/40.
+2. **MIXED route in this phase.** Recommended: yes. Real reviews often have pairwise outcomes and one network outcome.
+3. **Cost.** No paid call until 7.2's first draft and 7.5's check. Each is approved at the in-app dialog.
