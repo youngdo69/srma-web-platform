@@ -3409,7 +3409,30 @@ web_c2_r38_marker <- function(path) paste0("<!-- ARTIFACT: ",web_c2_r38_artifact
 web_c2_strip_coverage <- function(text) gsub("[ \\t]*<!--\\s*ARTIFACT:\\s*[A-Za-z0-9_-]+\\s*-->","",text,perl=TRUE)
 # Single source of truth for the Word paragraph blocks of a manuscript: the
 # renderer and every Word-vs-Markdown check must parse the same marker-free text.
-web_c2_word_blocks <- function(e,text) e$parse_markdown_blocks(web_c2_strip_coverage(text))
+# Adjacent numbered citations are written as one sorted group with ranges,
+# Vancouver style: "[8] [7] [6]" -> "[6-8]", "[3][1]" -> "[1, 3]",
+# "[2] [4] [5] [6]" -> "[2, 4-6]". Only the Word rendering is grouped; the
+# canonical Markdown keeps one number per bracket, which binds to PMIDs.
+web_c2_cite_group <- function(text) {
+  one<-"\\[[0-9]+(?:[ \t]*[-\u2013,][ \t]*[0-9]+)*\\]"
+  run<-paste0(one,"(?:[ \t]*[,;]?[ \t]*",one,")*")
+  m<-gregexpr(run,text,perl=TRUE)
+  regmatches(text,m)<-lapply(regmatches(text,m),function(hits)vapply(hits,function(h) {
+    parts<-unlist(strsplit(gsub("[][[:space:]]","",unlist(regmatches(h,gregexpr(one,h,perl=TRUE)))),","))
+    n<-sort(unique(unlist(lapply(parts,function(p) {
+      b<-as.integer(strsplit(p,"[-\u2013]")[[1L]])
+      if(length(b)==2L)seq.int(min(b),max(b)) else b
+    }))))
+    starts<-c(TRUE,diff(n)!=1L);groups<-split(n,cumsum(starts))
+    paste0("[",paste(vapply(groups,function(g)
+      if(length(g)>=3L)paste0(g[[1L]],"-",g[[length(g)]]) else paste(g,collapse=", "),""),collapse=", "),"]")
+  },"",USE.NAMES=FALSE))
+  text
+}
+web_c2_word_blocks <- function(e,text) lapply(e$parse_markdown_blocks(web_c2_strip_coverage(text)),function(b) {
+  if(!identical(b$type,"heading") && is.character(b$text))b$text<-web_c2_cite_group(b$text)
+  b
+})
 # The canonical R/27 group directory of an approved analysis (its forest plot).
 web_c2_r38_forest_path <- function(a) {
   s<-grep("^results/meta_analysis/[^/]+/meta_analysis_summary[.]csv$",names(a$result$output_hashes),value=TRUE)
