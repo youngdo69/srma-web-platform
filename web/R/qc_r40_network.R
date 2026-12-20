@@ -291,6 +291,7 @@ web_r40_network_run <- function(con, settings, actor, pid, version_id, pre, plan
     "A PASS needs exact excerpts: each quote is one contiguous passage copied character for character from its source, without ellipses, joined fragments or added words.",
     "For METHODS_PROTOCOL the manuscript_quote is from the Methods and the evidence_quote from the approved Protocol configuration; for every other rule the evidence_quote is from the FROZEN EVIDENCE.",
     "Record a contradiction as FAIL and missing or ambiguous information as NOT_ASSESSED. Never infer approval.",
+    "A deviation from the Protocol that the Methods state as a deviation, together with what was actually done (and, where given, its reason or its reporting as a limitation), is correctly reported: it is not a contradiction (PRISMA 2020 item 24c). FAIL METHODS_PROTOCOL only when the Methods contradict the Protocol without saying so, or misstate what was done.",
     if ("STATISTICAL_METHODS_REPORTING" %in% names(rules)) paste(sprintf("For STATISTICAL_METHODS_REPORTING return exactly %d witnesses,", length(web_stat_records_distinct(stat))),
       "one per supplied passage ID, each with id, result, evidence_quote (the passage text copied in full) and manuscript_quote (a contiguous Methods excerpt with equivalent meaning), and include unsupported_claims (an empty array when there are none)."),
     "Return JSON only: {\"semantic_pass\":true,\"issues\":[],\"checks\":[{\"id\":\"...\",\"result\":\"PASS\",\"manuscript_quote\":\"...\",\"evidence_quote\":\"...\",\"explanation\":\"...\"}]}.")
