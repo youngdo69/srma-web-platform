@@ -718,3 +718,28 @@ The same facts are kept as a table, `nma_facts.csv` (network, kind, item, metric
 - All other NMA, manuscript, QC and R/40 tests and the standard 9 pass.
 
 **Next: Phase 7.5.** On the pilot: approve the protocol, save the manuscript plan (free), then generate the draft and run the check after the PM approves the cost.
+
+### 18.9 Phase 7.5 result (2026-12-20)
+
+The pilot (3 trials; TCA, Hypericum, placebo; one 3-arm trial) was run end to end in the Web app: manuscript plan, paid draft, network report and paid R/40 checks on the network-only route.
+
+**Defects found and fixed generically** (commits 5f09715, 96ca0e8, 608b31e)
+- References: too few records matched the topic. Relevance now also accepts a record that matches the first topic concept and one other concept (not animal-only), for Human review; the queries always pair concepts with the first block.
+- Draft submission failed with no pairwise analysis (missing watermark). Generation also accepts approved networks.
+- The Version bar moved a network version to its evidence version on every page; it now moves only on the Manuscript page, and always when the page is opened.
+- Wording: the title names the review once ("a systematic review and network meta-analysis"); PICO words are lower-cased in the rationale; the two-tool risk-of-bias wording is used only with two tools; network-only manuscripts get a risk-of-bias paragraph without numbers; the table sentence names the network tables; a time point already in the outcome name is not repeated; each certainty rating states its reason.
+- R/40: the network gate may sit on the result's parent version; the citation check accepts the reference-library object; the dossier is not applicable to network-only manuscripts.
+- R/40 evidence: the frozen PRISMA counts, the Human-recorded registration and amendment decisions, the risk-of-bias tool and the executed search record (databases, last search date, rebuilt from the signed search records) are supplied as evidence.
+- R/40 numeric mapping covers the Abstract, Results and Discussion only, as in the pinned R/40; guideline editions and item numbers are names, not results.
+- R/40 semantics: a Protocol deviation the Methods disclose, with what was done, is correctly reported (PRISMA 2020 item 24c); only an undisclosed or misstated deviation fails METHODS_PROTOCOL. Rule definitions are unchanged.
+
+**Last check (Version 71, job 9b2a3ddc, flex, USD 0.149)**
+- All deterministic checks, numeric claims, study counts, statistical methods reporting and eight of the nine NMA rules PASS; the disclosed extraction deviation is no longer a finding.
+- METHODS_PROTOCOL was NOT_ASSESSED: the last search date had no evidence. Fixed in 608b31e; not yet re-checked.
+- NMA_TRANSITIVITY: the AI judged PASS but its manuscript quote joined two passages, so the exact-quote check withheld the PASS (a one-off AI quoting slip; the earlier run passed it).
+- PRISMA_SELECTION, REFERENCE_APPROVAL, GRADE_APPROVAL and INPUT_HUMAN_CONFIRMATION wait for the Human approvals of the release stage.
+- R/40 cost on the pilot so far: about USD 0.58 over seven runs.
+
+**Tests:** new cases in `reference_concept_queries`, `nma_service` and `nma_r40`; the NMA, manuscript, QC and R/40 tests and the standard 9 pass. `manuscript_revision` and `qc_r40_phase_b` still fail as before (pre-existing).
+
+**Next:** one more paid check after the PM approves the cost; then the release approvals (PRISMA, references, certainty) for a network-only review.

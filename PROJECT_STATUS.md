@@ -1213,6 +1213,20 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      manuscript_revision).
      Next valid task: Phase 7.5 on the NMA pilot. The paid draft and check
      wait for the PM's cost approval.
+  80. Phase 7.5 NMA pilot end to end (2026-12-20). Paid draft (Version 71)
+     and paid R/40 checks on the network-only route. Generic fixes for the
+     defects found: reference relevance, draft submission without pairwise
+     analyses, Version bar on the Network page, title and Methods/Results
+     wording, network gate on the result's parent, R/40 evidence (PRISMA
+     counts, Human decisions, executed search record), numeric scope and a
+     disclosed Protocol deviation. Last check: all numeric, count, methods and
+     eight of nine NMA rules PASS; METHODS_PROTOCOL lacked the search-date
+     evidence (fixed, not re-checked); one AI quoting slip on transitivity.
+     R/40 cost so far about USD 0.58. Details: docs/NMA_IMPLEMENTATION_PLAN.md
+     §18.9. Tests: NMA/manuscript/QC/R/40 tests and the standard 9 PASS, except
+     the pre-existing manuscript_revision and qc_r40_phase_b failures.
+     Next valid task: one more paid check (PM cost approval), then the release
+     approvals for a network-only review.
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.
