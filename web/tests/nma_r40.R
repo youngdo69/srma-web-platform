@@ -31,6 +31,14 @@ stopifnot(any(pl == "- Records identified: 1180."), any(pl == "- Studies include
   !length(web_r40_network_numbers(web_r40_network_claim_text("This is reported as a limitation (PRISMA 2020 item 24a)."))),
   !length(web_r40_network_numbers(web_r40_network_claim_text("See PRISMA-NMA checklist items 7 and 13b."))),
   identical(web_r40_network_numbers(web_r40_network_claim_text("PRISMA 2020 item 5: 12 studies.")), 12))
+# The approved outcome name is a name: its time window is not a result, but a
+# result number in the same sentence is still checked.
+nm <- web_r40_network_outcome_names(c("## Network facts", "### Network meta-analysis: Response at approximately 6 to 8 weeks", "- x"))
+stopifnot(identical(nm, "Response at approximately 6 to 8 weeks"),
+  !length(web_r40_network_numbers(web_r40_network_claim_text(
+    "In the network meta-analysis of Response at approximately 6 to 8 weeks, no treatment differed from Placebo.", nm))),
+  identical(web_r40_network_numbers(web_r40_network_claim_text("Response at approximately 6 to 8 weeks: OR 2.15.", nm)), 2.15),
+  identical(web_r40_network_numbers(web_r40_network_claim_text("Response at 6 to 8 weeks: OR 2.15.", nm)), c(6, 8, 2.15)))
 dl <- web_r40_network_decision_lines(list(source = list(registration_record = list(status = "Not registered", reason = "Replication of Smith 2015."),
   protocol_amendment = list(approved_at = "2026-12-20T05:33:00Z", retrospective = TRUE, reason = "Pilot."))))
 stopifnot(any(grepl("Not registered; reason recorded by the review team: Replication of Smith 2015.", dl, fixed = TRUE)),

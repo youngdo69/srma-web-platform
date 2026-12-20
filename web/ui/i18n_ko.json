@@ -2217,6 +2217,7 @@
 "Start: High for randomized trials, Low for observational studies. The certainty is calculated from the downgrades; give a reason for each downgrade.": "시작: 무작위 배정 연구는 높음, 관찰 연구는 낮음. 확실성은 하향 단계로 계산되며, 하향마다 사유를 적으세요.",
 "Started. The toolkit checks your data, makes the PRISMA diagram, tables and figures, writes the text, checks the references and creates the Word file.": "시작했습니다. 툴킷이 데이터를 확인하고, PRISMA 흐름도와 표·그림을 만들고, 본문을 쓰고, 참고문헌을 확인한 뒤 Word 파일을 만듭니다.",
 "Starting the check...": "점검 시작 중...",
+"Starting… This usually takes about a minute.": "시작하는 중… 보통 1분 정도 걸립니다.",
 "State the clinical or research question this review will answer.": "이 리뷰가 답할 임상 또는 연구 질문을 적으세요.",
 "State the confidence level of the reported intervals (for example 95%).": "보고된 구간의 신뢰수준을 적으세요(예: 95%).",
 "State whether the protocol is written retrospectively.": "프로토콜을 사후에 작성했는지 밝히세요.",

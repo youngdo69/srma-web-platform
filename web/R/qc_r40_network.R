@@ -17,8 +17,11 @@ web_r40_network_numbers <- function(text) {
   z <- gsub("\u2212", "-", text, fixed = TRUE)
   as.numeric(unlist(regmatches(z, gregexpr(web_r40_network_number_pattern(), z, perl = TRUE))))
 }
-# Citation brackets and table/figure labels are references, not claims.
-web_r40_network_claim_text <- function(text) {
+# Citation brackets and table/figure labels are references, not claims. The
+# approved outcome names of the networks ("Response at 6 to 8 weeks") are names
+# too: their time-window numbers are not results.
+web_r40_network_claim_text <- function(text, names = character()) {
+  for (n in names[nzchar(names)]) text <- gsub(n, "", text, fixed = TRUE)
   text <- gsub("<!--[\\s\\S]*?-->", "", text, perl = TRUE)
   text <- gsub("\\[[0-9]+(?:\\s*[-\u2013,]\\s*[0-9]+)*\\]", "", text, perl = TRUE)
   # A reporting-guideline edition and item ("PRISMA 2020 item 24a") is a
@@ -26,6 +29,13 @@ web_r40_network_claim_text <- function(text) {
   text <- gsub("\\b(PRISMA|CONSORT|STROBE)([- ]NMA)?( (19|20)[0-9]{2})?( (checklist )?items? [0-9]+[a-z]?((\\s*(,|and|to|\u2013|-)\\s*[0-9]+[a-z]?)*))?",
     "\\1", text, perl = TRUE)
   gsub("(Supplementary )?(Tables?|Figures?) (N[0-9]+-)?S?[0-9]+((\\s*(,|and|to|\u2013|-)\\s*S?[0-9]+)*)", "", text, perl = TRUE)
+}
+
+# The outcome names of the approved networks, from the headings of the facts.
+web_r40_network_outcome_names <- function(lines) {
+  h <- grep("^### Network meta-analysis: ", lines, value = TRUE)
+  n <- trimws(sub("^### Network meta-analysis: ", "", h))
+  unique(n[nzchar(n)])
 }
 
 # Splits a manuscript Markdown into its level-2 sections (name -> text).
@@ -226,9 +236,11 @@ web_r40_network_run <- function(con, settings, actor, pid, version_id, pre, plan
     web_r40_network_prisma_lines(x), web_r40_network_decision_lines(x))
   evidence <- paste(evidence_lines, collapse = "\n")
   known <- web_r40_network_numbers(evidence_lines)
+  outcome_names <- web_r40_network_outcome_names(facts$lines)
+  claim <- function(s) web_r40_network_claim_text(s, outcome_names)
   # Deterministic checks.
   traced <- web_r40_network_blocks(body)
-  untraced <- unique(Filter(function(s) { v <- web_r40_network_numbers(web_r40_network_claim_text(s))
+  untraced <- unique(Filter(function(s) { v <- web_r40_network_numbers(claim(s))
     length(v) && !all(vapply(v, function(z) any(abs(known - z) < 1e-9), logical(1))) }, web_r40_network_sentences(paste(traced, collapse = " "))))
   numeric_findings <- lapply(head(untraced, 5L), function(s) list(sentence = substr(s, 1L, 400L),
     issue = "A number in the network text is not one of the approved network facts."))
@@ -248,7 +260,7 @@ web_r40_network_run <- function(con, settings, actor, pid, version_id, pre, plan
   scoped <- web_r40_network_sections(body)[c("Abstract", "Results", "Discussion")]
   lines <- setdiff(unlist(strsplit(unlist(scoped, use.names = FALSE), "\n", fixed = TRUE)), traced)
   other <- web_r40_network_line_sentences(lines)
-  other <- other[vapply(other, function(s) length(web_r40_network_numbers(web_r40_network_claim_text(s))) > 0L, logical(1))]
+  other <- other[vapply(other, function(s) length(web_r40_network_numbers(claim(s))) > 0L, logical(1))]
   ids <- sprintf("S%03d", seq_along(other))
   fact_ids <- sprintf("N%03d", seq_along(evidence_lines))
   numbered <- nzchar(trimws(evidence_lines)) & grepl("[0-9]", evidence_lines)
@@ -282,7 +294,7 @@ web_r40_network_run <- function(con, settings, actor, pid, version_id, pre, plan
     s <- other[[match(c$sentence_id, ids)]]; cls <- toupper(c$classification)
     bad <- if (identical(cls, "CURRENT_REVIEW")) {
       f <- as.character(unlist(c$fact_ids)); src <- evidence_lines[match(f, fact_ids)]
-      v <- web_r40_network_numbers(web_r40_network_claim_text(s)); allowed <- web_r40_network_numbers(src[!is.na(src)])
+      v <- web_r40_network_numbers(claim(s)); allowed <- web_r40_network_numbers(src[!is.na(src)])
       !length(f) || anyNA(match(f, fact_ids)) || !all(vapply(v, function(z) any(abs(allowed - z) < 1e-9), logical(1)))
     } else if (identical(cls, "EXTERNAL_LITERATURE")) !grepl("\\[[0-9]+", s) else FALSE
     if (bad) numeric_findings[[length(numeric_findings) + 1L]] <- list(sentence = substr(s, 1L, 400L),
