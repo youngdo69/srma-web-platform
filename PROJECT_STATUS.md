@@ -1102,6 +1102,16 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      merged into main (merge commit 364d4a2). Next valid task: update the
      _modify workspace (pull main, install the new packages), then the PM
      decides on the paid R/40 check for this toolkit change.
+  73. One working copy (2026-12-20, PM decision). Instead of updating _modify,
+     SRMA-Web-Platform_nma is now the only working copy. The NMA pilot data
+     moved to local-data\nma-pilot (opened with "Start SRMA (NMA pilot
+     archive).bat"; Start-/Stop-SRMA-NMA.ps1 take -DataName). _modify's data
+     was copied into local-data\nma with the existing -CopyOriginalData
+     launcher (61,043 files, every folder identical in count and size; 17
+     projects, 4 not deleted, as in _modify); the DB gained the NMA tables
+     by migration. Checked in the app: the SGLT2 review opens and its Word
+     manuscript (Version 459) is downloadable; the pilot archive opens on
+     another port. _modify is kept unchanged as a frozen backup.
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.
