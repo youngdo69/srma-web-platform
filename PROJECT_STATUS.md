@@ -1112,6 +1112,35 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      by migration. Checked in the app: the SGLT2 review opens and its Word
      manuscript (Version 459) is downloadable; the pilot archive opens on
      another port. _modify is kept unchanged as a frozen backup.
+  74. Paid R/40 check of the SGLT2 manuscript, Version 459 (2026-12-20, PI
+     approved the in-app dialog in chat: GPT-5.5 flex, at most USD 6.21).
+     - First click finished NOT_ASSESSED with no provider call (validation
+       files not prepared); nothing billed.
+     - Evidence package (R/38) failed: "GRADE assessment names an analysis
+       outside this manuscript". Cause: the 6 GRADE entries point to analysis
+       versions approved 2026-12-04; the analyses were re-approved 2026-12-13
+       (forest template only) with identical results. Fix e1e2aa7
+       (`web_dossier_grade_analysis` in web/R/r40_dossier.R): a GRADE entry
+       follows its analysis to the one re-approved version with the same
+       group and role, the same plan sha256 and an equal result summary;
+       otherwise it still fails. Test `r40_grade_carry_forward.R` PASS;
+       standard 9/9 PASS.
+     - R/38 and R/39 prepared and approved (notes entered by Claude on behalf
+       of the PI; 25 citations re-verified in PubMed, all PASS).
+     - Result (job d65a641326b1443544694e889e45fff4, 2 AI steps, USD 0.98;
+       project total USD 16.72): numeric, citation, coverage, structure,
+       statistical methods and all pairwise checks PASS. FAIL: cross-section
+       semantics, narrative study results and narrative interpretation, all
+       from one Discussion sentence ("the absence of observed events in
+       sparse cardiac-surgery trials" for ketoacidosis), while the frozen
+       evidence records events (Oosterom-Eijmael 2026 1/392 vs 0/392; Ruste
+       2026 2/117 vs 0/392). A real manuscript error, not a toolkit defect.
+       Pending as expected: PRISMA, reference and GRADE approvals (human
+       steps).
+     Next valid task: PI decides on the corrected sentence (Revise
+     manuscript), then one more paid check (about USD 1), then the human
+     steps, author approval, Final QC and export. Known open item: the
+     Protocol & Certainty screen still keys prior GRADE by analysis version.
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.
@@ -2307,7 +2336,7 @@ Expected functions:
 
 ## Last Updated
 
-2026-12-19
+2026-12-20
 
 ## Updated By
 
