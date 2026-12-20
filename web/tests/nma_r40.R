@@ -33,6 +33,13 @@ stopifnot(any(pl == "- Records identified: 1180."), any(pl == "- Studies include
   identical(web_r40_network_numbers(web_r40_network_claim_text("PRISMA 2020 item 5: 12 studies.")), 12))
 # The approved outcome name is a name: its time window is not a result, but a
 # result number in the same sentence is still checked.
+# Quotes: word for word, except the case of a mid-sentence quote's first letter.
+src <- "In the network, compared with Placebo: Hypericum OR 2.15 (95% CI 0.69 to 6.72)."
+stopifnot(web_r40_network_quote_in("Compared with Placebo: Hypericum OR 2.15", src),
+  web_r40_network_quote_in("compared with Placebo: Hypericum OR 2.15", src),
+  !web_r40_network_quote_in("Compared With Placebo: Hypericum OR 2.15", src),
+  !web_r40_network_quote_in("compared with placebo: Hypericum OR 2.15", src),
+  !web_r40_network_quote_in("Hypericum OR 2.51", src), !web_r40_network_quote_in("OR 2.15", src))
 nm <- web_r40_network_outcome_names(c("## Network facts", "### Network meta-analysis: Response at approximately 6 to 8 weeks", "- x"))
 stopifnot(identical(nm, "Response at approximately 6 to 8 weeks"),
   !length(web_r40_network_numbers(web_r40_network_claim_text(

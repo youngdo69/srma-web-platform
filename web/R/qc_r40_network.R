@@ -31,6 +31,18 @@ web_r40_network_claim_text <- function(text, names = character()) {
   gsub("(Supplementary )?(Tables?|Figures?) (N[0-9]+-)?S?[0-9]+((\\s*(,|and|to|\u2013|-)\\s*S?[0-9]+)*)", "", text, perl = TRUE)
 }
 
+# An AI quote must be copied word for word from its source (whitespace and
+# escaped punctuation aside). A quote taken from inside a sentence may start
+# with a capital letter: only that first letter's case is allowed to differ.
+web_r40_network_quote_in <- function(text, source) {
+  if (!is.character(text) || length(text) != 1L || is.na(text) || nchar(trimws(text)) < 12L) return(FALSE)
+  flat <- function(z) gsub("\\s+", " ", gsub("\\\\([[:punct:]])", "\\1", z))
+  q <- flat(trimws(text)); s <- flat(source)
+  first <- substr(q, 1L, 1L)
+  other <- paste0(if (identical(first, toupper(first))) tolower(first) else toupper(first), substring(q, 2L))
+  grepl(q, s, fixed = TRUE) || grepl(other, s, fixed = TRUE)
+}
+
 # The outcome names of the approved networks, from the headings of the facts.
 web_r40_network_outcome_names <- function(lines) {
   h <- grep("^### Network meta-analysis: ", lines, value = TRUE)
@@ -330,9 +342,7 @@ web_r40_network_run <- function(con, settings, actor, pid, version_id, pre, plan
   if (!identical(r2$state, "COMPLETE")) return(done(list(state = r2$state, canonical = canonical_counts)))
   parsed <- parse(r2$text)
   if (!is.list(parsed)) return(done(list(state = "SEMANTIC_RESPONSE_INVALID", canonical = canonical_counts)))
-  flat <- function(z) gsub("\\s+", " ", gsub("\\\\([[:punct:]])", "\\1", z))
-  quote <- function(text, source) is.character(text) && length(text) == 1L && !is.na(text) &&
-    nchar(trimws(text)) >= 12L && grepl(flat(text), flat(source), fixed = TRUE)
+  quote <- web_r40_network_quote_in
   sha <- function(q) digest::digest(q, algo = "sha256", serialize = FALSE)
   clip <- function(z) { z <- unlist(z, use.names = FALSE); if (is.character(z) && length(z)) substr(paste(z, collapse = " "), 1L, 400L) }
   semantic_checks <- list()
