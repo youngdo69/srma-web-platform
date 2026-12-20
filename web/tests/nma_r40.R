@@ -36,6 +36,18 @@ dl <- web_r40_network_decision_lines(list(source = list(registration_record = li
 stopifnot(any(grepl("Not registered; reason recorded by the review team: Replication of Smith 2015.", dl, fixed = TRUE)),
   any(grepl("approved on 2026-12-20, documented retrospectively; reason: Pilot.", dl, fixed = TRUE)),
   !length(web_r40_network_decision_lines(list(source = list()))))
+# The executed search (databases, last search date) is rebuilt from the signed
+# canonical search records; an unsigned or altered record gives nothing.
+sr <- tempfile("srch-"); dir.create(file.path(sr, "data/processed/search"), recursive = TRUE); dir.create(file.path(sr, "data/raw/search/pubmed"), recursive = TRUE)
+writeLines(c("database,pmid", "PubMed,1", "Embase,2"), file.path(sr, "data/processed/search/all_database_records_before_deduplication.csv"))
+writeLines(c("pmid,downloaded_at", "1,2026-11-03T10:00:00Z", "2,2026-12-01T09:00:00Z"), file.path(sr, "data/raw/search/pubmed/export.csv"))
+rels <- c("data/processed/search/all_database_records_before_deduplication.csv", "data/raw/search/pubmed/export.csv")
+sx <- list(source = list(evidence_manifest = stats::setNames(lapply(rels, function(r) web_c2_9cd_sha(file.path(sr, r))), rels)))
+sl <- web_r40_network_search_lines(sr, sx)
+stopifnot(identical(sl, c("- Databases searched: Embase; PubMed.", "- Last search (latest database export): December 2026.")))
+cat("tampered\n", file = file.path(sr, rels[[1]]), append = TRUE)
+stopifnot(identical(web_r40_network_search_lines(sr, sx), "- Last search (latest database export): December 2026."),
+  !length(web_r40_network_search_lines(sr, list(source = list()))))
 ls <- web_r40_network_line_sentences(c("### Heading 1", "Figure 1 shows the flow. <!-- ARTIFACT: A_1 --> Tables 1 to 3 show it.", "the next paragraph has 5."))
 stopifnot(identical(ls, c("Figure 1 shows the flow.", "Tables 1 to 3 show it.", "the next paragraph has 5.")))
 # ---- 2. Citations, coverage, identifiers -------------------------------------------

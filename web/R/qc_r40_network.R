@@ -76,6 +76,20 @@ web_r40_network_decision_lines <- function(x) {
   if (length(tools)) out <- c(out, paste0("- Risk-of-bias tool of the approved assessments: ", paste(tools, collapse = "; "), "."))
   if (length(out)) c("", "## Human-recorded protocol decisions", "", out) else character()
 }
+# The executed search, rebuilt with the generator's own reader from the signed
+# canonical search records of the manuscript's evidence: the databases and the
+# last search date the Methods state are checked against it, not the Protocol.
+web_r40_network_search_lines <- function(root, x) {
+  manifest <- web_c2_9cd_manifest(x)
+  if (!length(manifest)) return(character())
+  name <- "all_database_records_before_deduplication.csv"
+  rec <- tryCatch(web_c2_9cd_search_record(root, manifest,
+    stats::setNames(list(web_c2_9cd_signed_file(root, manifest, name)), name)), error = function(e) NULL)
+  dbs <- as.character(unlist(rec$databases, use.names = FALSE)); when <- srma_qc_one(rec$last_searched)
+  if (!length(dbs) && !nzchar(when)) return(character())
+  c(if (length(dbs)) paste0("- Databases searched: ", paste(dbs, collapse = "; "), "."),
+    if (nzchar(when)) paste0("- Last search (latest database export): ", when, "."))
+}
 # One manuscript line (paragraph) at a time, so a heading, a figure marker or a
 # paragraph end always ends a sentence.
 web_r40_network_line_sentences <- function(lines) {
@@ -283,13 +297,14 @@ web_r40_network_run <- function(con, settings, actor, pid, version_id, pre, plan
   protocol <- tryCatch({ b <- pre$publication$r40_input_contract$binding$inputs$protocol$binding
     paste(readLines(file.path(web_version_root(con, settings, actor, pid, b$version)$root, "config/project_config.yml"),
       encoding = "UTF-8", warn = FALSE), collapse = "\n") }, error = function(e) "")
+  search <- paste(web_r40_network_search_lines(root, x), collapse = "\n")
   stat <- plan$statistical_records
   system <- paste(
     "You audit a systematic review manuscript that reports network meta-analyses against its frozen evidence.",
     "Find contradictions between sections, unsupported interpretations and claims about analyses not performed.",
     "Also audit each requested rule independently. For each rule return id, result (PASS, FAIL, NOT_ASSESSED), manuscript_quote, evidence_quote and explanation.",
     "A PASS needs exact excerpts: each quote is one contiguous passage copied character for character from its source, without ellipses, joined fragments or added words.",
-    "For METHODS_PROTOCOL the manuscript_quote is from the Methods and the evidence_quote from the approved Protocol configuration; for every other rule the evidence_quote is from the FROZEN EVIDENCE.",
+    "For METHODS_PROTOCOL the manuscript_quote is from the Methods and the evidence_quote from the approved Protocol configuration or the EXECUTED SEARCH RECORD (databases searched, last search date); for every other rule the evidence_quote is from the FROZEN EVIDENCE.",
     "Record a contradiction as FAIL and missing or ambiguous information as NOT_ASSESSED. Never infer approval.",
     "A deviation from the Protocol that the Methods state as a deviation, together with what was actually done (and, where given, its reason or its reporting as a limitation), is correctly reported: it is not a contradiction (PRISMA 2020 item 24c). FAIL METHODS_PROTOCOL only when the Methods contradict the Protocol without saying so, or misstate what was done.",
     if ("STATISTICAL_METHODS_REPORTING" %in% names(rules)) paste(sprintf("For STATISTICAL_METHODS_REPORTING return exactly %d witnesses,", length(web_stat_records_distinct(stat))),
@@ -297,7 +312,8 @@ web_r40_network_run <- function(con, settings, actor, pid, version_id, pre, plan
     "Return JSON only: {\"semantic_pass\":true,\"issues\":[],\"checks\":[{\"id\":\"...\",\"result\":\"PASS\",\"manuscript_quote\":\"...\",\"evidence_quote\":\"...\",\"explanation\":\"...\"}]}.")
   user <- paste("RULES:", as.character(jsonlite::toJSON(rules, auto_unbox = TRUE)),
     if (length(stat)) paste("STATISTICAL METHODS PASSAGES:", as.character(jsonlite::toJSON(web_stat_records_distinct(stat), auto_unbox = TRUE)), sep = "\n"),
-    "FROZEN EVIDENCE:", evidence, "APPROVED PROTOCOL CONFIGURATION:", protocol, "MANUSCRIPT:", body, sep = "\n\n")
+    "FROZEN EVIDENCE:", evidence, "APPROVED PROTOCOL CONFIGURATION:", protocol,
+    if (nzchar(search)) paste("EXECUTED SEARCH RECORD:", search, sep = "\n"), "MANUSCRIPT:", body, sep = "\n\n")
   r2 <- ask(web_r40_ai_steps()[[2]], system, user)
   if (!identical(r2$state, "COMPLETE")) return(done(list(state = r2$state, canonical = canonical_counts)))
   parsed <- parse(r2$text)
@@ -325,7 +341,7 @@ web_r40_network_run <- function(con, settings, actor, pid, version_id, pre, plan
       next
     }
     passage <- if (identical(id, "METHODS_PROTOCOL")) methods else body
-    source <- if (identical(id, "METHODS_PROTOCOL")) protocol else evidence
+    source <- if (identical(id, "METHODS_PROTOCOL")) paste(protocol, search, sep = "\n") else evidence
     if (identical(row$result, "PASS") && quote(row$manuscript_quote, passage) && quote(row$evidence_quote, source))
       semantic_checks[[id]] <- list(result = "PASS", evidence_document = if (identical(id, "METHODS_PROTOCOL"))
         "approved_protocol_configuration" else "network_facts", manuscript_quote_sha256 = sha(row$manuscript_quote),
