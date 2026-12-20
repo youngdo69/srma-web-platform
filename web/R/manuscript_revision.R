@@ -604,8 +604,7 @@ web_refresh_save <- function(con,settings,actor,project_id,version_id,rationale)
     "The statistical methods record changed with the re-approved analyses. Create a new manuscript plan.",
     "USER_ACTION_REQUIRED")
   y$source$facts<-c(y$source$facts,web_stat_methods_facts(y$source$statistical_methods,x$evidence_version))
-  y$analysis_watermark<-web_query(con,paste("SELECT MAX(v.version) AS n FROM analysis_versions a",
-    "JOIN project_versions v ON v.id=a.version_id WHERE a.project_id=?p"),p=project_id)$n
+  y$analysis_watermark<-web_c2_watermark(con,project_id)
   y$stage<-"HUMAN_EDITED";y$docx<-NULL;y$revision<-NULL;y$generation<-NULL;y["review"]<-list(NULL)
   y$refresh<-r
   dir<-file.path(root,"config/generated/manuscript_refresh")

@@ -105,6 +105,9 @@ av <- web_nma_view(con, s, actor, ok$project_id, ok$version_id)
 stopifnot(av$stage == "APPROVED", is.null(av$report),
   identical(vapply(av$result_review$certainty, `[[`, "", "treatment"), c("Drug A", "Drug B")),
   identical(av$result_review$certainty[[1]]$rating, "Moderate"))
+# R/40 finds that approval: its gate sits on the RESULT version (the parent).
+stopifnot(isTRUE(web_r40_network_gate_approved(con, res$project_id, av$result_review$gate_id, ok$version_id)),
+  !isTRUE(web_r40_network_gate_approved(con, res$project_id, "no-such-gate", ok$version_id)))
 cat("PASS: results approval records a reasoned certainty rating for every comparison\n")
 
 rj <- web_submit(con, s, actor, ok$project_id, ok$version_id, "build_nma_report")
@@ -164,9 +167,33 @@ stopifnot(all(vapply(tok, function(z) any(grepl(z, parts$numbers, fixed = TRUE))
   grepl(z, paste(unlist(nets[[1]]$result), collapse = " "), fixed = TRUE), logical(1))))
 # The manuscript title and the AI number check know the network.
 stopifnot(grepl("and network meta-analysis$", web_c2_9b_title(mx)))
+# A title that already names its network meta-analysis gets no second subtitle.
+stopifnot(identical(web_c2_9b_title(list(spec = list(title = "Drugs for response: a network meta-analysis of trials"), source = mx$source)),
+  "Drugs for response: a systematic review and network meta-analysis of trials"))
+# The review team's certainty reason is reported with its rating (none when blank).
+stopifnot(grepl("moderate for Drug A versus Placebo (reason: Imprecision: wide interval)", parts$results, fixed = TRUE),
+  grepl("high for Drug B versus Placebo (", parts$results, fixed = TRUE), !grepl("Drug B versus Placebo (reason", parts$results, fixed = TRUE))
+# All network tables are named as network tables in the Results sentence.
+stopifnot(grepl("network meta-analysis in Tables 2 to 6", web_c2_table_sentence(tt), fixed = TRUE))
+# PRISMA item 18 for a network-only manuscript: approved overall RoB per study, cited, no numbers.
+rx <- list(source = list(evidence = list(tables = list(
+  Overall_Review = list(list(screening_id = "S1", author_final_overall_judgement = "Low"), list(screening_id = "S2", author_final_overall_judgement = "High"),
+    list(screening_id = "S3", author_final_overall_judgement = "")),
+  AI_study_characteristics = list(list(screening_id = "S1", authors = "Smith J; Lee K", pmid = "123"), list(screening_id = "S2", authors = "Jones AB", pmid = "456")))),
+  networks = nets, analyses = list(), route = "QUANTITATIVE"))
+rb <- web_c2_9b_network_rob(rx)
+stopifnot(startsWith(rb, "### Risk of bias in included studies\n"), grepl("was low for Smith et al. [[PMID:123]]; high for Jones et al. [[PMID:456]].", rb, fixed = TRUE),
+  !grepl("[0-9]", gsub("\\[\\[PMID:[0-9]+\\]\\]", "", rb)), identical(web_c2_9b_results(rx), rb),
+  identical(web_c2_9b_network_rob(list(source = list(evidence = list(tables = list())))), ""))
 mx$nma_numbers <- parts$numbers
 src <- web_c2_9f_approved_numeric_sources(mx, web_c2_defs(s$engine_root, 40))
 stopifnot(length(src) >= length(unique(parts$numbers)) - 2L)
+# A network-only manuscript has no analysis version: its watermark is 0, not
+# NA (a stored NA read back empty and broke the staleness query on submit).
+w <- web_c2_watermark(con, v$project_id)
+stopifnot(is.integer(w), length(w) == 1L, !is.na(w), identical(web_c2_watermark_of(list()), 0L),
+  identical(web_c2_watermark_of(list(analysis_watermark = list())), 0L), identical(web_c2_watermark_of(list(analysis_watermark = 7)), 7L))
+if (!nrow(web_query(con, "SELECT version_id FROM analysis_versions WHERE project_id=?p", p = v$project_id))) stopifnot(identical(w, 0L))
 # ---- 8. Network facts for the R/40 evidence package (Phase 7.3) -------------
 nf <- web_nma_dossier_facts(mroot, mx, s$engine_root)
 stopifnot(is.data.frame(nf$facts), all(c("network", "geometry", "transitivity", "estimate", "league", "ranking", "heterogeneity",

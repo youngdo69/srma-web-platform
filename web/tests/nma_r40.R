@@ -21,6 +21,23 @@ stopifnot(identical(b$NMA_PRISMA$result, "FAIL"), grepl("title", b$NMA_PRISMA$is
 stopifnot(is.null(web_r40_network_guards(bad, character(), character(), "CLOSED_LOOPS")$NMA_GEOMETRY))
 cat("PASS: deterministic PRISMA-NMA items and ranking/consistency wording guards\n")
 
+# PRISMA flow counts are evidence when the frozen flow passed the canonical check;
+# a guideline edition is a name; a figure marker or a paragraph end ends a sentence.
+px <- list(production = list(qc = list(publication_9cd = list(prisma_status = "CANONICAL_R35_PASS",
+  prisma_counts = list(`Records identified` = 1180L, `Studies included in review` = 3L)))))
+pl <- web_r40_network_prisma_lines(px)
+stopifnot(any(pl == "- Records identified: 1180."), any(pl == "- Studies included in review: 3."),
+  !length(web_r40_network_prisma_lines(list(production = list(qc = list(publication_9cd = list(prisma_status = "PENDING", prisma_counts = list(a = 1))))))),
+  !length(web_r40_network_numbers(web_r40_network_claim_text("This is reported as a limitation (PRISMA 2020 item 24a)."))),
+  !length(web_r40_network_numbers(web_r40_network_claim_text("See PRISMA-NMA checklist items 7 and 13b."))),
+  identical(web_r40_network_numbers(web_r40_network_claim_text("PRISMA 2020 item 5: 12 studies.")), 12))
+dl <- web_r40_network_decision_lines(list(source = list(registration_record = list(status = "Not registered", reason = "Replication of Smith 2015."),
+  protocol_amendment = list(approved_at = "2026-12-20T05:33:00Z", retrospective = TRUE, reason = "Pilot."))))
+stopifnot(any(grepl("Not registered; reason recorded by the review team: Replication of Smith 2015.", dl, fixed = TRUE)),
+  any(grepl("approved on 2026-12-20, documented retrospectively; reason: Pilot.", dl, fixed = TRUE)),
+  !length(web_r40_network_decision_lines(list(source = list()))))
+ls <- web_r40_network_line_sentences(c("### Heading 1", "Figure 1 shows the flow. <!-- ARTIFACT: A_1 --> Tables 1 to 3 show it.", "the next paragraph has 5."))
+stopifnot(identical(ls, c("Figure 1 shows the flow.", "Tables 1 to 3 show it.", "the next paragraph has 5.")))
 # ---- 2. Citations, coverage, identifiers -------------------------------------------
 map <- lapply(1:5, function(i) list(pmid = as.character(100 + i), citation_number = i))
 lib <- lapply(1:5, function(i) list(pmid = as.character(100 + i)))
@@ -28,7 +45,10 @@ stopifnot(!length(web_r40_network_citations("A [1]. B [2, 3]. C [4–5].", map, 
   length(web_r40_network_citations("A [2]. B [1, 3]. C [4-5].", map, lib)) == 1L,
   any(grepl("never cited", web_r40_network_citations("A [1]. B [2].", map, lib))),
   any(grepl("without a reference", web_r40_network_citations("A [1-6].", map, lib))),
-  any(grepl("outside", web_r40_network_citations("A [1-5].", map, lib[1:4]))))
+  any(grepl("outside", web_r40_network_citations("A [1-5].", map, lib[1:4]))),
+  # The manuscript source shape: list(records = ..., provider = ...).
+  !length(web_r40_network_citations("A [1]. B [2, 3]. C [4–5].", map, list(records = lib, provider = "PubMed"))),
+  any(grepl("outside", web_r40_network_citations("A [1-5].", map, list(records = lib[1:4])))))
 stopifnot(!length(web_r40_network_coverage("See Tables 2 to 4 and Table 5, Figure 1 and Figures 2–3.",
   c(paste("Table", 2:5), paste("Figure", 1:3)))), identical(web_r40_network_coverage("See Table 2.", c("Table 2", "Figure 4")), "Figure 4"))
 stopifnot(!length(web_r40_network_identifiers("Plain text <!-- ARTIFACT: A_1 --> [1].")),
@@ -138,9 +158,17 @@ blocked <- run(NULL, settings, "actor", "p", "v", pre, plan, function() TRUE, mo
 stopifnot(identical(blocked$state, "DETERMINISTIC_FINDING_BLOCKS_AI"), !length(calls), blocked$canonical$numeric_claim_failures == 1L)
 # A mapped result number that differs from its fact is a numeric finding.
 calls <- character()
-write_case(manuscript(network_text, "Five studies were included in 2020 trials with 7 arms."))
+# (Same scope as the pinned R/40: Abstract, Results and Discussion.)
+write_case(sub("Rankings were uncertain [2].", "Five studies were included in 2020 trials with 7 arms. Rankings were uncertain [2].",
+  manuscript(network_text, "Four studies have compared these drugs."), fixed = TRUE))
 step_answers$map <- function(i, user) list(sentence_id = i, classification = "CURRENT_REVIEW", fact_ids = list("N003"), reason = "x")
 wrong <- run(NULL, settings, "actor", "p", "v", pre, plan, function() TRUE, mode = "MOCK")
 stopifnot(identical(wrong$state, "DETERMINISTIC_FINDING_BLOCKS_AI"), identical(calls, "01_numeric_claim_mapping"), wrong$canonical$numeric_claim_failures >= 1L)
+# Introduction and Methods numbers are not mapped (Methods is audited in step 2).
+calls <- character(); seen <- character()
+step_answers$map <- function(i, user) { seen <<- c(seen, user); list(sentence_id = i, classification = "NON_RESULT", fact_ids = list(), reason = "x") }
+write_case(manuscript(network_text, "Five studies were included in 2020 trials with 7 arms."))
+scoped <- run(NULL, settings, "actor", "p", "v", pre, plan, function() TRUE, mode = "MOCK")
+stopifnot(!any(grepl("2020 trials", seen, fixed = TRUE)))
 unlink(root, recursive = TRUE)
 cat("PASS: network-only Web route: deterministic checks, two journalled AI steps, exact-quote rule results, numeric findings\n")

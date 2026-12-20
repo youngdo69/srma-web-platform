@@ -182,10 +182,22 @@ web_c2_normalize_refs <- function(refs,engine) {
  }
  refs$records<-out;refs$aliases<-aliases;refs
 }
+# The newest analysis version of a project when a manuscript was planned; 0
+# when it has none (a network-only manuscript). MAX() over no rows is NA, and
+# a stored NA reads back as an empty value that a query cannot bind.
+web_c2_watermark <- function(con,project_id) {
+ n<-web_query(con,paste("SELECT MAX(v.version) AS n FROM analysis_versions a",
+   "JOIN project_versions v ON v.id=a.version_id WHERE a.project_id=?p"),p=project_id)$n
+ if(!length(n) || is.na(n[[1L]]))0L else as.integer(n[[1L]])
+}
+web_c2_watermark_of <- function(x) {
+ n<-suppressWarnings(as.integer(unlist(x$analysis_watermark,use.names=FALSE)))
+ if(length(n)!=1L || is.na(n))0L else n
+}
 web_c2_current <- function(con,project_id,x,version_id=NULL,latest=FALSE) {
  web_c1_current(con,project_id,x$evidence_version)
  # Any later analysis plan/result is a material downstream revision; historical files are retained.
- newer<-web_query(con,"SELECT a.version_id FROM analysis_versions a JOIN project_versions v ON v.id=a.version_id WHERE a.project_id=?p AND v.version>?n",p=project_id,n=x$analysis_watermark)
+ newer<-web_query(con,"SELECT a.version_id FROM analysis_versions a JOIN project_versions v ON v.id=a.version_id WHERE a.project_id=?p AND v.version>?n",p=project_id,n=web_c2_watermark_of(x))
  web_assert(!nrow(newer),"Analyses changed. Create and approve a new manuscript plan.","STALE_UPSTREAM_VERSION")
  refs<-web_query(con,"SELECT reference_sha256 FROM manuscript_versions WHERE project_id=?p AND stage='PLAN' ORDER BY created_at DESC,version_id DESC",p=project_id)
  if(nrow(refs)) {
@@ -345,7 +357,7 @@ web_c2_plan <- function(con,settings,actor,project_id,version_id,spec) {
   d<-web_c1_csv(file.path(root,path));source$evidence_outputs[[path]]<-list(version=version_id,sha256=c$version$manifest[[path]],rows=lapply(seq_len(nrow(d)),function(i)as.list(d[i,,drop=FALSE])))
  }
  source$facts<-web_c2_facts(source,settings$engine_root)
- watermark<-web_query(con,"SELECT MAX(v.version) AS n FROM analysis_versions a JOIN project_versions v ON v.id=a.version_id WHERE a.project_id=?p",p=project_id)$n
+ watermark<-web_c2_watermark(con,project_id)
  x<-list(manuscript_id=web_id(),evidence_version=version_id,analysis_watermark=watermark,stage="PLAN",review_mode="FINAL_MANUSCRIPT_ONLY",spec=spec,source=source,sections=list(),created_at=web_now())
  x$source$statistical_methods<-tryCatch(web_stat_draft_source(con,settings,actor,project_id,x,c$packet,c$version),
    error=function(e)list(status="NOT_ASSESSED",gaps=list("source_verification"),records=list()))
@@ -419,7 +431,7 @@ web_c2_guard <- function(con,settings,actor,project_id,version_id,operation) {
      web_assert(identical(x$source$narrative$finalization_scope,
        "NARRATIVE_ANALYSIS_LOCKED; NOT_CANONICAL_R26"),
        "Human-confirmed narrative synthesis is not finalized.","USER_ACTION_REQUIRED")
-   else web_assert(length(x$source$analyses)>0L,
+   else web_assert(length(x$source$analyses)>0L || length(x$source$networks)>0L,
      "No approved quantitative analysis was found.","USER_ACTION_REQUIRED")
    web_science_settings(settings)
    return(invisible(TRUE))
@@ -540,8 +552,8 @@ web_c2_figure_refresh <- function(con,settings,actor,project_id,version_id) {
  if(current || is.null(x$docx$artifact_id))return(NULL)
  # Only analyses saved after this manuscript can replace its analyses (the same
  # rule web_c2_current uses); without any, skip scanning every analysis version.
- if(length(x$analysis_watermark)==1L) {
-   newer<-web_query(con,"SELECT a.version_id FROM analysis_versions a JOIN project_versions v ON v.id=a.version_id WHERE a.project_id=?p AND v.version>?n",p=project_id,n=x$analysis_watermark)
+ if(length(x$analysis_watermark)<=1L) {
+   newer<-web_query(con,"SELECT a.version_id FROM analysis_versions a JOIN project_versions v ON v.id=a.version_id WHERE a.project_id=?p AND v.version>?n",p=project_id,n=web_c2_watermark_of(x))
    if(!nrow(newer))return(NULL)
  }
  # Offered only when re-approved analyses replace the ones in the manuscript;
@@ -929,8 +941,7 @@ web_c2_narrative_plan <- function(con,settings,actor,project_id,version_id,spec)
   source$protocol_amendment <- eff$amendment
   source$certainty <- web_certainty_latest(con,project_id,version_id)
   source$facts <- web_c2_facts(source,settings$engine_root)
-  watermark <- web_query(con,"SELECT MAX(v.version) AS n FROM analysis_versions a JOIN project_versions v ON v.id=a.version_id WHERE a.project_id=?p",p=project_id)$n
-  if(!length(watermark) || is.na(watermark[[1L]])) watermark <- 0L
+  watermark <- web_c2_watermark(con,project_id)
   x <- list(manuscript_id=web_id(),evidence_version=version_id,
     analysis_watermark=watermark[[1L]],stage="PLAN",
     review_mode="FINAL_MANUSCRIPT_ONLY",spec=spec,
@@ -1180,10 +1191,13 @@ web_c2_ref_queries <- function(cfg,year=as.integer(format(Sys.Date(),"%Y"))) {
   blocks <- web_c2_ref_concept_blocks(concepts)
   if(length(blocks)>=2L) {
     and <- function(b)paste0("(",paste(b,collapse=") AND ("),")")
-    pairs <- utils::combn(seq_along(blocks),2L,simplify=FALSE)
-    q <- c(and(blocks),
+    # Every query keeps the first (anchor) concept: the other concepts alone
+    # (for example setting AND study design) retrieve off-topic records that
+    # only take candidate slots.
+    pairs <- lapply(seq_along(blocks)[-1L],function(k)c(1L,k))
+    q <- c(and(blocks),if(length(blocks)>=3L)and(blocks[1:3]),
       vapply(pairs,function(i)and(blocks[i]),character(1)),
-      paste0(and(blocks[-1L]),' AND (systematic review[Publication Type] OR meta-analysis[Publication Type])'),
+      paste0(and(blocks[1:2]),' AND (systematic review[Publication Type] OR meta-analysis[Publication Type])'),
       paste0(and(blocks[-2L]),' AND (guideline[Publication Type] OR consensus[Title/Abstract])'))
     q <- unique(q[nzchar(q) & nchar(q)<=800L])
     if(length(q)) {
@@ -1249,11 +1263,81 @@ web_c2_ref_valid <- function(r) {
     all(vapply(c("title","authors","year","journal"),function(k)
       nzchar(web_c2_handoff_one(r[[k]])),logical(1)))
 }
+# The approved search concepts as text matchers: free-text terms (a trailing *
+# is a prefix), spelling variants, case-sensitive abbreviations and MeSH
+# headings. A study-design or filter concept is kept apart: it is not a topic.
+web_c2_ref_concept_matchers <- function(concepts) {
+  if(!is.list(concepts) || !length(concepts))return(list())
+  esc <- function(x)gsub("([][{}()+*^$|\\\\?.])","\\\\\\1",x)
+  out <- list()
+  for(cn in concepts) {
+    if(!is.list(cn))next
+    clean <- function(v){v <- trimws(as.character(unlist(v,use.names=FALSE)));v[!is.na(v) & nzchar(v)]}
+    terms <- unique(tolower(clean(c(cn$free_text_terms,cn$spelling_variants))))
+    terms <- terms[nchar(gsub("[^[:alnum:]]","",terms))>=3L]
+    abbr <- unique(clean(cn$abbreviations))
+    abbr <- abbr[nchar(abbr)>=2L & nchar(abbr)<=12L]
+    mesh <- unique(tolower(clean(cn$controlled_vocabulary$pubmed_mesh_candidates)))
+    if(!length(terms) && !length(abbr) && !length(mesh))next
+    pattern <- function(t) {
+      star <- grepl("\\*$",t)
+      core <- esc(sub("\\*+$","",t))
+      core <- gsub("[- ]+","[- ]?",gsub("\\\\?'","'?",core))
+      end <- if(star)"[[:alnum:]]*" else if(grepl("[^aeiou]y$",core)){core <- sub("y$","",core);"(y|ies)"} else "(s|es)?"
+      paste0("\\b",core,end,"\\b")
+    }
+    id <- tolower(paste(web_c2_handoff_one(cn$concept_id),web_c2_handoff_one(cn$label)))
+    out[[length(out)+1L]] <- list(
+      terms=vapply(terms,pattern,character(1),USE.NAMES=FALSE),
+      abbr=if(length(abbr))paste0("\\b",esc(abbr),"s?\\b") else character(),
+      mesh=mesh,
+      design=grepl("design|filter|publication.type|randomi[sz]ed|controlled trial",id))
+  }
+  out
+}
+web_c2_ref_concept_hits <- function(m,title,abstract,mesh) {
+  hit <- function(text) {
+    if(!nzchar(text))return(FALSE)
+    low <- tolower(text)
+    any(vapply(m$terms,function(p)grepl(p,low,perl=TRUE),logical(1))) ||
+      any(vapply(m$abbr,function(p)grepl(p,text,perl=TRUE),logical(1)))
+  }
+  heads <- tolower(trimws(unlist(strsplit(mesh,";",fixed=TRUE))))
+  heads <- sub("\\*$","",heads)
+  in_mesh <- length(m$mesh)>0L && any(m$mesh %in% heads)
+  c(title=hit(title),abstract=hit(abstract) || in_mesh)
+}
 web_c2_ref_relevance <- function(records,cfg) {
   dim <- web_c2_ref_dimensions(cfg)
   p <- web_c2_ref_words(dim$primary)
   s <- web_c2_ref_words(dim$secondary)
+  policy <- cfg$analysis$manuscript
+  matchers <- web_c2_ref_concept_matchers(if(is.list(policy))policy$.approved_search_concepts else NULL)
+  topics <- Filter(function(m)!isTRUE(m$design),matchers)
   lapply(records,function(r) {
+    legacy <- web_c2_ref_relevance_one(r,p,s)
+    if(length(topics)<2L || isTRUE(legacy$eligible))return(legacy)
+    # The approved concepts carry the synonyms, drug names and MeSH that the
+    # protocol words lack. A record must match the anchor (first) concept and
+    # at least one other topic concept, in its title, abstract or MeSH.
+    hits <- lapply(topics,web_c2_ref_concept_hits,
+      title=web_c2_handoff_one(r$title),abstract=web_c2_handoff_one(r$abstract),
+      mesh=web_c2_handoff_one(r$mesh_terms))
+    any_hit <- vapply(hits,any,logical(1))
+    if(!(any_hit[[1L]] && sum(any_hit[-1L])>=1L))return(legacy)
+    # Animal-only research is not background for a review of people.
+    heads <- tolower(trimws(unlist(strsplit(web_c2_handoff_one(r$mesh_terms),";",fixed=TRUE))))
+    if("animals" %in% heads && !("humans" %in% heads))return(legacy)
+    # legacy$score already carries the review/guideline bonus.
+    score <- as.integer(legacy$score+4L*sum(vapply(hits,function(h)h[["title"]],logical(1)))+
+      2L*sum(any_hit))
+    list(eligible=TRUE,score=score,primary_hits=legacy$primary_hits,
+      secondary_hits=legacy$secondary_hits,concept_hits=sum(any_hit),
+      reason="APPROVED_CONCEPT_MATCH_REQUIRES_HUMAN_REVIEW")
+  })
+}
+web_c2_ref_relevance_one <- function(r,p,s) {
+  {
     title <- web_c2_ref_words(r$title)
     abstract <- web_c2_ref_words(r$abstract)
     all <- unique(c(title,abstract))
@@ -1274,7 +1358,7 @@ web_c2_ref_relevance <- function(records,cfg) {
     list(eligible=eligible,score=score,primary_hits=m_primary,
       secondary_hits=m_second,reason=if(eligible)"TOPIC_MATCH_REQUIRES_HUMAN_REVIEW" else
         "INSUFFICIENT_TOPIC_MATCH")
-  })
+  }
 }
 web_c2_ref_doi <- function(v) {
   x <- tolower(trimws(web_c2_handoff_one(v)))
@@ -1712,7 +1796,9 @@ web_c2_9b_rob_certainty_methods <- function(source) {
   tools <- if(is.list(ov)) unique(vapply(ov,function(r)web_c2_9b_one(r$rob_tool),character(1))) else character()
   tools <- tools[nzchar(tools)]
   rob <- if(length(tools)) paste0("Risk of bias was assessed with ",paste(tools,collapse=" and "),
-    " (randomized and non-randomized studies, respectively, where applicable); domain-level and overall judgements were recorded with rationales and approved by the review team.")
+    # "respectively" only pairs two tools with two designs.
+    if(length(tools)==2L)" (randomized and non-randomized studies, respectively, where applicable)" else "",
+    "; domain-level and overall judgements were recorded with rationales and approved by the review team.")
     else "Risk-of-bias tools, judgments and adjudication are described only when their source-verified records are available; author verification remains required."
   g <- source$certainty
   if(!is.list(g) || !length(g$entries)) return(rob)
@@ -1947,8 +2033,8 @@ web_c2_9b_rationale <- function(x) {
     comparator<-web_c2_9b_one(question$comparator %||b2% question$comparison %||b2% question$C)
     o<-web_c2_9b_one(question$outcomes %||b2% question$outcome %||b2% question$O)
     if(all(nzchar(c(p,i,comparator,o))))return(paste0(
-      "Among ",p,", the review evaluated ",i," versus ",comparator,
-      ", with outcomes including ",o,"."))
+      "Among ",web_c2_lcfirst(p),", the review evaluated ",web_c2_lcfirst(i)," versus ",
+      web_c2_lcfirst(comparator),", with outcomes including ",web_c2_lcfirst(o),"."))
   }
   title<-web_c2_9b_plain(x$spec$title)
   if(nzchar(title))paste0("The objective was to address the approved review question: ",title,".")
@@ -1958,8 +2044,14 @@ web_c2_9b_title <- function(x) {
   title<-web_c2_9b_plain(x$spec$title)
   if(!nzchar(title))return("Systematic review — title requires author confirmation")
   route<-web_c2_9b_one(x$source$route)
+  # A title that already names its meta-analysis gets "a systematic review and"
+  # in front of it, not a second subtitle (": ...meta-analysis: a systematic review").
+  design<-"\\b(an?[[:space:]]+)?((network[[:space:]]+)?meta[- ]analys[ie]s)\\b"
   if(!grepl("systematic[[:space:]]+review",title,ignore.case=TRUE))
-    title<-paste0(title,": a systematic review")
+    title<-if(grepl(design,title,ignore.case=TRUE,perl=TRUE))
+      sub(design,"a systematic review and \\L\\2",title,ignore.case=TRUE,perl=TRUE) else
+      paste0(title,": a systematic review")
+  substr(title,1L,1L)<-toupper(substr(title,1L,1L))
   if(identical(route,"QUANTITATIVE") &&
      !grepl("meta[- ]analysis",title,ignore.case=TRUE))
     title<-paste0(title,if(length(x$source$networks))" and network meta-analysis" else " and meta-analysis")
@@ -2140,11 +2232,37 @@ web_c2_9e_reference_token <- function(pmid) {
   paste0("[[PMID:",pmid,"]]")
 }
 
+# PRISMA 2020 item 18 for a network-only manuscript (no pooled-analysis block
+# carries it): the approved overall risk-of-bias judgement of each included
+# study, by author and citation. No numbers, so nothing to trace.
+web_c2_9b_network_rob <- function(x) {
+  tabs<-x$source$evidence$tables
+  ov<-Filter(function(r)nzchar(web_c2_9b_one(r$author_final_overall_judgement)),tabs$Overall_Review %||b2% list())
+  if(!length(ov))return("")
+  chars<-tabs$AI_study_characteristics %||b2% list()
+  ids<-vapply(chars,function(r)web_c2_9b_one(r$screening_id),character(1))
+  label<-function(sid) {
+    r<-if(sid %in% ids)chars[[match(sid,ids)]] else list()
+    first<-trimws(strsplit(web_c2_9b_one(r$authors),";",fixed=TRUE)[[1L]][1L])
+    name<-if(!is.na(first) && nzchar(first))paste0(sub("[[:space:]]+[A-Z]+$","",first)," et al.") else "One study"
+    pmid<-web_c2_9b_one(r$pmid)
+    if(grepl("^[0-9]{1,9}$",pmid))paste(name,web_c2_9e_reference_token(pmid)) else name
+  }
+  judg<-vapply(ov,function(r)trimws(web_c2_9b_one(r$author_final_overall_judgement)),character(1))
+  who<-vapply(ov,function(r)label(web_c2_9b_one(r$screening_id)),character(1))
+  join<-function(v)if(length(v)<=1L)v else paste(paste(head(v,-1L),collapse=", "),"and",tail(v,1L))
+  levels<-unique(judg[order(match(tolower(judg),c("low","some concerns","moderate","serious","high","critical")))])
+  parts<-vapply(levels,function(j)paste0(tolower(j)," for ",join(sort(who[judg==j]))),character(1))
+  # The tool (for example "RoB 2 (2019)") is named in Methods; it carries numbers.
+  paste0("### Risk of bias in included studies\n",
+    "The overall risk-of-bias judgement of the result used in the network was ",
+    paste(unname(parts),collapse="; "),". The judgements and their rationales were approved by the review team.")
+}
 # legacy=TRUE rebuilds the wording used before 2026-12 (T1), so manuscripts
 # archived earlier can still be compared with their frozen source.
 web_c2_9b_results <- function(x,original="",legacy=FALSE) {
   if(!identical(web_c2_9b_one(x$source$route),"NARRATIVE")) {
-    if(!nzchar(trimws(original)))return(if(length(x$source$networks) && !length(x$source$analyses)) "" else
+    if(!nzchar(trimws(original)))return(if(length(x$source$networks) && !length(x$source$analyses)) web_c2_9b_network_rob(x) else
       "### Quantitative synthesis\nThe approved quantitative result block is not bound to this plan.")
     return(paste0("### Approved quantitative syntheses\n",original,web_c2_9b_certainty_results(x$source)))
   }
@@ -3235,7 +3353,9 @@ web_c2_r38_forest_path <- function(a) {
 web_c2_table_sentence <- function(titles) {
   number<-suppressWarnings(as.integer(sub("^Table ([0-9]+)[.].*$","\\1",titles)))
   web_assert(length(titles)>0L && !anyNA(number),"A manuscript table is not numbered.")
-  kind<-ifelse(grepl("network",titles,ignore.case=TRUE),"the network meta-analysis",
+  # Network tables: "Treatments in the network", "League table of all treatment
+  # pairs", "Treatment ranking by P-score" and the network estimates/consistency.
+  kind<-ifelse(grepl("network|league table|treatment ranking|P-score",titles,ignore.case=TRUE),"the network meta-analysis",
     ifelse(grepl("quantitative synthesis",titles,ignore.case=TRUE),"the approved pooled analyses",
     ifelse(grepl("outcome",titles,ignore.case=TRUE),"verified study-level outcome data","study characteristics")))
   span<-function(n) {

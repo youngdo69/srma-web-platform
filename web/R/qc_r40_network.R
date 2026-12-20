@@ -21,6 +21,10 @@ web_r40_network_numbers <- function(text) {
 web_r40_network_claim_text <- function(text) {
   text <- gsub("<!--[\\s\\S]*?-->", "", text, perl = TRUE)
   text <- gsub("\\[[0-9]+(?:\\s*[-\u2013,]\\s*[0-9]+)*\\]", "", text, perl = TRUE)
+  # A reporting-guideline edition and item ("PRISMA 2020 item 24a") is a
+  # reference label, not a result.
+  text <- gsub("\\b(PRISMA|CONSORT|STROBE)([- ]NMA)?( (19|20)[0-9]{2})?( (checklist )?items? [0-9]+[a-z]?((\\s*(,|and|to|\u2013|-)\\s*[0-9]+[a-z]?)*))?",
+    "\\1", text, perl = TRUE)
   gsub("(Supplementary )?(Tables?|Figures?) (N[0-9]+-)?S?[0-9]+((\\s*(,|and|to|\u2013|-)\\s*S?[0-9]+)*)", "", text, perl = TRUE)
 }
 
@@ -44,6 +48,39 @@ web_r40_network_blocks <- function(md) {
     else keep[[i]] <- on
   }
   lines[keep & nzchar(trimws(lines))]
+}
+# The PRISMA flow counts the manuscript states were taken from the canonical,
+# frozen R/35 flow at generation; they are evidence for the selection sentences.
+web_r40_network_prisma_lines <- function(x) {
+  q <- x$production$qc$publication_9cd
+  counts <- q$prisma_counts
+  if (!identical(srma_qc_one(q$prisma_status), "CANONICAL_R35_PASS") || !is.list(counts) || !length(counts)) return(character())
+  v <- vapply(counts, function(z) paste(as.character(unlist(z, use.names = FALSE)), collapse = ", "), "")
+  c("", "## PRISMA flow of records (canonical, frozen)", "", paste0("- ", names(counts), ": ", v, "."))
+}
+# Human-recorded registration and protocol-amendment decisions, which Methods
+# quotes word for word (their dates and any numbers in their reasons).
+web_r40_network_decision_lines <- function(x) {
+  r <- x$source$registration_record; a <- x$source$protocol_amendment
+  out <- character()
+  if (is.list(r) && nzchar(srma_qc_one(r$status)))
+    out <- c(out, paste0("- Registration (Human decision): ", srma_qc_one(r$status),
+      if (nzchar(srma_qc_one(r$reason))) paste0("; reason recorded by the review team: ", srma_qc_one(r$reason)) else ""))
+  if (is.list(a) && nzchar(srma_qc_one(a$approved_at)))
+    out <- c(out, paste0("- Protocol amendment (Human decision): approved on ", substr(srma_qc_one(a$approved_at), 1L, 10L),
+      if (isTRUE(a$retrospective)) ", documented retrospectively" else "",
+      if (nzchar(srma_qc_one(a$reason))) paste0("; reason: ", srma_qc_one(a$reason)) else ""))
+  ov <- x$source$evidence$tables$Overall_Review
+  tools <- if (is.list(ov)) unique(vapply(ov, function(z) srma_qc_one(z$rob_tool), "")) else character()
+  tools <- tools[nzchar(tools)]
+  if (length(tools)) out <- c(out, paste0("- Risk-of-bias tool of the approved assessments: ", paste(tools, collapse = "; "), "."))
+  if (length(out)) c("", "## Human-recorded protocol decisions", "", out) else character()
+}
+# One manuscript line (paragraph) at a time, so a heading, a figure marker or a
+# paragraph end always ends a sentence.
+web_r40_network_line_sentences <- function(lines) {
+  lines <- gsub("<!--[\\s\\S]*?-->", "", lines, perl = TRUE)
+  unlist(lapply(lines[nzchar(trimws(lines)) & !grepl("^#", lines)], web_r40_network_sentences), use.names = FALSE)
 }
 web_r40_network_sentences <- function(text) {
   text <- gsub("\\s+", " ", text)
@@ -114,6 +151,8 @@ web_r40_network_citations <- function(body, map, library) {
   numbers <- unlist(lapply(cited, expand))
   mapped <- as.integer(vapply(map, function(r) as.character(r$citation_number), ""))
   pmids <- vapply(map, function(r) as.character(r$pmid), "")
+  # The manuscript source keeps its library as list(records = ..., provider = ...).
+  if (is.list(library) && is.list(library$records)) library <- library$records
   known <- as.character(vapply(library %||b2% list(), function(r) as.character(r$pmid %||b2% ""), ""))
   if (!length(map) || anyNA(mapped) || anyDuplicated(mapped) || anyDuplicated(pmids)) issues <- c(issues, "The citation map is invalid.")
   if (length(setdiff(numbers, mapped))) issues <- c(issues, paste("Citations without a reference:", paste(sort(unique(setdiff(numbers, mapped))), collapse = ", ")))
@@ -169,7 +208,8 @@ web_r40_network_run <- function(con, settings, actor, pid, version_id, pre, plan
   facts <- web_nma_dossier_facts(root, x, settings$engine_root)
   include <- as.character(unlist(x$source$evidence$final_study_selection$study_ids, use.names = FALSE))
   evidence_lines <- c(facts$lines, "", "## Included studies (Human-finalized selection)", "",
-    sprintf("- %d studies were included: %s.", length(include), paste(include, collapse = "; ")))
+    sprintf("- %d studies were included: %s.", length(include), paste(include, collapse = "; ")),
+    web_r40_network_prisma_lines(x), web_r40_network_decision_lines(x))
   evidence <- paste(evidence_lines, collapse = "\n")
   known <- web_r40_network_numbers(evidence_lines)
   # Deterministic checks.
@@ -188,8 +228,12 @@ web_r40_network_run <- function(con, settings, actor, pid, version_id, pre, plan
   if (length(untraced) || length(citations) || length(uncovered) || length(identifiers))
     return(done(list(state = "DETERMINISTIC_FINDING_BLOCKS_AI", canonical = canonical_counts, numeric_findings = numeric_findings)))
   # AI step 1: numeric claim mapping for the sentences outside the traced network text.
-  lines <- setdiff(strsplit(body, "\n", fixed = TRUE)[[1]], traced)
-  other <- web_r40_network_sentences(paste(lines[!grepl("^#", lines)], collapse = "\n"))
+  # Same scope as the pinned R/40: current-review numbers of the Abstract, Results
+  # and Discussion. Methods is audited against the Protocol and the execution
+  # records in step 2 (METHODS_PROTOCOL, STATISTICAL_METHODS_REPORTING).
+  scoped <- web_r40_network_sections(body)[c("Abstract", "Results", "Discussion")]
+  lines <- setdiff(unlist(strsplit(unlist(scoped, use.names = FALSE), "\n", fixed = TRUE)), traced)
+  other <- web_r40_network_line_sentences(lines)
   other <- other[vapply(other, function(s) length(web_r40_network_numbers(web_r40_network_claim_text(s))) > 0L, logical(1))]
   ids <- sprintf("S%03d", seq_along(other))
   fact_ids <- sprintf("N%03d", seq_along(evidence_lines))
@@ -207,6 +251,9 @@ web_r40_network_run <- function(con, settings, actor, pid, version_id, pre, plan
     "You map numeric sentences of a network meta-analysis manuscript to frozen source facts.",
     "Classify every sentence as CURRENT_REVIEW (a result of this review: list the fact IDs that contain each of its numbers),",
     "EXTERNAL_LITERATURE (a number from cited literature; the sentence must carry a citation) or NON_RESULT (no result, for example a method setting).",
+    "A sentence that quotes a Human-recorded decision (registration, protocol amendment) is CURRENT_REVIEW and cites that decision's fact.",
+    "Dates, software and tool versions, guideline editions and other method settings that report no result of this review are NON_RESULT;",
+    "use EXTERNAL_LITERATURE only for numbers the sentence attributes to another publication.",
     "Return JSON only: {\"claims\":[{\"sentence_id\":\"S001\",\"classification\":\"CURRENT_REVIEW\",\"fact_ids\":[\"N001\"],\"reason\":\"...\"}]}.",
     "Every supplied sentence_id must appear exactly once."),
     paste("SOURCE FACTS:", paste(paste(fact_ids[numbered], evidence_lines[numbered], sep = " | "), collapse = "\n"),

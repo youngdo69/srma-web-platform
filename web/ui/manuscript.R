@@ -500,7 +500,7 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
  output$manuscript_dossier_panel<-shiny::renderUI({
    dossier_tick()
    d<-tryCatch(request("dossier_status",args()),error=function(e)NULL)
-   if(!is.list(d))return(NULL)
+   if(!is.list(d) || isTRUE(d$not_applicable))return(NULL)
    if(any(vapply(d[c("r38","r39")],function(z)isTRUE(z$state %in% c("QUEUED","RUNNING")),logical(1))))
      shiny::invalidateLater(4000,session)
    row<-function(z,prev_ok) {
@@ -657,6 +657,23 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
    production(list(state="QUEUED",project_id=v$project_id,version_id=v$version_id,job_id=job,
      operation="generate_manuscript_docx",message="Making the revised Word file"))
  })
+ # TRUE when the selected version is a network analysis and the Version bar was
+ # moved to the study data it used.
+ manuscript_move_to_evidence<-function() {
+   nv<-tryCatch(request("nma_view",args()),error=function(e)NULL)
+   ev<-if(is.list(nv))as.character(nv$evidence_version %||b2% "") else ""
+   if(length(ev)==1L && nzchar(ev) && !identical(ev,as.character(input$version))) {
+     shiny::updateSelectInput(session,"version",selected=ev)
+     return(TRUE)
+   }
+   FALSE
+ }
+ # Opening this page with a network version selected elsewhere moves it too.
+ shiny::observeEvent(input$page,{
+   # An earlier manuscript can still be shown, so ask about the selected version.
+   if(identical(input$page,"Manuscript") && nzchar(as.character(input$version %||b2% "")))
+     manuscript_move_to_evidence()
+ },ignoreInit=TRUE)
  # Silent on non-evidence/manuscript versions. Never call AI during prefill.
  shiny::observeEvent(list(input$project,input$version),{
    if(is.null(input$project)||is.null(input$version)||
@@ -693,15 +710,10 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
    }
    x<-tryCatch(request("manuscript_catalog",args()),error=function(e)NULL)
    # A network-analysis version: its manuscript is written from the study
-   # data that analysis used, so move to that version.
-   if(is.null(x)) {
-     nv<-tryCatch(request("nma_view",args()),error=function(e)NULL)
-     ev<-if(is.list(nv))as.character(nv$evidence_version %||b2% "") else ""
-     if(length(ev)==1L && nzchar(ev) && !identical(ev,as.character(input$version))) {
-       shiny::updateSelectInput(session,"version",selected=ev)
-       return(invisible(NULL))
-     }
-   }
+   # data that analysis used, so move to that version, but only on this page:
+   # the Network page needs the network version (its report is built there).
+   if(is.null(x) && identical(shiny::isolate(input$page),"Manuscript") && manuscript_move_to_evidence())
+     return(invisible(NULL))
    if(!is.null(x)) {
      packet(NULL);packet_version(NULL);handoff_set(x)
      return(invisible(NULL))

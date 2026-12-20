@@ -38,6 +38,14 @@ web_r40_item <- function(status,reason,binding=NULL)
 # The approved network meta-analyses frozen in the manuscript (plan §18): each
 # network version is still approved, and every frozen file and the report's
 # traced text re-verify in the manuscript version's snapshot. NULL if invalid.
+# The results gate is recorded on the RESULT version that an APPROVED network
+# version was made from (its parent), not on the APPROVED version itself.
+web_r40_network_gate_approved <- function(con,pid,gate_id,version_id) {
+  g<-web_query(con,paste("SELECT g.status FROM gates g JOIN nma_versions a ON a.project_id=g.project_id",
+    "AND g.version_id IN (a.version_id,a.parent_version_id) WHERE g.project_id=?p AND g.id=?g AND a.version_id=?v",
+    "AND g.gate_type='nma_results'"),p=pid,g=gate_id,v=version_id)
+  nrow(g)==1L && identical(g$status,"APPROVED")
+}
 web_r40_network_binding <- function(con,settings,pid,vid,x) {
   nets<-x$source$networks
   if(!length(nets))return(NULL)
@@ -50,9 +58,8 @@ web_r40_network_binding <- function(con,settings,pid,vid,x) {
       n<-nets[[id]]
       row<-web_query(con,"SELECT stage FROM nma_versions WHERE project_id=?p AND version_id=?v AND evidence_version_id=?e",
         p=pid,v=id,e=x$evidence_version)
-      gate<-web_query(con,"SELECT status FROM gates WHERE project_id=?p AND id=?g AND version_id=?v AND gate_type='nma_results'",
-        p=pid,g=srma_qc_one(n$result_review$gate_id),v=id)
-      stopifnot(nrow(row)==1L,identical(row$stage,"APPROVED"),nrow(gate)==1L,identical(gate$status,"APPROVED"),
+      stopifnot(nrow(row)==1L,identical(row$stage,"APPROVED"),
+        web_r40_network_gate_approved(con,pid,srma_qc_one(n$result_review$gate_id),id),
         all(vapply(n$files,function(f)identical(manifest[[f$path]],f$sha256),logical(1))))
       r<-web_nma_manuscript_read(root,n)
       stopifnot(identical(r$checks$numbers$status,"PASS"),identical(r$checks$nma_id,n$nma_id))

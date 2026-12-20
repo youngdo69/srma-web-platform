@@ -9,6 +9,12 @@
 # Requires web/R/core.R (web_assert, web_sha) and web/R/nma.R (network geometry). Word output needs officer and
 # flextable (scientific runtime); the text and checks need base R only.
 
+# TRUE when the outcome name already holds the time point (same rule as
+# web_nma_manuscript_what in web/R/nma.R).
+web_nma_tp_in_outcome <- function(p) {
+  o <- as.character(p$outcome); t <- trimws(as.character(p$timepoint))
+  length(o) && length(t) && nzchar(t[1]) && grepl(tolower(t[1]), tolower(o[1]), fixed = TRUE)
+}
 web_nma_report_table_names <- function() c("estimates_vs_reference", "league_table", "league_table_display",
   "network_structure", "treatments_and_ranking", "heterogeneity_consistency", "direct_indirect", "studies")
 
@@ -88,7 +94,8 @@ web_nma_report_names <- function(packet, tables) {
     plan = c(p$outcome, p$timepoint, p$design, p$method_rationale, p$transitivity_note,
       if (length(p$reported_timepoints)) paste(unique(unlist(p$reported_timepoints)), collapse = ", ")),
     software = c(as.character(r$packages$netmeta %||b2% ""), as.character(r$R %||b2% "")),
-    certainty = c("high", "moderate", "low", "very low", vapply(cert %||b2% list(), function(z) as.character(z$reason %||b2% ""), "")))
+    certainty = c("high", "moderate", "low", "very low", unlist(lapply(cert %||b2% list(), function(z) {
+      why <- as.character(z$reason %||b2% ""); c(why, trimws(sub("[.;[:space:]]+$", "", why))) }))))
 }
 
 web_nma_report_text <- function(packet, tables) {
@@ -97,7 +104,9 @@ web_nma_report_text <- function(packet, tables) {
   est <- tables$estimates_vs_reference; het <- tables$heterogeneity_consistency; rk <- tables$treatments_and_ranking
   ref <- p$reference_treatment; m <- p$effect_measure
   w$t("## Methods\n\n")
-  w$t("We performed a frequentist network meta-analysis of "); w$s(p$outcome, "plan"); w$t(" at "); w$s(p$timepoint, "plan")
+  # A time point already in the outcome name is not repeated ("Response at 6 to 8 weeks at 6 to 8 weeks").
+  w$t("We performed a frequentist network meta-analysis of "); w$s(p$outcome, "plan")
+  if (!web_nma_tp_in_outcome(p)) { w$t(" at "); w$s(p$timepoint, "plan") }
   if (length(p$reported_timepoints)) { w$t(" (time window; the studies reported "); w$s(paste(unique(unlist(p$reported_timepoints)), collapse = ", "), "plan"); w$t(")") }
   w$t(" with a random-effects model, using the netmeta package (version "); w$s(r$packages$netmeta, "software"); w$t(") in ")
   w$s(r$R, "software"); w$t(". The between-study variance was estimated with ", web_nma_method_name(p$method_tau),
@@ -168,7 +177,10 @@ web_nma_report_text <- function(packet, tables) {
   if (length(cert)) {
     w$t(" The review team judged the certainty of evidence as")
     for (k in seq_along(cert)) { w$t(if (k == 1L) " " else "; "); w$s(tolower(cert[[k]]$rating), "certainty"); w$t(" for ")
-      w$s(cert[[k]]$treatment, "treatment"); w$t(" versus "); w$s(ref, "treatment") }
+      w$s(cert[[k]]$treatment, "treatment"); w$t(" versus "); w$s(ref, "treatment")
+      # The reason the review team recorded for the rating (GRADE: say why).
+      why <- trimws(sub("[.;[:space:]]+$", "", as.character(cert[[k]]$reason %||b2% "")))
+      if (length(why) == 1L && nzchar(why)) { w$t(" (reason: "); w$s(why, "certainty"); w$t(")") } }
     w$t(" ("); w$r("Table 2"); w$t(").")
   }
   w$t("\n")
@@ -396,7 +408,7 @@ web_nma_report_build <- function(root, packet) {
   writeLines(enc2utf8(txt$text), file.path(out, "nma_report_text.md"), useBytes = TRUE)
   figures <- list("Figure 1. Network of treatments (line thickness: number of studies)" = file.path(root, "results/network_meta_analysis/figures/nma_network_graph.png"),
     "Figure 2. Estimates against the reference treatment" = file.path(root, "results/network_meta_analysis/figures/nma_forest_vs_reference.png"))
-  title <- paste0("Network meta-analysis: ", packet$plan$outcome, " (", packet$plan$timepoint, ")")
+  title <- paste0("Network meta-analysis: ", packet$plan$outcome, if (!web_nma_tp_in_outcome(packet$plan)) paste0(" (", packet$plan$timepoint, ")"))
   web_nma_report_docx(file.path(out, "nma_report.docx"), title, txt$text, disp, web_nma_prisma_items(), web_nma_ho_coverage(), qc, figures)
   sheets <- list(Treatments = disp$nodes, Estimates = disp$estimates, League = disp$league, Heterogeneity = disp$hetero, Ranking = disp$ranking,
     S1_Characteristics = disp$s1, S2_Studies = disp$s2, S3_Direct_indirect = disp$split, S4_PRISMA_NMA = web_nma_prisma_items(),

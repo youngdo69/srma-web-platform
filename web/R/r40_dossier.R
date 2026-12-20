@@ -82,6 +82,10 @@ web_dossier_r38_current <- function(con, settings, pid, prior, docx) {
 web_dossier_status <- function(con, settings, actor, pid, vid) {
   web_qc_runtime_ensure(settings)
   x <- web_r40_candidate(con, settings, actor, pid, vid)
+  # A network-only manuscript is checked by the Web network route: no R/38 or
+  # R/39 validation file applies (see web_r40_network_binding).
+  if (length(x$source$networks) && !length(x$source$analyses))
+    return(list(not_applicable = TRUE, ready = TRUE))
   prior <- web_dossier_r38_prior(con, pid, x)
   docx <- web_dossier_docx(con, settings, actor, pid, x)
   r38 <- web_dossier_r38_current(con, settings, pid, prior, docx)

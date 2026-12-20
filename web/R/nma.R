@@ -890,7 +890,10 @@ web_nma_manuscript_text <- function(root, n, labels, part = c("Methods", "Result
 # and the fixed significance threshold they state.
 web_nma_manuscript_numbers <- function(root, x) {
   unlist(lapply(x$source$networks, function(n) { r <- web_nma_manuscript_read(root, n)
-    vapply(Filter(function(s) identical(s$type, "number") || identical(s$type, "name") && identical(s$source, "threshold"), r$checks$segments),
+    # Name segments (plan wording, software versions, the 0.05 threshold, the
+    # review team's certainty reasons) were checked against their approved
+    # source by the report writer, so the numbers inside them are traced too.
+    vapply(Filter(function(s) identical(s$type, "number") || identical(s$type, "name") && grepl("[0-9]", s$text), r$checks$segments),
       function(s) as.character(s$text), "") }), use.names = FALSE)
 }
 
