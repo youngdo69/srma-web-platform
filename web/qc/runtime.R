@@ -359,7 +359,7 @@ srma_qc_ai <- function(x,doc_text,policy,project_id,version_number,engine) {
   inp<-file.path(private,"input.json");out<-file.path(private,"output.json")
   req<-list(policy_sha256=policy$sha256,policy_version=policy$version,
     policy_id=policy$id,context=context,
-    model=Sys.getenv("SRMA_QC_MODEL",unset=Sys.getenv("SRMA_MANUSCRIPT_MODEL",unset="gpt-5.6")))
+    model=srma_qc_ai_config()$model,reasoning_effort=srma_qc_ai_config()$effort)
   jsonlite::write_json(req,inp,auto_unbox=TRUE,null="null",na="null",digits=NA)
   # Child Rscript --vanilla does not inherit the parent process .libPaths().
   # Forward the active, already-approved App R library ONLY when the child uses
@@ -374,7 +374,7 @@ srma_qc_ai <- function(x,doc_text,policy,project_id,version_number,engine) {
   if(nzchar(child_libs))Sys.setenv(R_LIBS=child_libs) else Sys.unsetenv("R_LIBS")
   on.exit(if(is.na(previous))Sys.unsetenv("R_LIBS") else Sys.setenv(R_LIBS=previous),add=TRUE)
   run<-tryCatch(suppressWarnings(system2(script,shQuote(c("--vanilla",child,inp,out,engine)),
-    stdout=TRUE,stderr=TRUE,timeout=300)),error=function(e)e)
+    stdout=TRUE,stderr=TRUE,timeout=960)),error=function(e)e)
   # A child may exit nonzero after writing a well-formed fail-closed diagnostic.
   # Never print child stdout/stderr: provider errors may include sensitive metadata.
   if(inherits(run,"error"))
@@ -410,6 +410,8 @@ srma_qc_ai <- function(x,doc_text,policy,project_id,version_number,engine) {
       "Review any NOT_ASSESSED claim requiring masked metadata; manuscript DOCX remains unchanged.",
       "qc_context_privacy")))
   }
+  # What the provider actually used (model, reasoning effort, tokens).
+  if(is.list(raw$ai))result$ai_generation<-raw$ai
   result$qc_input_privacy<-list(private_source_fields_masked=privacy$masked_fields,
     private_source_strings_masked=privacy$masked_strings,
     original_evidence_unchanged=TRUE)
@@ -426,6 +428,37 @@ srma_qc_status <- function(checks,ai=NULL) {
 # RC28.25.9BCD.6.3.7: restart-safe, version-bound QC reports.
 # Scientific Evidence/Manuscript/DB remain immutable; these are derivative reports
 # in an append-only, dedicated local data-root directory (no provider call on load).
+# Scientific QC uses the manuscript drafting model and reasoning effort unless
+# the operator sets SRMA_QC_MODEL / SRMA_QC_REASONING_EFFORT (PM decision
+# 2026-12-20: one model for the manuscript and its scientific check).
+srma_qc_ai_config <- function() {
+  base<-web_c2_ai_config()
+  model<-trimws(Sys.getenv("SRMA_QC_MODEL",unset=""));if(!nzchar(model))model<-base$model
+  effort<-tolower(trimws(Sys.getenv("SRMA_QC_REASONING_EFFORT",unset="")));if(!nzchar(effort))effort<-base$effort
+  web_assert(grepl("^[A-Za-z0-9._-]+$",model),"Invalid scientific QC model name.","VALIDATION_FAILED")
+  web_assert(effort %in% c("low","medium","high","xhigh"),
+    "Scientific QC reasoning effort must be low, medium, high or xhigh.","VALIDATION_FAILED")
+  list(model=model,effort=effort)
+}
+# Certainty of the approved networks of a network-only manuscript: every network
+# needs a passed run, a Human approval gate and a complete certainty record for
+# every comparison with its reference (the same check as at approval). Returns
+# the provenance, or NULL when any network falls short.
+srma_qc_network_certainty <- function(s) {
+  nets<-s$networks
+  if(length(s$analyses) || !length(nets))return(NULL)
+  rows<-lapply(nets,function(n) {
+    rv<-n$result_review
+    others<-setdiff(as.character(unlist(n$plan$treatments,use.names=FALSE)),srma_qc_one(n$plan$reference_treatment))
+    ok<-is.list(rv) && nzchar(srma_qc_link_one(rv$gate_id)) && identical(srma_qc_one(n$result$status),"PASS") &&
+      length(others)>0L && !inherits(tryCatch(web_nma_check_certainty(rv$certainty,others),error=identity),"error")
+    if(!ok)return(NULL)
+    list(network_version=srma_qc_one(n$version_id),gate=srma_qc_link_one(rv$gate_id),
+      approved_at=srma_qc_one(rv$at),sha256=web_c2_hash(rv$certainty))
+  })
+  if(any(vapply(rows,is.null,logical(1))))return(NULL)
+  rows
+}
 srma_qc_report_key <- function(policy,project_id,version_id,x) {
   # Preserve the existing successful AI cache key to avoid a duplicate AI call.
   digest::digest(paste("qc-source-privacy-v1",policy$sha256,project_id,version_id,
@@ -1355,6 +1388,12 @@ srma_qc_link_snapshot <- function(payload,x,pid,vid) {
      setequal(vapply(cert$entries,function(e)srma_qc_one(e$analysis_version),character(1)),names(s$analyses)))
     verified("certainty","approved_certainty_assessment",
       list(id=srma_qc_one(cert$id),sha256=srma_qc_one(cert$sha256),approved_at=srma_qc_one(cert$approved_at)))
+  # A manuscript that reports only network meta-analyses: each approved network
+  # carries the review team's certainty rating, with reasons, for every
+  # comparison with its reference (recorded at the Human result approval).
+  network_cert<-srma_qc_network_certainty(s)
+  if(!analysis_verified && length(network_cert))
+    verified("certainty","approved_network_certainty",network_cert)
   assets<-s$artifacts
   if(analysis_verified && length(assets) && all(vapply(assets,function(a)
     nzchar(srma_qc_link_one(a$id)) && srma_qc_link_one(a$analysis_version) %in% names(s$analyses) &&
@@ -1716,7 +1755,12 @@ srma_qc_simple_ui <- function() {
       shiny::tags$script(shiny::HTML("(function(){\n if(window.srmaQcFeedbackBound)return;\n window.srmaQcFeedbackBound=true;\n var pending=false;\n function status(message,mode){\n   var el=document.getElementById(\"srma-qc-live\");\n   if(!el)return;\n   el.textContent=message;\n   el.setAttribute(\"data-state\",mode||\"idle\");\n }\n function buttons(enabled){\n   [\"srma_qc_run\",\"srma_qc_retry\"].forEach(function(id){\n     var el=document.getElementById(id);\n     if(el)el.disabled=!enabled;\n   });\n }\n document.addEventListener(\"click\",function(ev){\n   var button=ev.target.closest?ev.target.closest(\"#srma_qc_run, #srma_qc_retry\"):null;\n   if(!button)return;\n   if(pending){ev.preventDefault();ev.stopImmediatePropagation();return;}\n   if(button.id===\"srma_qc_retry\" && !window.confirm(\"Retry the AI check for this version? This uses paid AI.\")){\n     ev.preventDefault();ev.stopImmediatePropagation();return;\n   }\n   pending=true;\n   status(\"Checking. Please wait and do not click again.\",\"running\");\n   window.setTimeout(function(){if(pending)buttons(false);},0);\n },true);\n function initializeHandler(){\n   if(window.srmaQcHandlerBound)return true;\n   if(!window.Shiny || !window.Shiny.addCustomMessageHandler)return false;\n   window.srmaQcHandlerBound=true;\n   window.Shiny.addCustomMessageHandler(\"srma_qc_done\",function(info){\n     pending=false;\n     buttons(true);\n     var state=info && info.state?String(info.state):\"NOT_ASSESSED\";\n     var msg=info && info.cached?\"Saved check result loaded; no new AI call.\":\n       (state===\"PASS\"||state===\"WARNING\"||state===\"BLOCKED\"?\n        \"The check finished. Review the findings below.\":\n        \"The check could not finish. See the message below.\");\n     status(msg,\"done\");\n   });\n   return true;\n }\n if(!initializeHandler()){\n   var attempts=0;\n   var registration=window.setInterval(function(){\n     attempts+=1;\n     if(initializeHandler()||attempts>100)window.clearInterval(registration);\n   },100);\n }\n document.addEventListener(\"shiny:disconnected\",function(){\n   pending=false;buttons(true);\n   status(\"Connection lost. Reload the page; a finished check is saved.\",\"disconnected\");\n });\n})();")),
       shiny::tags$h3("Final check"),
       shiny::textOutput("srma_qc_target"),
+      # The AI check is the first step of the researcher's flow, not an
+      # administrator tool: without it step 1 has nothing to show.
       srma_step(1,"Check the manuscript",hint="The toolkit compares the manuscript with your approved study data and results.",
+        shiny::actionButton("srma_qc_run","Run or load the AI check",class="btn-primary"),
+        shiny::uiOutput("srma_qc_retry_ui"),
+        shiny::tags$div(id="srma-qc-live",class="srma-qc-live",role="status",`aria-live`="polite"),
         shiny::uiOutput("srma_qc_autolink_ui")),
       srma_step(2,"Review and approve",hint="Go through each item, record your decision, then approve.",
         shiny::uiOutput("srma_qc_confirmation_ui"),
@@ -1734,9 +1778,6 @@ srma_qc_simple_ui <- function() {
       shiny::downloadButton("srma_qc_report_download","Download check record"),
       shiny::actionButton("srma_qc_diagnose_docx","Check Word file"),
       shiny::verbatimTextOutput("srma_qc_docx_diagnostic"),
-      shiny::actionButton("srma_qc_run","Run or load the AI check",class="btn-primary"),
-      shiny::uiOutput("srma_qc_retry_ui"),
-      shiny::tags$div(id="srma-qc-live",class="srma-qc-live",role="status",`aria-live`="polite"),
       shiny::tags$details(class="srma-qc-detail",
         shiny::tags$summary("Submission approval and history"),
         do.call(shiny::tagList,previous))))

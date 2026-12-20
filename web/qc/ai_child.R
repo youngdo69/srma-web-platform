@@ -126,9 +126,16 @@ run <- tryCatch({
   phase <- "VALIDATE_PROVIDER"
   key <- Sys.getenv("OPENAI_API_KEY",unset="")
   if (!nzchar(key)) stop("QC_PROVIDER_UNAVAILABLE",call.=FALSE)
-  model <- srma_qc_one(inp$model,"gpt-5.6")
+  model <- srma_qc_one(inp$model,"gpt-6.3-astra")
   if (!grepl("^[a-zA-Z0-9._-]+$",model))
     stop("QC_MODEL_CONFIG_INVALID",call.=FALSE)
+  effort <- tolower(srma_qc_one(inp$reasoning_effort,""))
+  if (nzchar(effort) && !effort %in% c("low","medium","high","xhigh"))
+    stop("QC_MODEL_CONFIG_INVALID",call.=FALSE)
+  # Reasoning tokens count against max_output_tokens: add room for them.
+  headroom <- if (nzchar(effort)) c(low=4000L,medium=12000L,high=32000L,xhigh=64000L)[[effort]] else 0L
+  body <- list(model=model,max_output_tokens=12000L+headroom)
+  if (nzchar(effort)) body$reasoning <- list(effort=effort)
   prompt <- paste(
     "Examine the complete manuscript against the supplied verified source facts.",
     "Apply each applicable rule in the SYSTEM QC Master Policy. Do not infer performed analyses.",
@@ -140,16 +147,20 @@ run <- tryCatch({
   phase <- "PROVIDER_REQUEST"
   response <- httr2::request("https://api.openai.com/v1/responses") |>
     httr2::req_headers(Authorization=paste("Bearer",key),`Content-Type`="application/json") |>
-    httr2::req_body_json(list(model=model,max_output_tokens=12000L,
+    httr2::req_body_json(c(body,list(
       input=list(list(role="system",content=list(list(type="input_text",text=pol$text))),
-        list(role="user",content=list(list(type="input_text",text=prompt))))),auto_unbox=TRUE) |>
-    httr2::req_timeout(seconds=240) |>
+        list(role="user",content=list(list(type="input_text",text=prompt)))))),auto_unbox=TRUE) |>
+    httr2::req_timeout(seconds=900) |>
     httr2::req_perform()
   phase <- "PROVIDER_RESPONSE"
   obj <- httr2::resp_body_json(response,simplifyVector=FALSE)
   phase <- "PARSE_AI_JSON"
   qc <- srma_qc_child_parse_response(obj)
-  list(status="COMPLETE",qc=qc)
+  u <- obj$usage
+  num <- function(v) if (is.numeric(v) && length(v)==1L) as.integer(v) else NA_integer_
+  list(status="COMPLETE",qc=qc,ai=list(requested_model=model,model=srma_qc_one(obj$model,""),
+    reasoning_effort=effort,input_tokens=num(u$input_tokens),output_tokens=num(u$output_tokens),
+    reasoning_tokens=num(u$output_tokens_details$reasoning_tokens)))
 }, error=function(e) srma_qc_child_error(e,phase))
 
 # Parent reads this file even when the child exits nonzero.
