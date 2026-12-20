@@ -499,6 +499,10 @@ web_c2_accept <- function(con,settings,actor,project_id,version_id,job_id) {
  }
  web_c2_save(con,settings,actor,project_id,version_id,root,x,job_id)
 }
+# A draft made by the automatic production job (narrative, pairwise or network
+# route) carries its sections inside the Word file and the production record;
+# approval verifies that record instead of editable section packets.
+web_c2_production_draft <- function(x) is.list(x$production) && !is.list(x$revision)
 web_c2_approve <- function(con,settings,actor,project_id,version_id,confirmed,rationale) {
  c<-web_c2_context(con,settings,actor,project_id,version_id,TRUE,TRUE);x<-c$packet
  web_assert(isTRUE(confirmed)&&nzchar(trimws(web_c2_text(rationale,settings$engine_root))),"Explicitly confirm text, analyses, references, warnings and matching Word document.")
@@ -510,7 +514,7 @@ web_c2_approve <- function(con,settings,actor,project_id,version_id,confirmed,ra
    web_assert(identical(x$docx$revision$fingerprint,x$revision$fingerprint) &&
      identical(derived[["manuscript.md"]]$sha256,x$docx$revision$markdown_sha256),
      "The revised archive cannot be verified.","ARTIFACT_INTEGRITY_FAILED")
- } else if(identical(x$source$route,"NARRATIVE") && is.list(x$production)) {
+ } else if(web_c2_production_draft(x)) {
   # Automatic production drafts contain a completed Word artifact instead of
   # editable section packets. This remains the existing draft author decision.
   j<-web_scoped_job(con,actor,project_id,x$docx$version_id,x$docx$job_id,"generate_final_manuscript")

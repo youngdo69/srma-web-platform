@@ -106,6 +106,11 @@ stopifnot(isTRUE(plan$supported), identical(plan$binding$ruleset, "r40-submissio
 # (it is deterministic, not semantic, so it needs its own place in the list).
 stopifnot(identical(plan$rules$NMA_PRISMA$applicability, "REQUIRED"), "NMA_PRISMA" %in% web_r40_proof_rule_ids(plan$rules),
   !"NMA_PRISMA" %in% web_r40_proof_rule_ids(plan$rules[setdiff(names(plan$rules), "NMA_PRISMA")]))
+# A network-only automatic draft (no route field) is approved through its production record.
+stopifnot(web_c2_production_draft(list(source = list(networks = list(n = 1)), production = list(qc = list()))),
+  web_c2_production_draft(list(source = list(route = "NARRATIVE"), production = list(qc = list()))),
+  !web_c2_production_draft(list(source = list(), sections = list(Abstract = list()))),
+  !web_c2_production_draft(list(production = list(qc = list()), revision = list(fingerprint = "f"))))
 cat("PASS: rule matrix v3 adds the network rules; pairwise rules do not apply to a network-only review\n")
 
 # ---- 5. The network-only route end to end (mock AI) -----------------------------------
