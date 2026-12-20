@@ -214,6 +214,12 @@ stopifnot(identical(srma_qc_adaptive_design("Randomised, double-blind, placebo-c
   identical(srma_qc_adaptive_design("Prospective cohort"),"OTHER_DESIGN"),
   identical(srma_qc_adaptive_design("rct"),"RCT"),identical(srma_qc_adaptive_design(""),""))
 cat("PASS: free-text randomized trial designs are classified; non- and quasi-randomized are not\n")
+stopifnot(identical(srma_qc_adaptive_tool("Cochrane Risk of Bias 2 (RoB 2), including the cluster-randomized variant when applicable"),"ROB2"),
+  identical(srma_qc_adaptive_tool("RoB 2 (2019)"),"ROB2"),identical(srma_qc_adaptive_tool("ROBINS-I"),"ROBINS_I"),
+  identical(srma_qc_adaptive_tool("ROBINS-I version 2 for cohort studies"),"ROBINS_I_V2"),
+  identical(srma_qc_adaptive_tool("QUADAS-2 with study-specific signalling questions"),"QUADAS"),
+  identical(srma_qc_adaptive_tool("Newcastle-Ottawa Scale"),"newcastle ottawa scale"),identical(srma_qc_adaptive_tool(""),""))
+cat("PASS: configured RoB tools written as sentences are recognized\n")
 legacy<-x
 legacy$source$route<-"OTHER"
 legacy$production<-NULL

@@ -185,7 +185,21 @@ srma_qc_adaptive_tool <- function(value) {
   switch(key,"rob 2"="ROB2","cochrane rob 2"="ROB2","rob 2 2019"="ROB2","rob2"="ROB2","robins i"="ROBINS_I",
     "robins i 2016"="ROBINS_I","robins i v2"="ROBINS_I_V2","rob 2 cluster"="ROB2_CLUSTER",
     "rob 2 crossover"="ROB2_CROSSOVER","quadas 2"="QUADAS","quadas c"="QUADAS","robins e"="ROBINS_E",
-    "probast"="PROBAST",if(nzchar(key))key else "")
+    "probast"="PROBAST",srma_qc_adaptive_tool_text(key))
+}
+# A configured tool written as a sentence ("Cochrane Risk of Bias 2 (RoB 2),
+# including the cluster-randomized variant when applicable") names its main
+# tool; an unrecognized text is kept as it is (and conflicts as before).
+srma_qc_adaptive_tool_text <- function(key) {
+  if(!nzchar(key))return("")
+  k<-paste0(" ",key," ")
+  if(grepl(" robins i ",k) || grepl("risk of bias in non randomi[sz]ed studies of interventions",k))
+    return(if(grepl(" v2 | version 2 ",k))"ROBINS_I_V2" else "ROBINS_I")
+  if(grepl(" robins e ",k) || grepl("risk of bias in non randomi[sz]ed studies of exposures",k))return("ROBINS_E")
+  if(grepl(" quadas",k))return("QUADAS")
+  if(grepl(" probast ",k))return("PROBAST")
+  if(grepl(" rob ?2 | risk of bias 2 | risk of bias tool 2 ",k))return("ROB2")
+  key
 }
 
 srma_qc_adaptive_tools <- function(config,design) {
