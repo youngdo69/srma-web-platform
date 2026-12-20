@@ -9,6 +9,7 @@ source(file.path(web_root,"web/ui/download_center.R"))
 source(file.path(web_root,"web/ui/security_audit.R"))
 source(file.path(web_root,"web/ui/deployment.R"))
 source(file.path(web_root,"web/ui/synthesis_nav.R"))
+source(file.path(web_root,"web/ui/i18n.R"))
 empty_reviews_ui <- function() {
   shiny::div(
     class = "srma-empty-state",
@@ -390,6 +391,7 @@ web_app <- function(settings) {
   ui <- shiny::fluidPage(
     theme = bslib::bs_theme(version = 5),
     shiny::tags$head(
+      web_i18n_head(),
       shiny::tags$style(shiny::HTML("
         body { background: #f7f9fc; color: #1f2937; }
         .srma-shell { max-width: 1600px; margin: 0 auto; padding: 28px 34px 54px; }
@@ -729,7 +731,7 @@ web_app <- function(settings) {
           shiny::h1("JS SR-MA Toolkit"),
           shiny::p("Systematic review and meta-analysis workspace")
         ),
-        shiny::div(class = "srma-identity", shiny::uiOutput("identity_ui"))
+        shiny::div(class = "srma-identity", web_i18n_switch(), shiny::uiOutput("identity_ui"))
       ),
       shiny::div(class = "srma-notice", id = "srma-notice", shiny::textOutput("notice")),
       shiny::tags$script(shiny::HTML("(function(){function reg(){if(!window.Shiny||!Shiny.addCustomMessageHandler)return false;Shiny.addCustomMessageHandler('srma_notice_kind',function(k){var el=document.getElementById('srma-notice');if(!el)return;el.classList.remove('error','info');if(k==='error'||k==='info')el.classList.add(k);});return true;}if(!reg()){if(window.jQuery)jQuery(document).on('shiny:connected',reg);}})();")),

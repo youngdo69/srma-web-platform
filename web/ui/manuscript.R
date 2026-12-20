@@ -400,7 +400,7 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
        shiny::uiOutput("manuscript_revision_prose"),
        shiny::textAreaInput("manuscript_revision_reason","Reason for the change",rows=2),
        shiny::conditionalPanel("input.manuscript_revision_section == 'Statistical Analysis'",
-         shiny::tags$details(shiny::tags$summary("Analysis evidence"),lapply(source$methods,function(r)shiny::p(r$text)))),
+         shiny::tags$details(shiny::tags$summary("Analysis evidence"),lapply(source$methods,function(r)shiny::p(`data-srma-no-i18n`="1",r$text)))),
        shiny::actionButton("manuscript_revision_preview","Compare and save")),
      shiny::conditionalPanel("input.manuscript_revision_type == 'SCIENTIFIC_ANALYSIS'",
        shiny::p("Use the Analysis approval workflow to change scientific settings."),

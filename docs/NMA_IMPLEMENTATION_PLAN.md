@@ -743,3 +743,12 @@ The pilot (3 trials; TCA, Hypericum, placebo; one 3-arm trial) was run end to en
 **Tests:** new cases in `reference_concept_queries`, `nma_service` and `nma_r40`; the NMA, manuscript, QC and R/40 tests and the standard 9 pass. `manuscript_revision` and `qc_r40_phase_b` still fail as before (pre-existing).
 
 **Next:** one more paid check after the PM approves the cost; then the release approvals (PRISMA, references, certainty) for a network-only review.
+
+### 18.10 Display language (2026-12-20)
+
+The PM asked for an English/Korean mode before the final check. Korean mode translates only what the researcher reads on screen: labels, guidance, status, notices and confirmation dialogs. Manuscripts, generated files and file names stay English, because they are the review's outputs.
+
+- `web/ui/i18n.R` adds the header switch and a browser-side translator. It keeps each original English text, so switching back restores the page exactly. Manuscript text is marked as not to be translated.
+- `web/ui/i18n_ko.json` holds the Korean dictionary: exact texts, patterns for sentences with numbers or names, and phrase fragments.
+- Test: `web/tests/ui_language.R`.
+

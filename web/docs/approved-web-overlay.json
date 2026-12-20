@@ -6,10 +6,10 @@
     "web/adapter/evidence.R": "1e48bdaf46b6bbed8ff33eab2af05a2729510f3e79073cf1df1c1974e56e2c8a",
     "web/adapter/pdf_results.R": "814122d2a82a29c83862959501645dcff3c85aa9ff2e4469175ff2c15aff8431",
     "web/R/evidence.R": "65eb67ed920a5e7034d6bc06bfd61c658fec4732a71713b9e0e6853bb6e8e45c",
-    "web/ui/evidence.R": "b6b9e50102e9e80a76e3892db094ccd13ebc398de50ff116241851e665faded3",
+    "web/ui/evidence.R": "cf7df17c9a657ccd6c4db99b99950db650cc5de7700c02672779d8bead35f2b2",
     "web/R/service.R": "90164c6f78c3b3e940a4b2ea2dee272afb5ac1e0cb740f7e067e9ed3f7c73b04",
     "web/R/adapter.R": "1360ecc7323126f14b542b423e16ee90c2e13d1470cbdf52f4099bf1917a1d59",
-    "web/ui/app.R": "07c149aeae34f0bf4c1549f9e8bb1808f000a2681d98829eb1d5d2108096c1d2",
+    "web/ui/app.R": "75fe3d7b1d917aeb810c9718cd0afd57059f50ad5559f6b26a3fa4e09090d169",
     "web/ui/synthesis_nav.R": "799bebe3611462a9d3e1e70f8cc522d780fc0ce0ac1dd4fc0c34c6eb50b2a515",
     "web/R/narrative_analysis.R": "03265f0c7a422307223cd4ac1c6afa9316254644308e6195deb40d105acc3c6c",
     "web/R/narrative_source_review.R": "698db041412e45f5994dff8643be73d4362681b9784e6d91dbae35f7d8312b13",
@@ -22,7 +22,7 @@
     "web/R/manuscript_revision.R": "376612440e59000090238c4d2e99b8601ee5b90c865b5a0901b0aff25b0437b8",
     "web/R/statistical_methods.R": "72ba1c793a67a59574037b9c3682fff2e99309447f00a81c63374286d99c009e",
     "web/adapter/manuscript.R": "9636fc22c6c516b845d6cf5b3eadfc30ce6b2d53204fe7e6dbb5de7866beebdc",
-    "web/ui/manuscript.R": "5ed33c86e06149c5fdfe46124b371f2c01147b51e45e99ebbb34902480a58d0e"
+    "web/ui/manuscript.R": "9127cf0ebec2af8413a2d7169a6a2b1e075f50743f236b05a514cfe591a2ae2c"
   },
   "patch_label": "RC28.25.9BCD.6_UNIVERSAL_SCIENTIFIC_QC",
   "description": "9BCD.6: policy-locked, source-bound Scientific QC with simple Final QC and clickable Results artifacts."

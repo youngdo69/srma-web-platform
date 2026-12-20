@@ -1227,6 +1227,20 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      the pre-existing manuscript_revision and qc_r40_phase_b failures.
      Next valid task: one more paid check (PM cost approval), then the release
      approvals for a network-only review.
+  81. English/Korean display switch (2026-12-20). A two-button switch in the
+     header (English / 한국어) changes the on-screen labels, guidance, status
+     and confirmation messages; the choice is kept in the browser. Manuscripts,
+     generated files, file names and researcher-entered notes stay English.
+     The dictionary is web/ui/i18n_ko.json (exact texts, sentence patterns and
+     phrase fragments); web/ui/i18n.R translates the page in the browser and
+     restores the English text when switched back. NMA activity in Security &
+     Audit now reads in plain words. A crawl of all 16 pages in Korean mode
+     leaves only file names, the manuscript heading and researcher notes in
+     English. Tests: new ui_language PASS; standard 9, nma_r40 and
+     nma_ui_plain_language PASS; b1_ui, b1_review_ui, b1_pipeline_ui, c2_ui,
+     c3_ui, manuscript_revision and b1_security fail identically without this
+     change (pre-existing). Next valid task: the approved final R/40 check on
+     Version 71, then the merge into main.
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.
