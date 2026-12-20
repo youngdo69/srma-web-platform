@@ -43,6 +43,15 @@ web_r40_network_quote_in <- function(text, source) {
   grepl(q, s, fixed = TRUE) || grepl(other, s, fixed = TRUE)
 }
 
+# An evidence quote may join several whole fact lines (the facts are a list of
+# lines): every line must be copied word for word from the source.
+web_r40_network_quote_lines <- function(text, source) {
+  if (!is.character(text) || length(text) != 1L || is.na(text)) return(FALSE)
+  parts <- trimws(unlist(strsplit(gsub("\\\\n", "\n", text), "\n", fixed = TRUE)))
+  parts <- parts[nzchar(parts)]
+  length(parts) > 0L && all(vapply(parts, web_r40_network_quote_in, logical(1), source = source))
+}
+
 # The outcome names of the approved networks, from the headings of the facts.
 web_r40_network_outcome_names <- function(lines) {
   h <- grep("^### Network meta-analysis: ", lines, value = TRUE)
@@ -364,7 +373,7 @@ web_r40_network_run <- function(con, settings, actor, pid, version_id, pre, plan
     }
     passage <- if (identical(id, "METHODS_PROTOCOL")) methods else body
     source <- if (identical(id, "METHODS_PROTOCOL")) paste(protocol, search, sep = "\n") else evidence
-    if (identical(row$result, "PASS") && quote(row$manuscript_quote, passage) && quote(row$evidence_quote, source))
+    if (identical(row$result, "PASS") && quote(row$manuscript_quote, passage) && web_r40_network_quote_lines(row$evidence_quote, source))
       semantic_checks[[id]] <- list(result = "PASS", evidence_document = if (identical(id, "METHODS_PROTOCOL"))
         "approved_protocol_configuration" else "network_facts", manuscript_quote_sha256 = sha(row$manuscript_quote),
         evidence_quote_sha256 = sha(row$evidence_quote))

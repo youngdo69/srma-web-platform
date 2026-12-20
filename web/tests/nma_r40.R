@@ -208,3 +208,12 @@ scoped <- run(NULL, settings, "actor", "p", "v", pre, plan, function() TRUE, mod
 stopifnot(!any(grepl("2020 trials", seen, fixed = TRUE)))
 unlink(root, recursive = TRUE)
 cat("PASS: network-only Web route: deterministic checks, two journalled AI steps, exact-quote rule results, numeric findings\n")
+
+# An evidence quote may join non-adjacent whole fact lines; each line must be verbatim.
+local({
+  src <- "- Model: random effects, OR, reference Placebo.\n- Transitivity judgement: some concerns.\n- Hypericum versus Placebo: OR 2.15 (95% CI 0.69 to 6.72)."
+  stopifnot(web_r40_network_quote_lines("- Model: random effects, OR, reference Placebo.\n- Hypericum versus Placebo: OR 2.15 (95% CI 0.69 to 6.72).", src),
+    !web_r40_network_quote_lines("- Model: random effects, OR, reference Placebo.\n- Hypericum versus Placebo: OR 2.51 (95% CI 0.69 to 6.72).", src),
+    !web_r40_network_quote_lines("", src), !web_r40_network_quote_lines(NA_character_, src))
+})
+cat("PASS: evidence quotes are checked line by line\n")
