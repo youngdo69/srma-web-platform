@@ -1290,6 +1290,32 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      none/none/role-based contributions/not applicable) -> Version 87.
      The Methods registration reason quotes the PM's registration record
      and cannot be edited in the manuscript (by design).
+  84. Final QC policy and QC inputs (2026-12-21, commit 655961d). Version 87
+     (R/40 USD 0.15) was approved as Version 88; its scientific QC blocked 5
+     different findings (selection, RoB, manuscript approval and table
+     numbers not in the QC input; the replicated Linde 2015 NMA not in the
+     reference list). PM decisions: (1) fix the QC input gaps generically;
+     (2) add the reference and regenerate; (3) the PM may record a
+     disposition for an AI BLOCKED finding. Done:
+     - QC input: Human-confirmed selection (study-ID digest), approved RoB
+       records, extracted study/group characteristics (their verification
+       state as recorded: the pilot rows are UNVERIFIED AI extractions),
+       approval stages, manuscript approval; network facts add within-design
+       Q and per-treatment/pair/study counts.
+     - AI BLOCKED findings are Final QC step 2 items; a CONFIRM decision with
+       a reason, bound to the QC version and finding, clears that finding;
+       deterministic findings stay blocking.
+     - R/34 Table 2 drops all-NR optional columns (the SGLT2 renal/LVEF
+       columns no longer appear); Methods/Results lose internal terms.
+     - Manuscript page: "Add references (optional)" PubMed IDs with a note
+       for the writer; a changed reference list makes a new plan from the
+       same study data (PubMed-checked).
+     - Fixed: web_c2_word_blocks broke r40_dossier (regression of b555ceb).
+     Pilot: Version 90 drafted with PMID 25583895 (reference [8]);
+     Declarations re-applied -> Version 92; R/40 complete (USD 0.18; pilot
+     R/40 total about USD 1.89). Next: PM approves Version 92, scientific
+     QC on the approved version, PM Final QC step 2 (PRISMA, references,
+     AI findings).
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.
