@@ -1098,6 +1098,10 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      reshape2) in its R 4.6 library before using Network analysis; the lock
      change means a new engine release acceptance there; the paid R/40 check
      is a separate PM approval.
+     Result: 9 standard + 12 NMA + 10 related tests PASS; PR #4 created and
+     merged into main (merge commit 364d4a2). Next valid task: update the
+     _modify workspace (pull main, install the new packages), then the PM
+     decides on the paid R/40 check for this toolkit change.
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.
