@@ -318,7 +318,30 @@ srma_qc_network_facts <- function(con,settings,pid,vid,x) {
     web_nma_dossier_facts(root,x,settings$engine_root)$lines
   },error=function(e){message("[SRMA QC network facts] ",conditionMessage(e));NULL})
 }
-srma_qc_ai <- function(x,doc_text,policy,project_id,version_number,engine,network_facts=NULL) {
+# Records the Methods statements are built from, read from the same
+# checksum-verified manuscript version: the executed search record (databases
+# in the pre-deduplication records; date of the latest database export), the
+# planned extraction workflow, and the process facts (extraction verification).
+srma_qc_method_records <- function(con,settings,pid,vid,x) {
+  tryCatch({
+    v<-web_query(con,"SELECT snapshot_locator FROM project_versions WHERE id=?v AND project_id=?p",v=vid,p=pid)
+    if(nrow(v)!=1L)return(NULL)
+    root<-web_inside(file.path(settings$data_root,v$snapshot_locator[[1L]]),settings$data_root)
+    man<-web_c2_9cd_manifest(x)
+    rel<-grep("(^|/)all_database_records_before_deduplication[.]csv$",names(man),value=TRUE)
+    path<-if(length(rel)==1L)web_c2_9cd_verified_rel(root,man,rel) else ""
+    search<-web_c2_9cd_search_record(root,man,list(all_database_records_before_deduplication.csv=path))
+    search$derivation<-paste("Databases: those present in the checksum-verified pre-deduplication records.",
+      "Last searched: month of the latest downloaded_at date in the checksum-verified executed database exports.")
+    cfg<-file.path(root,"config/project_config.yml")
+    plan<-if(file.exists(cfg) && identical(web_sha(cfg),man[["config/project_config.yml"]] %||b2% web_sha(cfg)))
+      tryCatch(yaml::read_yaml(cfg)$data_extraction,error=function(e)NULL)
+    f<-x$source$facts
+    process<-if(is.list(f))lapply(f[grepl("^PROCESS[.]",names(f))],function(z)z$rendered %||b2% z$value)
+    list(executed_search_record=search,planned_extraction_workflow=plan,process_facts=process)
+  },error=function(e){message("[SRMA QC method records] ",conditionMessage(e));NULL})
+}
+srma_qc_ai <- function(x,doc_text,policy,project_id,version_number,engine,network_facts=NULL,method_records=NULL) {
   # The scientific child receives full, verified policy as SYSTEM instruction.
   # No DB / Evidence writes and no credential serialized in a request.
   if(!nzchar(trimws(doc_text)))stop("QC_TEXT_NOT_ASSESSED: DOCX text unavailable; no AI call.")
@@ -344,6 +367,9 @@ srma_qc_ai <- function(x,doc_text,policy,project_id,version_number,engine,networ
     protocol_amendment=x$source$protocol_amendment,
     statistical_methods=x$source$statistical_methods,
     approved_networks=lapply(x$source$networks,function(n)n[setdiff(names(n),"files")]),
+    executed_search_record=method_records$executed_search_record,
+    planned_extraction_workflow=method_records$planned_extraction_workflow,
+    process_facts=method_records$process_facts,
     approved_network_facts=if(length(x$source$networks)) (if(length(network_facts)) network_facts else
       "Approved network facts could not be read for this check."))
   # Preserve the immutable source; only an ephemeral AI input copy is masked.
@@ -2344,7 +2370,8 @@ srma_qc_attach <- function(input,output,session,request,settings,con) {
           if(is.null(ai)) {
             try(web_provider_ready(settings),silent=TRUE)
             ai<-tryCatch(srma_qc_ai(x,text,policy,pid,number,settings$engine_root,
-              srma_qc_network_facts(con,settings,pid,vid,x)),error=function(e)e)
+              srma_qc_network_facts(con,settings,pid,vid,x),srma_qc_method_records(con,settings,pid,vid,x)),
+              error=function(e)e)
             if(inherits(ai,"error")) {
               notice<-srma_qc_safe_error(ai);ai<-NULL
             } else {

@@ -10,4 +10,7 @@ stopifnot(identical(g("as shown [8] [7] [6]."), "as shown [6-8]."), identical(g(
 e <- web_c2_defs(getwd(), 41)
 b <- web_c2_word_blocks(e, "# T\n\n## Introduction\n\nTrials [8] [7] [6] differ.")
 stopifnot(any(vapply(b, function(x) identical(x$text, "Trials [6-8] differ."), logical(1))))
+r <- web_c2_word_blocks(e, "# T\n\n## References\n\n1. Linde K, et al.. Effectiveness of treatments.. Ann Fam Med. 2015. Wait...")
+stopifnot(any(vapply(r, function(x) identical(x$text, "1. Linde K, et al. Effectiveness of treatments. Ann Fam Med. 2015. Wait...") ||
+  identical(x$text, "Linde K, et al. Effectiveness of treatments. Ann Fam Med. 2015. Wait..."), logical(1))))
 cat("manuscript_citation_group: PASS\n")

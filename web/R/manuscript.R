@@ -3430,7 +3430,10 @@ web_c2_cite_group <- function(text) {
   text
 }
 web_c2_word_blocks <- function(e,text) lapply(e$parse_markdown_blocks(web_c2_strip_coverage(text)),function(b) {
-  if(!identical(b$type,"heading") && is.character(b$text))b$text<-web_c2_cite_group(b$text)
+  # A title already ending in "." gets a second one from the reference style
+  # ("et al.. Title.. J"): one period is kept; an ellipsis is left alone.
+  if(!identical(b$type,"heading") && is.character(b$text))
+    b$text<-gsub("(?<![.])[.][.](?![.])",".",web_c2_cite_group(b$text),perl=TRUE)
   b
 })
 # The canonical R/27 group directory of an approved analysis (its forest plot).
