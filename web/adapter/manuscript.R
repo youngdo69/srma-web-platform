@@ -114,6 +114,11 @@ web_c2_canonical <- function(request,config,paths,root,input_manifest) {
     web_c2_9cd_require_prisma(publication_assets)
     if(!narrative)publication_assets<-web_c2_9cd_quant_assets(
       publication_assets,x,root,engine,out)
+    # Approved network meta-analyses: tables, figures and traced text (Phase 7.2).
+    if(!narrative && length(x$source$networks)) {
+      publication_assets<-web_nma_manuscript_assets(publication_assets,x,root,out,engine)
+      publication_assets$nma_parts<-web_nma_manuscript_parts(root,x,engine,publication_assets)
+    }
     # The protocol's planned extraction workflow, for the Methods statement.
     publication_assets$extraction_plan<-tryCatch(yaml::read_yaml(
       file.path(root,"config/project_config.yml"))$data_extraction,error=function(e)NULL)

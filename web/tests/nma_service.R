@@ -128,5 +128,47 @@ reject(web_exec(con, "DELETE FROM nma_versions WHERE version_id=?v", v = ok$vers
 stopifnot(nrow(web_nma_catalog(con, s, actor, v$project_id, v$version_id)$versions) == 3L)
 vl <- web_view(con, actor, plan$project_id)$versions
 stopifnot(grepl("Approved network results", vl$label[vl$id == ok$version_id]))
-DBI::dbDisconnect(con)
 cat("PASS: NMA service lineage (plan -> approved run -> result -> approved, immutable)\n")
+
+# ---- 7. The approved network in the main manuscript (plan §18, Phase 7.2) ------
+mc <- web_nma_manuscript_catalog(con, s, actor, v$project_id, v$version_id)
+stopifnot(nrow(mc) == 1L, identical(mc$version_id, ok$version_id), isTRUE(mc$ready), identical(mc$report_job_id, rj))
+mroot <- tempfile("ms-plan-"); dir.create(mroot)
+reject(web_nma_manuscript_freeze(con, s, actor, v$project_id, v$version_id, "not-a-network", mroot))
+nets <- web_nma_manuscript_freeze(con, s, actor, v$project_id, v$version_id, ok$version_id, mroot)
+stopifnot(identical(names(nets), ok$version_id), length(nets[[1]]$files) == 13L, identical(nets[[1]]$plan$reference_treatment, "Placebo"))
+mx <- list(spec = list(title = "Drugs for response"), source = list(route = "QUANTITATIVE", networks = nets, analyses = list()))
+mout <- tempfile("ms-out-"); dir.create(mout)
+base <- list(tables = list(list(title = "Table 1. Study characteristics", data = data.frame(a = 1))),
+  figures = list(list(title = "Figure 1. PRISMA 2020 flow diagram", path = "")))
+assets <- web_nma_manuscript_assets(base, mx, mroot, mout, s$engine_root)
+tt <- vapply(assets$tables, `[[`, "", "title"); ft <- vapply(assets$figures, `[[`, "", "title")
+stopifnot(length(tt) == 6L, startsWith(tt[2], "Table 2. Treatments in the network"), startsWith(tt[3], "Table 3. Network estimates against Placebo"),
+  startsWith(tt[6], "Table 6. Treatment ranking"), length(ft) == 3L, startsWith(ft[2], "Figure 2. Network of treatments"),
+  all(file.exists(vapply(assets$figures[2:3], `[[`, "", "path"))), file.exists(file.path(mout, "network_supplement.xlsx")),
+  "Evidence" %in% names(assets$tables[[3]]$data))
+parts <- web_nma_manuscript_parts(mroot, mx, s$engine_root, assets)
+stopifnot(startsWith(parts$methods, "### Network meta-analysis\n"), startsWith(parts$results, "### Network meta-analysis results\n"),
+  grepl("listed in Table 2", parts$methods, fixed = TRUE), grepl("(Table 3, Figure 3)", parts$results, fixed = TRUE),
+  !grepl("Table 1[^0-9]", paste(parts$methods, parts$results)), !grepl("(^|\\n)## ", paste(parts$methods, parts$results)),
+  length(parts$numbers) > 10L, !isTRUE(parts$pairwise),
+  grepl("compared with Placebo: Drug A OR", parts$abstract$results, fixed = TRUE),
+  grepl("rankings were uncertain", parts$abstract$conclusion, fixed = TRUE))
+# A time point already in the outcome name is not repeated.
+stopifnot(identical(web_nma_manuscript_what(list(outcome = "Response at 6 to 8 weeks", timepoint = "6 to 8 weeks")), "Response at 6 to 8 weeks"),
+  identical(web_nma_manuscript_what(list(outcome = "Response", timepoint = "8 weeks")), "Response (8 weeks)"))
+# Every number of the manuscript text is one of the report's traced numbers.
+body <- paste(parts$methods, parts$results); tok <- regmatches(body, gregexpr("[0-9]+([.][0-9]+)?", body))[[1]]
+tok <- tok[!tok %in% as.character(2:6)]                                   # renumbered Table/Figure labels
+stopifnot(all(vapply(tok, function(z) any(grepl(z, parts$numbers, fixed = TRUE)) || grepl(z, paste(unlist(nets[[1]]$plan), collapse = " "), fixed = TRUE) ||
+  grepl(z, paste(unlist(nets[[1]]$result), collapse = " "), fixed = TRUE), logical(1))))
+# The manuscript title and the AI number check know the network.
+stopifnot(grepl("and network meta-analysis$", web_c2_9b_title(mx)))
+mx$nma_numbers <- parts$numbers
+src <- web_c2_9f_approved_numeric_sources(mx, web_c2_defs(s$engine_root, 40))
+stopifnot(length(src) >= length(unique(parts$numbers)) - 2L)
+# A frozen file that changes afterwards is refused.
+f1 <- file.path(mroot, nets[[1]]$files[["nma_estimates_vs_reference.csv"]]$path); cat("x\n", file = f1, append = TRUE)
+reject(web_nma_manuscript_read(mroot, nets[[1]]))
+cat("PASS: the approved network enters the manuscript: frozen files, renumbered tables and figures, traced text, abstract, title and number check\n")
+DBI::dbDisconnect(con)

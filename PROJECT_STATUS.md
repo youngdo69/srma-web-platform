@@ -1166,6 +1166,22 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      checked in the browser on the NMA pilot archive (app stopped after).
      Next valid task: Phase 7.2, NMA in the main manuscript (NETWORK and
      MIXED routes; the first AI draft needs the in-app cost approval).
+  77. Phase 7.2 NMA in the main manuscript (2026-12-20). An approved
+     network meta-analysis enters the manuscript, on its own or after
+     pairwise analyses. Saving the plan freezes the network tables, figures,
+     report text and supplement, each hash-checked. Methods and Results
+     carry the report's traced text. Five tables and two figures are
+     renumbered after the existing ones. The abstract, title, keywords, AI
+     writing rules and numeric check also cover networks. The Manuscript page
+     names the networks it will include and moves from a network-analysis
+     version to its study-data version. Details:
+     docs/NMA_IMPLEMENTATION_PLAN.md §18.6. Tests: nma_service section 7
+     (new), 12 NMA, standard 9 and manuscript/R/40 tests PASS;
+     manuscript_revision fails identically on the committed code
+     (pre-existing). Checked in the browser on the NMA pilot; Generate not
+     clicked (paid).
+     Next valid task: Phase 7.3, network facts in the R/38 dossier. The
+     first AI draft (Phase 7.5) needs the PI's cost approval.
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.

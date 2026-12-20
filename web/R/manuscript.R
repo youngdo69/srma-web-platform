@@ -287,14 +287,16 @@ web_c2_catalog <- function(con,settings,actor,project_id,version_id) {
  list(analyses=a,artifacts=if(length(arts))do.call(rbind,arts) else data.frame(),evidence_version=version_id)
 }
 web_c2_plan <- function(con,settings,actor,project_id,version_id,spec) {
- web_assert(is.list(spec)&&setequal(names(spec),c("title","language","analyses","artifacts","pmids","rationale")),"Unsupported manuscript specification fields.")
+ # "networks" (approved network meta-analyses) is optional; older plans do not have it.
+ web_assert(is.list(spec)&&!anyDuplicated(names(spec))&&setequal(setdiff(names(spec),"networks"),c("title","language","analyses","artifacts","pmids","rationale")),"Unsupported manuscript specification fields.")
  for(k in c("title","language","rationale"))web_assert(nzchar(trimws(web_c2_text(spec[[k]],settings$engine_root))),"Complete the manuscript plan.")
  ids<-unlist(spec$analyses,use.names=FALSE);pmids<-unique(unlist(spec$pmids,use.names=FALSE));arts<-unlist(spec$artifacts,use.names=FALSE)
- web_assert(length(ids)>0&&!anyDuplicated(ids)&&length(pmids)>0&&length(pmids)<=100&&all(grepl("^[0-9]{1,9}$",pmids)),"Choose approved analyses and valid PubMed IDs (maximum one hundred).")
+ nets<-as.character(unlist(spec$networks,use.names=FALSE))
+ web_assert((length(ids)>0||length(nets)>0)&&!anyDuplicated(ids)&&length(pmids)>0&&length(pmids)<=100&&all(grepl("^[0-9]{1,9}$",pmids)),"Choose approved analyses and valid PubMed IDs (maximum one hundred).")
  c<-web_c1_evidence(con,settings,actor,project_id,version_id);catalog<-web_c2_catalog(con,settings,actor,project_id,version_id)
- web_assert(all(ids %in% catalog$analyses$version_id)&&length(arts)>0&&!anyDuplicated(arts)&&all(arts %in% catalog$artifacts$id),"Choose registered figures/tables belonging to approved analyses.")
+ web_assert(all(ids %in% catalog$analyses$version_id)&&(length(arts)>0||!length(ids))&&!anyDuplicated(arts)&&all(arts %in% catalog$artifacts$id),"Choose registered figures/tables belonging to approved analyses.")
  a<-setNames(lapply(ids,function(v)web_c1_context(con,settings,actor,project_id,v,TRUE)$packet),ids)
- web_assert(any(vapply(a,function(x)x$plan$role=="PRIMARY",logical(1))),"Select an approved primary result.")
+ web_assert(!length(ids)||any(vapply(a,function(x)x$plan$role=="PRIMARY",logical(1))),"Select an approved primary result.")
  chosen<-catalog$artifacts[match(arts,catalog$artifacts$id),,drop=FALSE];web_assert(all(chosen$analysis_version %in% ids),"An artifact belongs to an unselected analysis.")
  web_assert(all(ids %in% chosen$analysis_version[grepl("[.]csv$",chosen$logical_name)]),"Select the canonical result table for every included analysis.")
  for(t in a)if(t$plan$role %in% c("SENSITIVITY","SUBGROUP","EXPLORATORY"))web_assert(t$plan$parent_version %in% ids,"Include the approved parent of each linked analysis.")
@@ -332,6 +334,7 @@ web_c2_plan <- function(con,settings,actor,project_id,version_id,spec) {
  # Evidence tables and source-file hashes retain original record provenance; unavailable totals stay unavailable.
  source<-list(project_version=version_id,evidence_version=version_id,project=cfg$project,research_question=cfg$research_question,protocol=cfg$protocol,registration=cfg$registration,search=cfg$search,screening=cfg$screening,evidence=c$packet,evidence_manifest=c$version$manifest,analyses=a,artifacts=frozen,references=refs,reference_policy=limits)
  source$reference_discovery<-reference_discovery
+ if(length(nets))source$networks<-web_nma_manuscript_freeze(con,settings,actor,project_id,version_id,nets,root)
  source$registration_record<-web_c2_registration_record(con,project_id)
  # Effective protocol (configuration or approved amendment); single resolver.
  eff<-web_protocol_effective(con,settings,actor,project_id,version_id)
@@ -985,6 +988,8 @@ web_c2_catalog <- function(con,settings,actor,project_id,version_id) {
   out$title <- title
   out$language <- "English"
   out$route <- "QUANTITATIVE"
+  # Approved network meta-analyses of the same study data (plan §18, Phase 7.2).
+  out$networks <- web_nma_manuscript_catalog(con,settings,actor,project_id,version_id)
   out
 }
 # RC28.25.9BCD.2: an already generated manuscript may be rebuilt under the
@@ -1957,7 +1962,7 @@ web_c2_9b_title <- function(x) {
     title<-paste0(title,": a systematic review")
   if(identical(route,"QUANTITATIVE") &&
      !grepl("meta[- ]analysis",title,ignore.case=TRUE))
-    title<-paste0(title," and meta-analysis")
+    title<-paste0(title,if(length(x$source$networks) && !length(x$source$analyses))" and network meta-analysis" else " and meta-analysis")
   title
 }
 web_c2_9b_methods <- function(x,narrative=TRUE,original="",extraction_plan=NULL,search_record=NULL) {
@@ -2139,7 +2144,8 @@ web_c2_9e_reference_token <- function(pmid) {
 # archived earlier can still be compared with their frozen source.
 web_c2_9b_results <- function(x,original="",legacy=FALSE) {
   if(!identical(web_c2_9b_one(x$source$route),"NARRATIVE")) {
-    if(!nzchar(trimws(original)))return("### Quantitative synthesis\nThe approved quantitative result block is not bound to this plan.")
+    if(!nzchar(trimws(original)))return(if(length(x$source$networks) && !length(x$source$analyses)) "" else
+      "### Quantitative synthesis\nThe approved quantitative result block is not bound to this plan.")
     return(paste0("### Approved quantitative syntheses\n",original,web_c2_9b_certainty_results(x$source)))
   }
   rows<-web_c2_9b_verified_rows(x)
@@ -2179,14 +2185,17 @@ web_c2_9b_results <- function(x,original="",legacy=FALSE) {
     else "### Interpretation of the synthesis\nThese are separate study-level findings, not pooled treatment effects; reported timepoints, outcome definitions and comparator composition differed between studies."
   paste(c(headline,rb,results,note),collapse="\n\n")
 }
-web_c2_9b_abstract <- function(x,methods,results,search_record=NULL) {
+web_c2_9b_abstract <- function(x,methods,results,search_record=NULL,nma=NULL) {
   narrative<-identical(web_c2_9b_one(x$source$route),"NARRATIVE")
   background<-paste0("Background: ",web_c2_9b_rationale(x))
   search_status<-web_c2_9b_search_sentence(x$source,search_record)
   method<-if(narrative)
     paste0("Methods: ",search_status,
       " Human-verified study-level results from the source articles were synthesized narratively; no pooled effect estimate was calculated.")
-    else paste0("Methods: ",search_status," ",web_c2_9b_quant_methods_sentence(x))
+    else paste0("Methods: ",search_status," ",
+      if(length(x$source$analyses) || !is.list(nma))web_c2_9b_quant_methods_sentence(x) else "",
+      if(is.list(nma))paste0(if(length(x$source$analyses))" " else "",
+        "A frequentist random-effects network meta-analysis compared the treatments using direct and indirect evidence.") else "")
   if(narrative) {
     rows<-web_c2_9b_verified_rows(x)
     selected<-head(rows,4L)
@@ -2212,9 +2221,11 @@ web_c2_9b_abstract <- function(x,methods,results,search_record=NULL) {
     # (primary first). Pasting the formatted result block produced headings and
     # run-on fragments inside the abstract.
     q<-web_c2_9b_quant_abstract(x)
+    if(is.list(nma))q<-trimws(paste(q,nma$abstract$results))
     res<-paste0("Results: ",if(nzchar(q))q else
       "Quantitative results await source-bound numerical summary.")
-    conclusion<-web_c2_9b_quant_conclusion(x)
+    conclusion<-if(is.list(nma) && !length(x$source$analyses)) paste0("Conclusions: ",nma$abstract$conclusion) else
+      paste(c(web_c2_9b_quant_conclusion(x),if(is.list(nma))nma$abstract$conclusion),collapse=" ")
   }
   prospective<-web_c2_9b_registration_text(x$source,abstract=TRUE)
   paste(background,method,res,conclusion,prospective,sep="\n\n")
@@ -2287,10 +2298,15 @@ web_c2_9f_approved_numeric_sources <- function(x,parser) {
     }
     return(facts)
   }
-  # Quantitative review: ONLY executed and approved canonical analysis results.
+  # Quantitative review: ONLY executed and approved canonical analysis results,
+  # and the traced numbers of approved network reports (set by the draft step).
   analyses<-x$source$analyses
-  if(!is.list(analyses))return(list())
   facts<-list()
+  for(value in as.character(unlist(x$nma_numbers))) {
+    sig<-web_c2_9f_numeric_signature(value,parser)
+    if(length(sig))facts[[length(facts)+1L]]<-sig
+  }
+  if(!is.list(analyses))return(facts)
   for(a in analyses) {
     summary<-a$result$summary
     if(is.null(summary))next
@@ -2382,7 +2398,7 @@ web_c2_auto_draft <- function(x, engine, out, job_id="", scientific_library="", 
     },logical(1))),"An unverified numeric result entered the narrative source.",
     "SOURCE_INTEGRITY_FAILED")
   } else {
-    web_assert(length(x$source$analyses)>0L && length(x$source$artifacts)>0L,
+    web_assert(length(x$source$analyses)>0L && length(x$source$artifacts)>0L || length(x$source$networks)>0L,
       "Approved quantitative analyses and real result artifacts are required.",
       "USER_ACTION_REQUIRED")
   }
@@ -2437,6 +2453,14 @@ web_c2_auto_draft <- function(x, engine, out, job_id="", scientific_library="", 
     search_record=publication_assets$search_record)
   results <- web_c2_9b_results(x,
     original=web_c2_expand(blocks$Results,x))
+  # Network meta-analyses: the traced report text, after any pairwise syntheses.
+  nma<-publication_assets$nma_parts
+  if(is.list(nma)) {
+    if(!isTRUE(nma$pairwise))methods<-sub("### Statistical analysis and synthesis method\n[\\s\\S]*$","",methods,perl=TRUE)
+    methods<-paste0(sub("\n+$","",methods),"\n\n",nma$methods)
+    results<-if(nzchar(trimws(results)))paste0(results,"\n\n",nma$results) else nma$results
+    x$nma_numbers<-nma$numbers
+  }
   if(!is.null(publication_assets))
     results<-web_c2_9cd_results(results,publication_assets)
   if(!narrative && !is.null(publication_assets)) {
@@ -2454,7 +2478,8 @@ web_c2_auto_draft <- function(x, engine, out, job_id="", scientific_library="", 
   library <- lapply(refs,function(r)list(pmid=r$pmid,title=r$title,
     year=r$year,journal=r$journal,abstract=substr(as.character(r$abstract %||b2% ""),1L,900L)))
   context <- list(title=x$spec$title,research_question=x$source$research_question,
-    protocol=x$source$protocol,route=if(narrative)"NARRATIVE" else "QUANTITATIVE",
+    protocol=x$source$protocol,route=if(narrative)"NARRATIVE" else if(is.list(nma))
+      (if(isTRUE(nma$pairwise))"PAIRWISE_AND_NETWORK_META_ANALYSIS" else "NETWORK_META_ANALYSIS") else "QUANTITATIVE",
     methods=substr(methods,1L,20000L),results=substr(results,1L,30000L),
     verified_literature=library,reference_policy=limits)
   context_text <- as.character(jsonlite::toJSON(context,auto_unbox=TRUE,null="null",digits=NA))
@@ -2472,6 +2497,7 @@ web_c2_auto_draft <- function(x, engine, out, job_id="", scientific_library="", 
     "No URLs, no fake citations, no new numeric claims not present in frozen evidence.",
     "Do not include a heading, numbered reference list, code fence, or commentary.",
     "Use ordinary paragraphs. Mark author-required information explicitly if unavailable.")
+  if(is.list(nma))base_rules<-paste(base_rules,web_nma_manuscript_rules())
   cache <- web_c2_8e_cache_dir(x,engine,e$model_name)
   progress<-function(phase,message,cov=NULL,round=NULL)
     web_c2_8g_progress_write(job_id,phase,message,
@@ -2613,7 +2639,7 @@ web_c2_auto_draft <- function(x, engine, out, job_id="", scientific_library="", 
   # citation coverage does not waste an additional provider call.
   # 9B: deterministic Structured Abstract ensures the actual source-verified
   # numerical results are present; no AI may rewrite or invent numerical facts.
-  abstract <- web_c2_9b_abstract(x,methods,results,search_record=publication_assets$search_record)
+  abstract <- web_c2_9b_abstract(x,methods,results,search_record=publication_assets$search_record,nma=nma)
   if(!is.null(publication_assets))
     abstract<-web_c2_9cd_abstract(abstract,publication_assets,x)
   publication_qc <- web_c2_9b_publication_qc(abstract,methods,results,x)
@@ -2668,7 +2694,8 @@ web_c2_auto_draft <- function(x, engine, out, job_id="", scientific_library="", 
     discussion_end<-paste(discussion_end,
       paste0("Taken together, ",sub("^[Tt]he ","the ",conclusions)),sep="\n\n")
   pieces<-c(paste0("# ",web_c2_9b_title(x)),"## Abstract",abstract,
-    "## Keywords",paste("systematic review;",if(narrative)"narrative synthesis" else "meta-analysis"),
+    "## Keywords",paste("systematic review;",if(narrative)"narrative synthesis" else
+      if(is.list(nma))"network meta-analysis" else "meta-analysis"),
     "## Introduction",intro,"## Methods",methods,"## Results",
     web_c2_coverage_results(results,x,publication_assets,narrative),
     "## Discussion",discussion_end,"## Declarations",declarations)
@@ -2689,6 +2716,7 @@ web_c2_auto_draft <- function(x, engine, out, job_id="", scientific_library="", 
   doc_text<-paste(c(numbered,"## References",bib),collapse="\n\n")
   qc<-list(status="AUTOMATED_DRAFT_CHECKS_PASS",
     mode=if(narrative)"NARRATIVE" else "QUANTITATIVE",
+    networks=length(x$source$networks),
     intro_unique=length(ci),discussion_unique=length(cd),
     body_unique=length(unique(c(ci,cd))),reference_minimum=total,
     canonical_R40_status="NOT_RUN: standalone R/38-R/40 production evidence not present in this Web route",
@@ -3207,8 +3235,9 @@ web_c2_r38_forest_path <- function(a) {
 web_c2_table_sentence <- function(titles) {
   number<-suppressWarnings(as.integer(sub("^Table ([0-9]+)[.].*$","\\1",titles)))
   web_assert(length(titles)>0L && !anyNA(number),"A manuscript table is not numbered.")
-  kind<-ifelse(grepl("quantitative synthesis",titles,ignore.case=TRUE),"the approved pooled analyses",
-    ifelse(grepl("outcome",titles,ignore.case=TRUE),"verified study-level outcome data","study characteristics"))
+  kind<-ifelse(grepl("network",titles,ignore.case=TRUE),"the network meta-analysis",
+    ifelse(grepl("quantitative synthesis",titles,ignore.case=TRUE),"the approved pooled analyses",
+    ifelse(grepl("outcome",titles,ignore.case=TRUE),"verified study-level outcome data","study characteristics")))
   span<-function(n) {
     n<-sort(n)
     if(length(n)==1L)return(paste("Table",n))

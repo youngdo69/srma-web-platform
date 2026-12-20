@@ -572,3 +572,55 @@ The engine split is therefore authoritative for closed-loop networks. Networks w
 - Browser check on the NMA pilot archive: step 5 shows the Evidence column and the verdict; a rebuilt report passes 24 traced numbers and the new geometry check.
 
 **Next: Phase 7.2.** NMA in the main manuscript (NETWORK and MIXED routes).
+
+### 18.6 Phase 7.2 result (2026-12-20)
+
+An approved network meta-analysis now enters the main manuscript, alone (network route) or after pairwise analyses (mixed route). Code: the "Network results in the main manuscript" section of `web/R/nma.R`, with hooks in the pinned `web/R/manuscript.R`, `web/adapter/manuscript.R` and `web/ui/manuscript.R` (overlay hashes refreshed).
+
+**Which networks.**
+- The manuscript sources list the approved networks built on the chosen study-data version. Only the latest approved version per group, outcome and time point is listed.
+- A network needs its finished report (Network analysis, step 6). Otherwise the Manuscript page says to prepare it, and saving the plan stops with the same plain message.
+- Choosing a network-analysis version in the Version bar moves the Manuscript page to the study-data version it used.
+- Generate includes every listed network. The plan field `networks` is optional, so older plans stay valid.
+
+**Freezing.** When the plan is saved, these files are copied into the plan, each one hash-checked:
+- the 8 engine tables and 2 figures, against the approved result's output hashes;
+- the report text, checks and supplement, against the report job's artifact checksums.
+
+The report checks must agree with its text: the text hash matches, all numbers PASS, the network id is the same, and QC §6 has no FAIL. Reading the frozen files re-checks every hash and rebuilds the text from its traced segments.
+
+**In the manuscript**
+- **Methods:** "### Network meta-analysis", the report's Methods text. Its table and figure references are renumbered. In a network-only review the pairwise statistics paragraph is left out.
+- **Results:** "### Network meta-analysis results", the report's Results text, after any pairwise syntheses.
+- **Tables:** five tables follow the existing ones: treatments; estimates against the reference with evidence type and certainty; league table; heterogeneity and consistency; ranking. Each title names the outcome; the time point is added only when the outcome name does not already state it.
+- **Figures:** the network graph and the forest plot against the reference.
+- **Supplement:** the report's supplementary workbook as `network_supplement.xlsx`. Its tables are cited as Supplementary Table S1–S6, or N<i>-S<k> when there are several networks.
+- **Abstract:**
+  - Methods: a deterministic sentence.
+  - Results: the estimates against the reference, with the study and treatment counts.
+  - Conclusion: which treatments differed from the reference, and that the rankings were uncertain and do not by themselves support a recommendation.
+- **Title and keywords:** "and network meta-analysis" (network route) and "network meta-analysis".
+- **AI Introduction/Discussion:**
+  - The context route is NETWORK_META_ANALYSIS or PAIRWISE_AND_NETWORK_META_ANALYSIS.
+  - Added rules: indirect evidence is named as such; a ranking is no recommendation; a P-score is not the probability of being best; never "consistent" when consistency could not be assessed; transitivity is stated when inconsistency cannot be assessed.
+- **Numeric check:** the numbers the AI prose may repeat are the report's traced numbers plus its fixed significance threshold.
+
+**Tests**
+- `nma_service` has a new section 7, covering:
+  - the catalog and freezing, including a refused wrong id;
+  - renumbered tables and figures;
+  - the text with no stray report heading or reference;
+  - every digit in the text is traced;
+  - the abstract, title and numeric sources;
+  - a changed frozen CSV is refused;
+  - the time point is not repeated.
+- 12 NMA tests, the standard 9 and the manuscript/R/40 tests pass, apart from `manuscript_revision`, which fails the same way on the committed code. `manuscript_acceptance` failed once while its files were being edited mid-run and passes on a clean re-run.
+- Browser check (pilot): choosing Version 67 moves to Version 64. The page reads "Your approved study data and approved network results (Network meta-analysis: Response to treatment at approximately 6 to 8 weeks) are ready." Generate was not clicked: it is a paid AI step.
+
+**Not yet covered:**
+- networks in the narrative route;
+- the R/38 dossier facts for networks (Phase 7.3);
+- R/40 NMA rules (Phase 7.4);
+- the first AI draft end to end (Phase 7.5, with cost approval).
+
+**Next: Phase 7.3.**
