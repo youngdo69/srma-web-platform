@@ -65,6 +65,14 @@ g <- web_certainty_latest(con, "p", "e1")
 stopifnot(identical(g$framework, "GRADE"), identical(g$entries[[1]]$certainty, "Very low"), identical(g$status, "APPROVED"))
 stopifnot(fails(DBI::dbExecute(con, "DELETE FROM certainty_assessments")))
 stopifnot(all(c("PROTOCOL_AMENDMENT_APPROVED", "CERTAINTY_ASSESSMENT_APPROVED") %in% unlist(audits)))
+# An analysis version (plan or approved results) is read as the evidence
+# version it analysed; any other version is used as given.
+stopifnot(identical(web_pc_evidence_version(con, "p", "a1"), "e1"),
+  identical(web_pc_evidence_version(con, "p", "a2"), "e1"),
+  identical(web_pc_evidence_version(con, "p", "e1"), "e1"),
+  identical(web_pc_evidence_version(con, "other", "a1"), "a1"))
+pcs <- paste(readLines("web/R/protocol_certainty.R", warn = FALSE), collapse = "\n")
+stopifnot(lengths(regmatches(pcs, gregexpr("version_id <- web_pc_evidence_version(con, project_id, version_id)", pcs, fixed = TRUE))) == 3L)
 DBI::dbDisconnect(con)
 # Single-group reviews (prevalence): no comparator is needed in the plan, and a
 # pooled proportion starts at High certainty (GRADE for prevalence estimates).
