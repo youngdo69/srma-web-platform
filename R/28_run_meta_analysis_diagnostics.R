@@ -223,6 +223,17 @@ normalize_effect_measure <- function(x) {
       "EVENTRATE"
     ) ~ "IR",
 
+    # Correlation coefficient (same aliases as R/26 and R/27).
+    y %in% c(
+      "COR",
+      "ZCOR",
+      "R",
+      "CORRELATION",
+      "CORRELATIONCOEFFICIENT",
+      "PEARSONR",
+      "PEARSONCORRELATION"
+    ) ~ "COR",
+
     TRUE ~ safe_chr(x)
   )
 }
@@ -232,9 +243,15 @@ is_proportion_measure <- function(measure) {
   identical(normalize_effect_measure(measure), "PROP")
 }
 
-# One group's proportion, mean or incidence rate: no "null" value applies.
+# One group's proportion, mean, incidence rate or correlation: reported as an
+# estimate with its confidence interval, without a null-value test.
 is_single_group_measure <- function(measure) {
-  normalize_effect_measure(measure) %in% c("PROP", "MEAN", "IR")
+  normalize_effect_measure(measure) %in% c("PROP", "MEAN", "IR", "COR")
+}
+
+# Correlations are pooled as Fisher's z.
+is_correlation_measure <- function(measure) {
+  identical(normalize_effect_measure(measure), "COR")
 }
 
 # Incidence rates are pooled on the log scale.
@@ -257,6 +274,10 @@ inverse_transform <- function(x, measure) {
 
   if (is_proportion_measure(measure)) {
     return(stats::plogis(x))
+  }
+
+  if (is_correlation_measure(measure)) {
+    return(tanh(x))
   }
 
   x

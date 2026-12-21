@@ -1,3 +1,28 @@
+# COR — Correlation-coefficient meta-analysis — 2026-12-22
+
+**Scope.** Branch `feature/correlation` (from origin/main b746450) adds the
+correlation coefficient as a one-sample measure next to PROP/MEAN/IR:
+- Data type `correlation`: r in `effect_estimate`, N in `intervention_n`,
+  measure `COR` (no new field). R/26 requires |r| < 1 and N >= 4.
+- Pooled as Fisher's z (metafor ZCOR, variance 1/(N-3)), REML with
+  Knapp-Hartung, back-transformed with tanh; tau-squared on the z scale.
+- No P value or comparator wording (CI reported, written "a to b" because r
+  may be negative); forest plot marks r = 0; GRADE starts High; Hoy 2012 tool
+  applied to each study's estimate (v1; JBI analytical cross-sectional is a
+  possible later refinement); Egger applicable (z SE depends only on N).
+- R/25 extraction rule 7e (prompt v3): never derive r from R2, a regression
+  coefficient, a t or P value. PDF result kind `correlation`.
+
+**Done.** Engine (R/25-R/28B, R/36, publication
+forest; the single-group forest now leaves a row between the axis label and
+the heterogeneity line), Web evidence/analysis/GRADE screens with Korean
+strings, manuscript text/tables and statistical methods. Tests:
+correlation_engine (exact agreement with metafor), correlation_web; related
+suite passes (b2_e2e and b1_ui fail on main as before).
+
+**Next.** Web-UI pilot with a published correlation meta-analysis as the
+benchmark (paid AI), then push/PR when the PM asks.
+
 # MEAN / IR — Single-group mean and incidence-rate meta-analysis — 2026-12-22
 
 **Scope.** Branch `feature/single-group-mean-rate` (from origin/main bf57543)

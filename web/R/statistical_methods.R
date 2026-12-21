@@ -183,7 +183,8 @@ web_stat_report <- function(x,evidence,profiles,protocol,verified_analyses=chara
     proportion<-identical(types,"raw_proportion") && identical(z$effect_measure,"PROP")
     single_mean<-identical(types,"raw_single_mean") && identical(z$effect_measure,"MEAN")
     rate<-identical(types,"raw_incidence_rate") && identical(z$effect_measure,"IR")
-    single<-proportion || single_mean || rate
+    correlation<-identical(types,"raw_correlation") && identical(z$effect_measure,"COR")
+    single<-proportion || single_mean || rate || correlation
     if(single)fields[c("effect_direction","reference_group")]<-NULL
     required(fields,id)
     direction_ok<-length(types)>0L && all(types %in% c("raw_dichotomous","raw_continuous")) &&
@@ -205,6 +206,8 @@ web_stat_report <- function(x,evidence,profiles,protocol,verified_analyses=chara
         ", ",web_stat_design_phrase(p$design)," in ",web_stat_lcfirst(p$population)," contributed ")
       add(id,"design_effect",if(single_mean) paste0(lead,"the mean, standard deviation and number of participants",
         " of the group. Means were pooled on their original scale.")
+        else if(correlation) paste0(lead,"the correlation coefficient and the number of participants.",
+        " Correlation coefficients were transformed to Fisher's z, pooled, and back-transformed to r.")
         else if(rate) paste0(lead,"the number of events and the person-time at risk. Incidence rates were pooled on the log scale",
         " and back-transformed to rates per person-time.")
         else if(proportion) paste0("For ",web_stat_lcfirst(p$outcome)," (",p$definition,") ",web_stat_timepoint_phrase(p$timepoint),

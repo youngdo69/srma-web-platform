@@ -268,10 +268,17 @@ normalize_measure <- function(x, default = "GENERIC") {
     "IRLN" = "IR",
     "INCIDENCE RATE" = "IR",
     "INCIDENCE DENSITY" = "IR",
-    "EVENT RATE" = "IR"
+    "EVENT RATE" = "IR",
+    # Correlation coefficient (same aliases as R/26-R/28).
+    "ZCOR" = "COR",
+    "R" = "COR",
+    "CORRELATION" = "COR",
+    "CORRELATION COEFFICIENT" = "COR",
+    "PEARSON R" = "COR",
+    "PEARSON CORRELATION" = "COR"
   )
   if (value %in% names(aliases)) value <- aliases[[value]]
-  if (!value %in% c("RR", "OR", "HR", "IRR", "ROM", "MD", "SMD", "RD", "PROP", "MEAN", "IR", "GENERIC")) {
+  if (!value %in% c("RR", "OR", "HR", "IRR", "ROM", "MD", "SMD", "RD", "PROP", "MEAN", "IR", "COR", "GENERIC")) {
     value <- "GENERIC"
   }
   value
@@ -289,8 +296,12 @@ proportion_measure <- function(measure) identical(normalize_measure(measure), "P
 # Incidence rates are analysed on the log scale.
 rate_measure <- function(measure) identical(normalize_measure(measure), "IR")
 
-# One group's proportion, mean or rate: there is no null value.
-single_group_measure <- function(measure) normalize_measure(measure) %in% c("PROP", "MEAN", "IR")
+# Correlations are analysed as Fisher's z.
+correlation_measure <- function(measure) identical(normalize_measure(measure), "COR")
+
+# One group's proportion, mean, rate or correlation: reported as an estimate
+# with its confidence interval rather than tested against a null value.
+single_group_measure <- function(measure) normalize_measure(measure) %in% c("PROP", "MEAN", "IR", "COR")
 
 analysis_to_display <- function(yi, vi, measure, level = 0.95) {
   z <- stats::qnorm(1 - (1 - level) / 2)
@@ -300,6 +311,12 @@ analysis_to_display <- function(yi, vi, measure, level = 0.95) {
       display_effect = stats::plogis(yi),
       display_lower = stats::plogis(yi - z * se),
       display_upper = stats::plogis(yi + z * se)
+    )
+  } else if (correlation_measure(measure)) {
+    tibble::tibble(
+      display_effect = tanh(yi),
+      display_lower = tanh(yi - z * se),
+      display_upper = tanh(yi + z * se)
     )
   } else if (ratio_measure(measure) || rate_measure(measure)) {
     tibble::tibble(
@@ -324,6 +341,14 @@ reported_to_analysis <- function(effect, lower, upper, measure, level = 0.95) {
     sei <- rep(NA_real_, length(effect))
     yi[valid] <- log(effect[valid])
     sei[valid] <- (log(upper[valid]) - log(lower[valid])) / (2 * z)
+  } else if (correlation_measure(measure)) {
+    # A reported r and its CI map to Fisher's z, where the CI is symmetric.
+    valid <- !is.na(effect) & !is.na(lower) & !is.na(upper) &
+      abs(effect) < 1 & abs(lower) < 1 & abs(upper) < 1
+    yi <- rep(NA_real_, length(effect))
+    sei <- rep(NA_real_, length(effect))
+    yi[valid] <- atanh(effect[valid])
+    sei[valid] <- (atanh(upper[valid]) - atanh(lower[valid])) / (2 * z)
   } else {
     valid <- !is.na(effect) & !is.na(lower) & !is.na(upper)
     yi <- effect
@@ -684,6 +709,9 @@ build_effects_from_effect_se <- function(data, source_name, fallback_measure) {
     if (!any(valid)) return(NULL)
     yi <- log(effect[valid])
     vi <- sei[valid]^2
+  } else if (correlation_measure(measure)) {
+    # The SE of r itself is not the Fisher's z SE; leave it to other builders.
+    return(NULL)
   } else {
     yi <- effect[valid]
     vi <- sei[valid]^2
@@ -1024,6 +1052,10 @@ canonical_center_on_analysis_scale <- function(summary_info, effects) {
       if (summary_info$effect > 0 && summary_info$effect < 1) {
         return(list(value = stats::qlogis(summary_info$effect), source = "R27_CANONICAL_POOLED"))
       }
+    } else if (correlation_measure(summary_info$measure)) {
+      if (abs(summary_info$effect) < 1) {
+        return(list(value = atanh(summary_info$effect), source = "R27_CANONICAL_POOLED"))
+      }
     } else if (ratio_measure(summary_info$measure) || rate_measure(summary_info$measure)) {
       if (summary_info$effect > 0) {
         return(list(value = log(summary_info$effect), source = "R27_CANONICAL_POOLED"))
@@ -1057,7 +1089,7 @@ run_funnel <- function(effects, summary_info, group_dir, analysis_group) {
     ylim <- rev(range(c(0, y), finite = TRUE))
     graphics::plot(
       x, y, pch = 19,
-      xlab = paste0("Study effect (", effects$measure[[1]], if (ratio_measure(effects$measure[[1]])) ", analysis log scale" else "", ")"),
+      xlab = paste0("Study effect (", effects$measure[[1]], if (ratio_measure(effects$measure[[1]])) ", analysis log scale" else if (correlation_measure(effects$measure[[1]])) ", Fisher's z scale" else "", ")"),
       ylab = "Standard error",
       main = paste0("Funnel plot — ", analysis_group),
       ylim = ylim
@@ -1228,7 +1260,7 @@ run_one_meta_regression <- function(dataset, effects, moderator_row, group_dir, 
       graphics::plot(
         x, yi, pch = 21, cex = bubble_cex,
         xlab = moderator,
-        ylab = paste0("Study effect (", effects$measure[[1]], if (ratio_measure(effects$measure[[1]])) ", analysis log scale" else "", ")"),
+        ylab = paste0("Study effect (", effects$measure[[1]], if (ratio_measure(effects$measure[[1]])) ", analysis log scale" else if (correlation_measure(effects$measure[[1]])) ", Fisher's z scale" else "", ")"),
         main = paste0("Meta-regression / bubble plot — ", analysis_group)
       )
       graphics::text(x, yi, labels = labels, pos = 4, cex = 0.70)
@@ -1291,7 +1323,7 @@ run_one_meta_regression <- function(dataset, effects, moderator_row, group_dir, 
     graphics::plot(
       jitter(x_num, amount = 0.08), yi, pch = 21, cex = cex,
       xaxt = "n", xlab = moderator,
-      ylab = paste0("Study effect (", effects$measure[[1]], if (ratio_measure(effects$measure[[1]])) ", analysis log scale" else "", ")"),
+      ylab = paste0("Study effect (", effects$measure[[1]], if (ratio_measure(effects$measure[[1]])) ", analysis log scale" else if (correlation_measure(effects$measure[[1]])) ", Fisher's z scale" else "", ")"),
       main = paste0("Categorical moderator plot — ", analysis_group)
     )
     graphics::axis(1, at = seq_along(levels(x)), labels = levels(x))
@@ -1425,8 +1457,11 @@ run_leave_one_out <- function(effects, summary_info, group_dir, analysis_group) 
         graphics::plot(NA, xlim = xlim, ylim = c(0.5, nrow(plot_data) + 0.5), yaxt = "n",
                        ylab = "", xlab = paste0(effects$measure[[1]], " (95% CI)"),
                        main = paste0("Leave-one-out — ", analysis_group))
-        # A single-group estimate has no null value to mark.
-        if (!single_group_measure(effects$measure[[1]])) graphics::abline(v = 0, lty = 3)
+        # A single-group estimate has no null value to mark; r = 0 (no
+        # association) is marked for a correlation.
+        if (!single_group_measure(effects$measure[[1]]) || correlation_measure(effects$measure[[1]])) {
+          graphics::abline(v = 0, lty = 3)
+        }
       }
       if (is.finite(summary_info$effect)) graphics::abline(v = summary_info$effect, lty = 2)
       graphics::segments(plot_data$lower_ci, y, plot_data$upper_ci, y)

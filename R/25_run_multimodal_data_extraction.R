@@ -408,7 +408,7 @@ resume_enabled <- isTRUE(
   agent_config$processing$resume_from_checkpoint
 )
 
-prompt_version <- "multimodal_data_extraction_v2"
+prompt_version <- "multimodal_data_extraction_v3"
 
 
 # ============================================================
@@ -838,6 +838,14 @@ build_extraction_prompt <- function(
     "the person-time unit (for example person-years or person-months), never a rate ",
     "scale such as 'per 100 person-years' or an explanation; put those in ",
     "extraction_notes. Never calculate events or person-time from a reported rate.\n",
+    "7e. For a correlation between two variables measured in ONE group (for example ",
+    "Pearson's r between depression score and HbA1c), use data_type 'correlation': ",
+    "put the coefficient r in effect_estimate, the number of participants it is based ",
+    "on in intervention_n and 'COR' in effect_measure; name both variables in ",
+    "outcome_definition and the kind of coefficient (Pearson, Spearman or other) in ",
+    "extraction_notes; leave all comparator fields, unit and the CI fields empty unless ",
+    "the paper reports a CI for r. Never derive r from R-squared, a regression ",
+    "coefficient, a t value or a P value.\n",
     "8. For continuous outcomes, extract mean, SD, and N only when explicitly ",
     "reported. Do not convert median/IQR to mean/SD.\n",
     "9. For time-to-event/reported-effect results, preserve effect measure, estimate, ",

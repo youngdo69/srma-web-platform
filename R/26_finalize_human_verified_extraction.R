@@ -316,6 +316,17 @@ normalize_effect_measure <- function(x) {
       "EVENTRATE"
     ) ~ "IR",
 
+    # Correlation coefficient; same aliases as R/27.
+    y %in% c(
+      "COR",
+      "ZCOR",
+      "R",
+      "CORRELATION",
+      "CORRELATIONCOEFFICIENT",
+      "PEARSONR",
+      "PEARSONCORRELATION"
+    ) ~ "COR",
+
     TRUE ~ NA_character_
   )
 
@@ -343,6 +354,12 @@ normalize_data_type <- function(x) {
       y,
       "^incidence.?rate$|^event.?rate$|person.?time"
     ) ~ "incidence_rate",
+
+    # Correlation coefficient between two variables in one group.
+    stringr::str_detect(
+      y,
+      "^correlation$|correlation.?coefficient|^pearson|^spearman"
+    ) ~ "correlation",
 
     # Mean, SD and N of one group.
     stringr::str_detect(
@@ -997,6 +1014,14 @@ for (i in seq_len(nrow(approved))) {
     approved$final_effect_measure[[i]] <- "IR"
     approved$effect_measure_source[[i]] <- "default_IR_for_incidence_rate"
   }
+
+  if (
+    data_type_i == "correlation" &&
+      measure_i == ""
+  ) {
+    approved$final_effect_measure[[i]] <- "COR"
+    approved$effect_measure_source[[i]] <- "default_COR_for_correlation"
+  }
 }
 
 
@@ -1520,13 +1545,62 @@ for (i in seq_len(nrow(approved))) {
   }
 
   if (
+    dt == "correlation"
+  ) {
+
+    r1 <- safe_numeric(
+      approved$final_effect_estimate[[i]]
+    )
+
+    n1 <- safe_numeric(
+      approved$final_intervention_n[[i]]
+    )
+
+    valid_cor <- (
+      !comparator_given(
+        c(
+          "final_comparator_mean",
+          "final_comparator_sd",
+          "final_comparator_n",
+          "final_comparator_events",
+          "final_comparator_total"
+        )
+      ) &&
+        length(r1) == 1L &&
+        length(n1) == 1L &&
+        is.finite(r1) &&
+        is.finite(n1) &&
+        r1 > -1 &&
+        r1 < 1 &&
+        n1 >= 4
+    )
+
+    if (!valid_cor) {
+      approved$input_validation_status[[i]] <- "FAIL"
+      approved$input_validation_note[[i]] <- paste0(
+        "Invalid correlation r/N (one group, r between -1 and 1, N of 4 or more) for ",
+        approved$screening_id[[i]]
+      )
+    } else if (!identical(measure, "COR")) {
+      approved$input_validation_status[[i]] <- "FAIL"
+      approved$input_validation_note[[i]] <- paste0(
+        "Correlation rows require the correlation measure, not: ",
+        measure
+      )
+    } else {
+      approved$meta_input_type[[i]] <- "raw_correlation"
+    }
+  }
+
+  if (
     !dt %in% c(
       "dichotomous",
       "reported_effect",
       "continuous",
       "proportion",
       "single_mean",
-      "incidence_rate"
+      "incidence_rate",
+      "correlation"
     )
   ) {
     approved$input_validation_status[[i]] <- "FAIL"

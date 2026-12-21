@@ -247,6 +247,18 @@ normalize_effect_measure <- function(x) {
       "EVENTRATE"
     ) ~ "IR",
 
+    # Correlation coefficient (Pearson r, or another r reported as such)
+    # between two variables measured in one group. Pooled as Fisher's z.
+    y %in% c(
+      "COR",
+      "ZCOR",
+      "R",
+      "CORRELATION",
+      "CORRELATIONCOEFFICIENT",
+      "PEARSONR",
+      "PEARSONCORRELATION"
+    ) ~ "COR",
+
     TRUE ~ NA_character_
   )
 }
@@ -260,7 +272,8 @@ supported_effect_measures <- c(
   "SMD",
   "PROP",
   "MEAN",
-  "IR"
+  "IR",
+  "COR"
 )
 
 is_supported_effect_measure <- function(x) {
@@ -291,14 +304,21 @@ is_proportion_measure <- function(measure) {
   identical(normalize_effect_measure(measure), "PROP")
 }
 
-# Measures that describe ONE group (no comparison): proportion, mean and
-# incidence rate. They have no null value and no P value is reported.
+# Measures that describe ONE group (no comparison): proportion, mean,
+# incidence rate and the correlation between two variables in one group.
+# They are reported as estimates with confidence intervals, without a P value.
 is_single_group_measure <- function(measure) {
   normalize_effect_measure(measure) %in% c(
     "PROP",
     "MEAN",
-    "IR"
+    "IR",
+    "COR"
   )
+}
+
+# Correlations are pooled as Fisher's z and back-transformed to r.
+is_correlation_measure <- function(measure) {
+  identical(normalize_effect_measure(measure), "COR")
 }
 
 # Incidence rates are pooled on the log scale.
@@ -313,6 +333,10 @@ inverse_transform <- function(x, measure) {
 
   if (is_proportion_measure(measure)) {
     return(stats::plogis(x))
+  }
+
+  if (is_correlation_measure(measure)) {
+    return(tanh(x))
   }
 
   x
@@ -997,6 +1021,73 @@ prepare_raw_single_mean <- function(data, measure) {
 }
 
 
+# Correlation: the correlation coefficient r between two variables in one
+# group (carried in the effect-estimate field) and the number of participants
+# it is based on (intervention N). Pooled as Fisher's z (metafor "ZCOR":
+# variance 1/(N-3)) and back-transformed to r.
+prepare_raw_correlation <- function(data, measure) {
+
+  ri <- safe_numeric(
+    value_from_candidates(
+      data,
+      c(
+        "final_effect_estimate",
+        "effect_estimate"
+      )
+    )
+  )
+
+  ni <- safe_numeric(
+    value_from_candidates(
+      data,
+      c(
+        "final_intervention_n",
+        "intervention_n",
+        "final_intervention_total",
+        "intervention_total"
+      )
+    )
+  )
+
+  if (any(!is.finite(ri) | !is.finite(ni))) {
+    stop(
+      "Correlation input contains missing/non-numeric coefficients or Ns.",
+      call. = FALSE
+    )
+  }
+
+  if (any(ri <= -1 | ri >= 1 | ni < 4)) {
+    stop(
+      "Correlation input needs a coefficient between -1 and 1 (exclusive) and at least 4 participants.",
+      call. = FALSE
+    )
+  }
+
+  if (!identical(measure, "COR")) {
+    stop(
+      "Correlation data require the correlation measure, not ",
+      measure,
+      ".",
+      call. = FALSE
+    )
+  }
+
+  esc <- metafor::escalc(
+    measure = "ZCOR",
+    ri = ri,
+    ni = ni
+  )
+
+  tibble::tibble(
+    yi = as.numeric(esc$yi),
+    vi = as.numeric(esc$vi),
+    sei = sqrt(as.numeric(esc$vi)),
+    effect_input_source = "raw_correlation",
+    effect_unit = ""
+  )
+}
+
+
 # Rates are reported per 100, 1,000, 10,000 or 100,000 units of person-time:
 # the smallest multiplier that gives an overall crude rate of at least 1.
 incidence_rate_multiplier <- function(events, person_time) {
@@ -1172,6 +1263,23 @@ prepare_effects <- function(data, measure) {
   ) {
     return(
       prepare_raw_single_mean(
+        data,
+        measure
+      )
+    )
+  }
+
+  if (
+    all(
+      input_type %in% c(
+        "raw_correlation",
+        NA_character_
+      )
+    ) &&
+      any(input_type %in% "raw_correlation")
+  ) {
+    return(
+      prepare_raw_correlation(
         data,
         measure
       )
@@ -1845,7 +1953,7 @@ run_one_group <- function(manifest_row) {
     model$k
   )
 
-  # A single-group estimate (proportion, mean or rate) has no null
+  # A single-group estimate (proportion, mean, rate or correlation) has no null
   # hypothesis of "no effect": the model's test of 0 on the analysis scale
   # (a proportion of 50%, a mean of 0, a rate of 1) is not reported.
   model_p_value <- if (is_single_group_measure(measure)) {
@@ -2012,6 +2120,21 @@ run_one_group <- function(manifest_row) {
         ),
         addpred = TRUE,
         refline = NA
+      )
+
+    } else if (is_correlation_measure(measure)) {
+
+      metafor::forest(
+        model,
+        transf = tanh,
+        xlab = "Correlation coefficient (r)",
+        slab = analysis_data$study_label_for_meta,
+        header = c(
+          "Study",
+          "r"
+        ),
+        addpred = TRUE,
+        refline = 0
       )
 
     } else if (identical(normalize_effect_measure(measure), "MEAN")) {

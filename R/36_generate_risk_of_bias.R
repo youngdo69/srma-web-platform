@@ -804,7 +804,8 @@ candidate_tables <- lapply(
             function(v) any(v %in% c(
               "raw_proportion", "proportion", "prop",
               "raw_single_mean", "single_mean",
-              "raw_incidence_rate", "incidence_rate"
+              "raw_incidence_rate", "incidence_rate",
+              "raw_correlation", "correlation"
             ))
           )
         }
