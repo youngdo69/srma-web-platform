@@ -1231,22 +1231,25 @@ web_b2_save_human_harmonization <- function(con,settings,actor,project_id,versio
       !nzchar(a$effect_measure)||identical(measure,a$effect_measure),
       "A source effect estimate cannot be relabelled as another effect measure.",
       "USER_ACTION_REQUIRED")
-    # A Human-chosen analysis measure must suit the PDF result kind.
+    # A Human-chosen analysis measure must suit the PDF result kind. The kind
+    # is an AI label: a one-group mean or count labelled "continuous" or
+    # "binary" may still be pooled as MEAN or PROP, because Human numeric
+    # verification and the engine then require the one-group inputs.
     kind<-tolower(as.character(g$result_kind %||b2% ""))
     if(nzchar(a$effect_measure)&&identical(kind,"binary"))
-      web_assert(a$effect_measure %in% c("RR","OR","RD"),"A binary result needs RR, OR or RD.","USER_ACTION_REQUIRED")
+      web_assert(a$effect_measure %in% c("RR","OR","RD","PROP"),"A binary result needs RR, OR, RD or, for one group, the proportion.","USER_ACTION_REQUIRED")
     if(nzchar(a$effect_measure)&&identical(kind,"continuous"))
-      web_assert(a$effect_measure %in% c("MD","SMD"),"A continuous result needs MD or SMD.","USER_ACTION_REQUIRED")
+      web_assert(a$effect_measure %in% c("MD","SMD","MEAN"),"A continuous result needs MD, SMD or, for one group, the mean.","USER_ACTION_REQUIRED")
     # One group's events/total has exactly one measure: the proportion.
     if(nzchar(a$effect_measure)&&identical(kind,"proportion"))
       web_assert(identical(a$effect_measure,"PROP"),"A single-group result needs the proportion measure.","USER_ACTION_REQUIRED")
     if(identical(a$effect_measure,"PROP")&&nzchar(kind))
-      web_assert(identical(kind,"proportion"),"The proportion measure is only for single-group results.","USER_ACTION_REQUIRED")
+      web_assert(kind %in% c("proportion","binary"),"The proportion measure is only for single-group results.","USER_ACTION_REQUIRED")
     # A single-group mean or an incidence rate likewise has exactly one measure.
     if(nzchar(a$effect_measure)&&identical(kind,"single_mean"))
       web_assert(identical(a$effect_measure,"MEAN"),"A single-group mean needs the mean measure.","USER_ACTION_REQUIRED")
     if(identical(a$effect_measure,"MEAN")&&nzchar(kind))
-      web_assert(identical(kind,"single_mean"),"The mean measure is only for single-group means.","USER_ACTION_REQUIRED")
+      web_assert(kind %in% c("single_mean","continuous"),"The mean measure is only for single-group means.","USER_ACTION_REQUIRED")
     if(nzchar(a$effect_measure)&&identical(kind,"incidence_rate"))
       web_assert(identical(a$effect_measure,"IR"),"An incidence rate needs the incidence-rate measure.","USER_ACTION_REQUIRED")
     if(identical(a$effect_measure,"IR")&&nzchar(kind))

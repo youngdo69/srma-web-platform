@@ -10,8 +10,10 @@ stopifnot(has(ui, 'shiny::selectInput(paste0("evidence_harm_measure_",key),'),
           has(ui, 'input[[paste0("evidence_harm_measure_",key)]]'),
           !has(ui, "no manual choice is required here"))
 # Backend: measure must suit the result kind; source estimates cannot be relabelled.
-stopifnot(has(be, 'A binary result needs RR, OR or RD.'),
-          has(be, 'A continuous result needs MD or SMD.'),
+stopifnot(has(be, 'A binary result needs RR, OR, RD or, for one group, the proportion.'),
+          has(be, 'A continuous result needs MD, SMD or, for one group, the mean.'),
+          has(be, 'a$effect_measure %in% c("MD","SMD","MEAN")'),
+          has(be, 'web_assert(kind %in% c("single_mean","continuous"),'),
           has(be, 'A source effect estimate cannot be relabelled as another effect measure.'))
 # Analysis identity still includes the measure, so mixed measures stay separate.
 stopifnot(has(be, 'analysis<-paste(a$final_name,a$analysis_window,a$effect_measure,a$meta_analysis_role,sep=" | ")'))
