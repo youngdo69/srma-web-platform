@@ -80,4 +80,9 @@ shiny::testServer(function(input,output,session){
 # Tools with ten or more domains (Hoy prevalence: D1-D10) list them in reading order.
 stopifnot(identical(web_b2_domain_order(c("D1","D10","D2","D3","D9")),c("D1","D2","D3","D9","D10")),
   identical(web_b2_domain_order(c("D2","Overall","D1")),c("D1","D2","Overall")))
+# With nothing left to accept, judgements that need the reviewer's own entry
+# are still announced instead of the panel disappearing.
+ev_ui<-paste(readLines("web/ui/evidence.R",warn=FALSE),collapse="\n")
+stopifnot(grepl("if(!n && cand$left_for_manual>0L)return(",ev_ui,fixed=TRUE),
+  grepl(" still need your own entry",ev_ui,fixed=TRUE))
 cat("PASS: the page shows the AI judgement table and saves all of them after one confirmation\n")

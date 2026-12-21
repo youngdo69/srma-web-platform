@@ -2436,6 +2436,15 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
   if(is.null(x) || !identical(x$stage,"ROB"))return(NULL)
   cand<-web_b2_rob_bulk_candidates(x)
   n<-length(cand$domains)+length(cand$overall)
+  # Nothing left to accept, but some judgements still need the reviewer's own
+  # entry (e.g. the overall judgement of a study whose domain was changed):
+  # say so, or finalizing fails with no visible reason.
+  if(!n && cand$left_for_manual>0L)return(shiny::div(
+   style="margin:14px 0;padding:9px 12px;border-left:3px solid #b45309;background:#fffbeb;",
+   shiny::strong(paste0(cand$left_for_manual," risk-of-bias judgement",if(cand$left_for_manual==1)"" else "s",
+     " still need your own entry")),
+   shiny::p(style="margin:4px 0 0;",
+     "The AI gave no clear proposal, or you changed a domain of that study, so its overall judgement must be entered again. Use 'Risk of bias: check or change single judgements' below.")))
   if(!n)return(NULL)
   studies<-unique(c(vapply(cand$domains,function(z)z$screening_id,character(1)),
     vapply(cand$overall,function(z)z$screening_id,character(1))))

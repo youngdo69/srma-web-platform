@@ -2345,6 +2345,7 @@
 "That is expected for a review created in the setup wizard. Search concepts will be prepared and explicitly reviewed before literature search generation.": "설정 마법사로 만든 리뷰라면 정상입니다. 문헌 검색식을 만들기 전에 검색 개념을 준비하고 따로 검토합니다.",
 "The AI draft contained a number that does not match your approved results, so it was not saved. Try again; if it happens again, ask your administrator.": "AI 초안에 승인된 결과와 맞지 않는 숫자가 있어 저장하지 않았습니다. 다시 시도하고, 반복되면 관리자에게 문의하세요.",
 "The AI draft did not cite the verified references correctly, so it was not saved. Try again; if it happens again, ask your administrator.": "AI 초안이 확인된 참고문헌을 올바르게 인용하지 않아 저장하지 않았습니다. 다시 시도하고, 반복되면 관리자에게 문의하세요.",
+"The AI gave no clear proposal, or you changed a domain of that study, so its overall judgement must be entered again. Use 'Risk of bias: check or change single judgements' below.": "AI가 분명한 제안을 내지 않았거나 해당 연구의 영역 판단을 바꾸었으므로 전체 판단을 다시 입력해야 합니다. 아래 '비뚤림 위험: 개별 판단 확인 또는 변경'을 사용하세요.",
 "The AI row may contain one number set for several named outcomes. Do not select a number unless the PDF proves it belongs to THIS exact outcome, group and timepoint. Unselected fields remain blank. Record the source row ID in Human outcome notes for traceability.": "AI 행에 이름이 다른 여러 결과변수의 숫자가 한 세트로 들어 있을 수 있습니다. 그 숫자가 바로 이 결과변수, 군, 시점의 것임을 PDF로 확인할 수 있을 때만 선택하세요. 선택하지 않은 항목은 비워 둡니다.",
 "The AI scope advice is already saved in this version; running it again would cost AI time for nothing.": "AI 범위 조언이 이 버전에 이미 저장되어 있습니다. 다시 실행하면 AI 비용만 듭니다.",
 "The AI service did not respond. Wait a few minutes, then try again.": "AI 서비스가 응답하지 않았습니다. 몇 분 뒤 다시 시도하세요.",
@@ -3113,6 +3114,10 @@
 [
 "Not checked yet: (.+)",
 "아직 점검 안 됨: $1"
+],
+[
+"(\\d+) risk-of-bias judgements? still need your own entry",
+"비뚤림 위험 판단 $1개는 직접 입력해야 합니다"
 ],
 [
 "(\\d+) saved review items · final submission blocked",
