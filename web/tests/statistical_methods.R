@@ -69,7 +69,8 @@ stopifnot(identical(prop_report$status,"PASS"),grepl("logit scale",prop_text,fix
 # The plan screen describes the same stored settings for one group when the measure is PROP.
 analysis_ui<-paste(readLines("web/ui/analysis.R",warn=FALSE),collapse="\n")
 stopifnot(grepl('identical(as.character(measure),"PROP")',analysis_ui,fixed=TRUE),
-  grepl("proportions are pooled on the logit scale and back-transformed to percentages",analysis_ui,fixed=TRUE))
+  grepl("proportions are pooled on the logit scale and back-transformed to percentages",analysis_ui,fixed=TRUE),
+  grepl('pooled_effect="Pooled proportion (%)"',analysis_ui,fixed=TRUE),grepl('keys!="p_value"',analysis_ui,fixed=TRUE))
 
 extra<-x
 extra$source$analyses$a$plan$exploratory<-TRUE
