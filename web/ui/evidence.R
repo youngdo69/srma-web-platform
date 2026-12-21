@@ -365,7 +365,7 @@ web_b2_ui_ai_outcome_drafts <- function(packet,human_row,editable_fields) {
     short<-function(k) {
       v<-as.character(a[[k]] %||b2% "")
       if(length(v)!=1L||is.na(v)||!nzchar(trimws(v)))"not specified" else
-        substr(gsub("[\\r\\n]+"," ",v),1L,70L)
+        substr(gsub("[\r\n]+"," ",v),1L,70L)
     }
     display<-paste0(if(exact)"Exact label" else "Different label / manual mapping",
       " | ",if(nzchar(label))substr(label,1L,95L) else "(no AI outcome name)",
@@ -2192,7 +2192,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
   # Scope confirmation controls to the exact Evidence Version, Human row and AI source.
   key<-gsub("[^A-Za-z0-9_]","_",paste(input$version,input$evidence_row,chosen,sep="_"))
   labs<-vapply(names(entry$values),function(k)paste0(gsub("_"," ",k),
-    " = ",substr(gsub("[\\r\\n]+"," ",entry$values[[k]]),1L,125L)),character(1))
+    " = ",substr(gsub("[\r\n]+"," ",entry$values[[k]]),1L,125L)),character(1))
   shiny::div(style="border-left:4px solid #b45309;margin:10px 0;padding:10px 12px;",
    shiny::strong("Ambiguous or different outcome labels — field-by-field selection required"),
    shiny::p(paste0("AI source label: ",entry$source_outcome_name,

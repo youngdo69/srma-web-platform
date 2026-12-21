@@ -109,6 +109,14 @@ for (e in parse(file.path(engine, "R/27_run_universal_meta_analysis.R"), keep.so
   if (is.call(e) && identical(as.character(e[[1]]), "<-") && identical(as.character(e[[2]]), "incidence_rate_multiplier"))
     mult <- eval(e[[3]])
 stopifnot(mult(5, 100) == 100, mult(5, 1000) == 1000, mult(1, 5e5) == 1e5)
+# Units that differ only in letter case are one unit; real differences stop.
+ue <- new.env()
+for (e in parse(file.path(engine, "R/27_run_universal_meta_analysis.R"), keep.source = FALSE))
+  if (is.call(e) && identical(as.character(e[[1]]), "<-") &&
+      as.character(e[[2]]) %in% c("clean_text", "first_existing_column", "value_from_candidates", "single_group_unit"))
+    eval(e, ue)
+stopifnot(identical(ue$single_group_unit(data.frame(final_unit = c("Person-years", "person-years ", NA)), "IR"), "Person-years"),
+  inherits(try(ue$single_group_unit(data.frame(final_unit = c("person-years", "person-months")), "IR"), silent = TRUE), "try-error"))
 
 # 4. Different person-time units are never pooled.
 ex <- utils::read.csv("results/meta_analysis/meta_analysis_execution_summary.csv", stringsAsFactors = FALSE)

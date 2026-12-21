@@ -889,7 +889,9 @@ prepare_raw_proportion <- function(data, measure) {
 
 
 # The one unit shared by every study of a single-group analysis; studies
-# with different units cannot be pooled. Blank units are ignored.
+# with different units cannot be pooled. Blank units are ignored, and units
+# that differ only in letter case ("Person-years", "person-years") are one
+# unit; the first spelling is reported.
 single_group_unit <- function(data, what) {
   unit <- clean_text(
     value_from_candidates(
@@ -901,7 +903,8 @@ single_group_unit <- function(data, what) {
     )
   )
 
-  unit <- unique(unit[!is.na(unit) & nzchar(unit)])
+  unit <- unit[!is.na(unit) & nzchar(unit)]
+  unit <- unit[!duplicated(tolower(unit))]
 
   if (length(unit) > 1L) {
     stop(

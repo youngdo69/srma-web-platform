@@ -408,7 +408,7 @@ resume_enabled <- isTRUE(
   agent_config$processing$resume_from_checkpoint
 )
 
-prompt_version <- "multimodal_data_extraction_v1"
+prompt_version <- "multimodal_data_extraction_v2"
 
 
 # ============================================================
@@ -829,12 +829,15 @@ build_extraction_prompt <- function(
     "7c. For a single-group mean (the mean of ONE group with no comparison group), ",
     "use data_type 'single_mean': put the mean, SD and N in intervention_mean, ",
     "intervention_sd and intervention_n and the measurement unit in unit; leave all ",
-    "comparator fields and effect_measure empty.\n",
+    "comparator fields and effect_measure empty. unit holds only the unit itself ",
+    "(for example mmol/L or kg); put any explanation in extraction_notes.\n",
     "7d. For an incidence rate (events per person-time in ONE group), use data_type ",
     "'incidence_rate': put the number of events in intervention_events, the total ",
     "person-time in intervention_person_time and its unit (for example person-years) ",
-    "in unit; leave all comparator fields and effect_measure empty. Never calculate ",
-    "events or person-time from a reported rate.\n",
+    "in unit; leave all comparator fields and effect_measure empty. unit holds only ",
+    "the person-time unit (for example person-years or person-months), never a rate ",
+    "scale such as 'per 100 person-years' or an explanation; put those in ",
+    "extraction_notes. Never calculate events or person-time from a reported rate.\n",
     "8. For continuous outcomes, extract mean, SD, and N only when explicitly ",
     "reported. Do not convert median/IQR to mean/SD.\n",
     "9. For time-to-event/reported-effect results, preserve effect measure, estimate, ",
