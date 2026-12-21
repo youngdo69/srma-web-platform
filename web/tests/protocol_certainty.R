@@ -77,7 +77,7 @@ stopifnot(grepl('as.character(s$effect_measure) %in% c("PROP", "MEAN", "IR")', p
 ms <- new.env()
 for (e in parse("web/R/manuscript.R", keep.source = FALSE))
   if (is.call(e) && identical(as.character(e[[1]]), "<-") && is.name(e[[2]]) &&
-      as.character(e[[2]]) %in% c("web_c2_9b_one", "web_c2_9b_rob_certainty_methods")) eval(e, ms)
+      as.character(e[[2]]) %in% c("web_c2_9b_one", "web_c2_9b_measure", "web_c2_9b_rob_certainty_methods")) eval(e, ms)
 g_prev <- list(certainty = list(entries = list(list(start = "High", design = "Observational"))))
 g_mix <- list(certainty = list(entries = list(list(start = "High", design = "RCT"), list(start = "Low", design = "Observational"))))
 t_prev <- ms$web_c2_9b_rob_certainty_methods(g_prev)

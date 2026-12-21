@@ -4,7 +4,7 @@
 source("web/R/core.R")
 src <- readLines("web/R/manuscript.R", warn = FALSE)
 grab <- function(name){ s <- grep(paste0("^", name, " <- function"), src); e <- s + which(grepl("^}", src[(s+1):length(src)]))[1]; eval(parse(text=src[s:e]), envir=globalenv()) }
-for (n in c("web_c2_9b_one","web_c2_9b_is_prop","web_c2_pct","web_c2_9b_quant_abstract","web_c2_9b_registration","web_c2_9b_registration_text")) grab(n)
+for (n in c("web_c2_9b_one","web_c2_9b_is_prop","web_c2_9b_measure","web_c2_pct","web_c2_num2","web_c2_9b_unit","web_c2_9b_quant_abstract","web_c2_9b_registration","web_c2_9b_registration_text")) grab(n)
 an <- list(
   a1=list(plan=list(role="PRIMARY",outcome="Postoperative AKI (RCTs)",timepoint="Up to 7 days",effect_measure="RR"),
           result=list(summary=list(studies=4,effect_measure="RR",pooled_effect=0.5970,lower_ci=0.2953,upper_ci=1.2075,p_value=0.102,i2=75.4))),
