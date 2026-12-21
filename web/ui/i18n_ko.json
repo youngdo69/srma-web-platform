@@ -2270,7 +2270,7 @@
 "Start with the identity and core question of your review. You can refine scientific details before saving.": "리뷰의 기본 정보와 핵심 질문부터 시작하세요. 저장 전에 과학적 세부 사항을 다듬을 수 있습니다.",
 "Start with your research question. The toolkit will draft the rest of the review plan.": "연구 질문부터 시작하세요. 나머지 리뷰 계획은 툴킷이 초안으로 만듭니다.",
 "Start your first systematic review": "첫 체계적 문헌고찰 시작하기",
-"Start: High for randomized trials and for pooled one-group estimates (prevalence, mean, incidence rate), Low for other observational evidence. The certainty is calculated from the downgrades; give a reason for each downgrade.": "시작 수준: 무작위 시험과 단일군 통합 추정치(유병률, 평균, 발생률)는 높음, 그 밖의 관찰 근거는 낮음입니다. 확실성은 등급 하향으로 계산되며, 하향마다 이유를 적어 주세요.",
+"Start: High for randomized trials and for pooled one-group estimates (prevalence, mean, incidence rate, correlation), Low for other observational evidence. The certainty is calculated from the downgrades; give a reason for each downgrade.": "시작 수준: 무작위 시험과 단일군 통합 추정치(유병률, 평균, 발생률, 상관계수)는 높음, 그 밖의 관찰 근거는 낮음입니다. 확실성은 등급 하향으로 계산되며, 하향마다 이유를 적어 주세요.",
 "Start: High for randomized trials, Low for observational studies. The certainty is calculated from the downgrades; give a reason for each downgrade.": "시작: 무작위 배정 연구는 높음, 관찰 연구는 낮음. 확실성은 하향 단계로 계산되며, 하향마다 사유를 적으세요.",
 "Started. The toolkit checks your data, makes the PRISMA diagram, tables and figures, writes the text, checks the references and creates the Word file.": "시작했습니다. 툴킷이 데이터를 확인하고, PRISMA 흐름도와 표·그림을 만들고, 본문을 쓰고, 참고문헌을 확인한 뒤 Word 파일을 만듭니다.",
 "Starting the check...": "점검 시작 중...",

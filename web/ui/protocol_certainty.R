@@ -96,7 +96,7 @@ web_pc_server <- function(input, output, session, request, safe, notice, refresh
     })
     shiny::div(style = "border:1px solid #e2e8f0;border-radius:8px;padding:14px;margin:12px 0;",
       shiny::h4("2. Certainty of evidence (GRADE)"),
-      shiny::p("Start: High for randomized trials and for pooled one-group estimates (prevalence, mean, incidence rate), Low for other observational evidence. The certainty is calculated from the downgrades; give a reason for each downgrade."),
+      shiny::p("Start: High for randomized trials and for pooled one-group estimates (prevalence, mean, incidence rate, correlation), Low for other observational evidence. The certainty is calculated from the downgrades; give a reason for each downgrade."),
       cards,
       shiny::textAreaInput("pc_grade_rationale", "Assessment note (who assessed, sources used)", rows = 2, width = "100%"),
       shiny::actionButton("pc_grade_save", "Approve certainty assessment", class = "btn-primary"))

@@ -59,4 +59,16 @@ stopifnot(identical(web_c2_9b_quant_methods_sentence(x), paste0(
   "(REML estimator; Knapp-Hartung confidence intervals) and back-transformed to r.")))
 stopifnot(identical(web_c2_9b_rationale(x),
   "Among adults with type 2 diabetes, the review estimated the correlation between serum vitamin D and HbA1c."))
+# An outcome that already names the coefficient takes no extra noun (pilot:
+# "the correlation of within-study Pearson ... coefficient" read badly).
+y <- x; y$source$research_question$outcomes <- "Within-study Pearson correlation coefficient (r) between salivary and serum ferritin"
+stopifnot(identical(web_c2_9b_rationale(y), paste0("Among adults with type 2 diabetes, the review estimated the ",
+  "within-study Pearson correlation coefficient (r) between salivary and serum ferritin.")))
+# The Hoy tool is named as applied to each study's correlation estimate.
+g <- list(analyses = x$source$analyses,
+  evidence = list(tables = list(Overall_Review = list(list(rob_tool = "Hoy prevalence (2012)")))))
+stopifnot(grepl("Hoy prevalence (2012), applied to the correlation estimate of each study;",
+  web_c2_9b_rob_certainty_methods(g), fixed = TRUE))
+ui <- paste(readLines("web/ui/protocol_certainty.R", warn = FALSE), collapse = "\n")
+stopifnot(grepl("(prevalence, mean, incidence rate, correlation)", ui, fixed = TRUE))
 cat("correlation_web: PASS\n")

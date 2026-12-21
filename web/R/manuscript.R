@@ -1868,6 +1868,9 @@ web_c2_9b_rob_certainty_methods <- function(source) {
     # The prevalence tool, used for a pooled mean or incidence rate, is named as applied to it.
     # Name only the measures this review pooled.
     {used<-intersect(c("MEAN","IR","COR"),vapply(source$analyses %||b2% list(),web_c2_9b_measure,character(1)))
+     # A correlation is one sample's association, not a group estimate.
+     if(any(grepl("^Hoy",tools,ignore.case=TRUE)) && identical(used,"COR"))
+      ", applied to the correlation estimate of each study" else
      if(any(grepl("^Hoy",tools,ignore.case=TRUE)) && length(used))
       paste0(", applied to the single-group estimate of each study (",
         paste(c(MEAN="mean",IR="incidence rate",COR="correlation coefficient")[used],collapse=" or "),")") else ""},
@@ -2196,6 +2199,9 @@ web_c2_9b_rationale <- function(x) {
       o<-sub("[.]+$","",web_c2_lcfirst(o))
       measured<-grepl("^(the[[:space:]]+)?(proportion|prevalence|incidence|frequency|rate|percentage|mean|average|correlation|association)\\b",o,ignore.case=TRUE,perl=TRUE)
       ms<-unique(vapply(x$source$analyses,web_c2_9b_measure,character(1)))
+      # An outcome that already names the coefficient ("Pearson correlation
+      # coefficient between A and B") takes no extra noun.
+      if(identical(ms,"COR") && grepl("correlat|associat",o,ignore.case=TRUE))measured<-TRUE
       noun<-if(identical(ms,"MEAN"))"the mean " else if(identical(ms,"IR"))"the incidence rate of " else
         if(identical(ms,"PROP"))"the proportion with " else
         if(identical(ms,"COR"))"the correlation of " else "the "
