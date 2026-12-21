@@ -189,3 +189,49 @@ web_c3_invalidate_audit <- function(con,project,actor,new_version) {
  rows<-web_query(con,"SELECT id FROM qc_versions WHERE project_id=?p AND status='PASSED'",p=project$id)
  if(nrow(rows))web_audit(con,project,"FINAL_QC_INVALIDATED",new_version,actor,list(historical_qc=as.list(rows$id),reason="Upstream version changed; historical QC retained"))
 }
+# Researcher-facing final approval (Final QC step 2). The final check runs on
+# the local worker; the researcher confirms the listed Human review items and
+# approves in one action. The Administrator tools keep the step-by-step form.
+web_c3_final_leaf <- function(con,project_id,version_id) {
+ r<-web_query(con,paste0("SELECT q.id FROM qc_versions q WHERE q.project_id=?p AND q.version_id=?v ",
+  "AND NOT EXISTS (SELECT 1 FROM qc_versions child WHERE child.parent_id=q.id) ORDER BY q.created_at DESC LIMIT 1"),
+  p=project_id,v=version_id)
+ if(nrow(r))r$id[1] else NULL
+}
+web_c3_final_state <- function(con,settings,actor,project_id,version_id) {
+ web_authorize(con,actor,project_id)
+ id<-web_c3_final_leaf(con,project_id,version_id)
+ if(is.null(id))return(list(state="NOT_STARTED"))
+ v<-web_c3_view(con,settings,actor,project_id,id)
+ if(!isTRUE(v$eligibility$CURRENT))return(list(state="NOT_STARTED",outdated=TRUE))
+ out<-list(qc_id=id)
+ if(identical(v$status,"PENDING")) {
+  out$state<-switch(v$effective_status,COMPLETE="READY",FAILED="FAILED",CANCELLED="FAILED","RUNNING")
+  if(identical(out$state,"FAILED"))out$problems<-list("The final check could not finish. Run it again.")
+  return(out)
+ }
+ human<-Filter(function(f)identical(f$mode,"HUMAN"),v$result$findings)
+ out$items<-lapply(human,function(f)list(id=f$id,affected=web_b2_nr_one(f$affected),message=web_b2_nr_one(f$message),
+  resolved=identical(v$resolutions[[f$id]]$decision,"CONFIRMED")))
+ if(identical(v$status,"PASSED")) {
+  out$state<-"APPROVED";out$review<-v$review
+ } else if(!isTRUE(v$result$machine_pass)) {
+  out$state<-"FAILED"
+  out$problems<-lapply(Filter(function(f)!identical(f$mode,"HUMAN"),v$result$findings),
+   function(f)paste0(web_b2_nr_one(f$affected),": ",web_b2_nr_one(f$message)))
+ } else out$state<-"REVIEW"
+ out
+}
+web_c3_final_approve <- function(con,settings,actor,project_id,version_id,qc_id,confirmed,rationale) {
+ web_assert(isTRUE(confirmed)&&is.character(rationale)&&length(rationale)==1L&&nzchar(trimws(rationale)),
+  "Confirm that you checked the manuscript and each listed item, and enter a reason.")
+ web_assert(identical(web_c3_final_leaf(con,project_id,version_id),qc_id),
+  "The final check changed. Check the current result.","STALE_UPSTREAM_VERSION")
+ # Only a loaded result can be approved: the researcher has seen its items.
+ s<-web_c3_final_state(con,settings,actor,project_id,version_id)
+ web_assert(identical(s$state,"REVIEW"),"The final check is not ready for approval.")
+ for(i in Filter(function(i)!isTRUE(i$resolved),s$items))
+  web_c3_resolve(con,settings,actor,project_id,web_c3_final_leaf(con,project_id,version_id),i$id,"CONFIRMED",rationale)
+ web_c3_approve(con,settings,actor,project_id,web_c3_final_leaf(con,project_id,version_id),TRUE,rationale)
+ web_c3_final_state(con,settings,actor,project_id,version_id)
+}
