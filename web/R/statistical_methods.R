@@ -229,7 +229,14 @@ web_stat_report <- function(x,evidence,profiles,protocol,verified_analyses=chara
     }
     if(proportion) {
       if(!identical(p$methods$binary_correction,web_c1_methods()$binary_correction))gap(id,"sparse_data_policy") else
-        add(id,"sparse_data","For studies in which no participant or every participant had the outcome, 0.5 was added to the event and non-event counts before the logit transformation.",proof)
+        add(id,"sparse_data",{
+          count<-function(k)vapply(study,function(row)suppressWarnings(as.numeric(web_stat_text(row[[k]]))),numeric(1))
+          ev<-count("intervention_events");n<-count("intervention_total")
+          # Say whether the rule was used: with no 0% or 100% study it was not applied.
+          if(length(ev) && all(is.finite(ev) & is.finite(n)) && !any(ev==0 | ev==n))
+            "No study had zero events or events in every participant, so no continuity correction was applied." else
+            "For studies in which no participant or every participant had the outcome, 0.5 was added to the event and non-event counts before the logit transformation."
+        },proof)
     }
     if(p$role %in% c("SUBGROUP","SENSITIVITY","EXPLORATORY")) {
       parent<-s$analyses[[web_stat_text(p$parent_version)]]

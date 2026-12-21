@@ -17,10 +17,10 @@
     "web/R/narrative_batch_review.R": "1ba7586f7d6c142bf249d4b49e40fc460cbc169fea6f8e467f3048a351efdf84",
     "web/ui/narrative_batch_review.R": "47c545bd3f78d5007d4e2a08d239d67d934e41a217bf2a81237eaac3fa835a64",
     "web/R/narrative_pdf_numbers.R": "4dcce8c5946759cf7bf9181d616a89e2e02177e9242d1c26e22071d5d1857d6e",
-    "web/R/manuscript.R": "cb7471e28a18c4436cf4f6f9089510d57111ab514be1a8ad133a916a486325e6",
+    "web/R/manuscript.R": "1512f5baf292471da88bd22f7440621a44e2f557870f26880b816452a732940c",
     "web/R/manuscript_render.R": "4d582a5aeab8cdc9c400e83305bf374404f5d87098fe773985b7f6eda18a63c6",
     "web/R/manuscript_revision.R": "e517e2d04ef8e6dc7ecde7361f0b635232bcc144723bc159bf19046b69be9327",
-    "web/R/statistical_methods.R": "714a54e83fbe451edddeac15adb8c3831992af06305211ff06d8d06d9e8486ce",
+    "web/R/statistical_methods.R": "8cea0bfb1bbbb8e6b872f03e381bb622dd5bdfc255608441889df3a06343abad",
     "web/adapter/manuscript.R": "b6c11c0801009e3d4c0fc3206e639cb68b0a73617d55f08a160df91d1968c41f",
     "web/ui/manuscript.R": "c938fe2b23419672c159d55cb48d4482a11aa226ff898c86834498f48e5b65b7"
   },

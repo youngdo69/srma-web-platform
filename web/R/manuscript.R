@@ -3853,7 +3853,8 @@ web_c2_9cd_quant_assets <- function(assets,x,root,engine,out) {
       data.frame(Statistic=c("Studies","Pooled proportion (%)","Lower 95% CI (%)","Upper 95% CI (%)",
         "95% prediction interval (%)","I-squared (%)","Tau-squared (logit scale)","Cochran's Q (degrees of freedom)"),
         Value=c(studies,web_c2_pct(s$pooled_effect),web_c2_pct(s$lower_ci),web_c2_pct(s$upper_ci),
-          pi,val("i2"),val("tau2"),if(is.null(s$q) || is.null(s$q_df))"NR" else paste0(val("q")," (",val("q_df"),")")),
+          pi,val("i2"),val("tau2"),{q<-suppressWarnings(as.numeric(web_c2_9b_one(s$q)));df<-suppressWarnings(as.integer(web_c2_9b_one(s$q_df)))
+            if(length(q)!=1L || length(df)!=1L || is.na(q) || is.na(df))"NR" else paste0(formatC(q,format="f",digits=2L)," (",df,")")}),
         stringsAsFactors=FALSE)
     } else {
       wanted<-c("pooled_effect","lower_ci","upper_ci","p_value","i2","tau2")

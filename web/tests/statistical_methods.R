@@ -66,6 +66,12 @@ stopifnot(identical(prop_report$status,"PASS"),grepl("logit scale",prop_text,fix
   grepl("no participant or every participant",prop_text,fixed=TRUE),
   !grepl("reference group|effect direction|arm-level",prop_text),
   !any(grepl("effect_direction|reference_group",unlist(prop_report$gaps))))
+# With no 0% or 100% study the continuity rule is reported as not applied.
+prop2<-prop;prop2$source$analyses$a$result$study_effects<-lapply(prop$source$analyses$a$result$study_effects,function(r) {
+  r$intervention_events<-"5";r$intervention_total<-"20";r})
+prop2_text<-web_stat_methods_prose(pairwise(prop2,prop_protocol))
+stopifnot(grepl("No study had zero events or events in every participant, so no continuity correction was applied.",prop2_text,fixed=TRUE),
+  !grepl("no participant or every participant",prop2_text,fixed=TRUE))
 # The plan screen describes the same stored settings for one group when the measure is PROP.
 analysis_ui<-paste(readLines("web/ui/analysis.R",warn=FALSE),collapse="\n")
 stopifnot(grepl('identical(as.character(measure),"PROP")',analysis_ui,fixed=TRUE),
