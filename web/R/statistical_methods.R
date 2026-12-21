@@ -152,14 +152,19 @@ web_stat_report <- function(x,evidence,profiles,protocol,verified_analyses=chara
       model=z$model_name,tau=z$tau2_method,ci_method=z$inference_test,ci_level=p$methods$confidence,
       effect_direction=config$effect_direction,reference_group=config$reference_group,
       software=r$R,metafor=r$packages$metafor)
-    required(fields,id)
     study<-r$study_effects
     types<-unique(vapply(study,function(row)web_stat_text(row$meta_input_type),character(1)))
+    # A single-group proportion has no comparison, so no effect direction or
+    # reference group is asked for or reported.
+    proportion<-identical(types,"raw_proportion") && identical(z$effect_measure,"PROP")
+    if(proportion)fields[c("effect_direction","reference_group")]<-NULL
+    required(fields,id)
     direction_ok<-length(types)>0L && all(types %in% c("raw_dichotomous","raw_continuous")) &&
       identical(config$effect_direction,"INTERVENTION_VS_COMPARATOR")
     if(identical(types,"reported_effect"))direction_ok<-length(study)>0L && all(vapply(study,function(row)
       nzchar(web_stat_text(row$effect_direction)) && identical(row$effect_direction,config$effect_direction) &&
       nzchar(web_stat_text(row$reference_group)) && identical(row$reference_group,config$reference_group),logical(1)))
+    if(proportion)direction_ok<-TRUE
     if(!direction_ok)gap(id,"effect_direction_execution")
     if(!identical(z$effect_measure,p$effect_measure) || !identical(z$model_name,p$methods$model) ||
        !identical(z$tau2_method,p$methods$estimator) || !identical(z$inference_test,p$methods$inference))
@@ -169,7 +174,10 @@ web_stat_report <- function(x,evidence,profiles,protocol,verified_analyses=chara
     if(direction_ok && all(vapply(fields,function(v)nzchar(web_stat_text(v)),logical(1)))) {
       direction<-if(identical(config$effect_direction,"INTERVENTION_VS_COMPARATOR"))"intervention versus comparator" else
         config$effect_direction
-      add(id,"design_effect",paste0("For ",p$outcome," (",p$definition,") at ",p$timepoint,
+      add(id,"design_effect",if(proportion) paste0("For ",p$outcome," (",p$definition,") at ",p$timepoint,
+        ", studies of ",p$design," in ",p$population," contributed the number of participants with the outcome",
+        " and the number assessed. Proportions were pooled on the logit scale and back-transformed to percentages.")
+        else paste0("For ",p$outcome," (",p$definition,") at ",p$timepoint,
         ", studies of ",p$design," in ",p$population," contributed ",tolower(p$estimate_basis),
         " estimates as ",z$effect_measure,". The effect direction was ",direction,
         " with ",config$reference_group," as the reference group."),proof)
@@ -200,6 +208,10 @@ web_stat_report <- function(x,evidence,profiles,protocol,verified_analyses=chara
     if("raw_dichotomous" %in% types) {
       if(!identical(p$methods$binary_correction,web_c1_methods()$binary_correction))gap(id,"sparse_data_policy") else
         add(id,"sparse_data","For arm-level binary data, 0.5 was added to the cells of tables containing a zero cell. Double-zero studies were retained at the effect-size preparation step.",proof)
+    }
+    if(proportion) {
+      if(!identical(p$methods$binary_correction,web_c1_methods()$binary_correction))gap(id,"sparse_data_policy") else
+        add(id,"sparse_data","For studies in which no participant or every participant had the outcome, 0.5 was added to the event and non-event counts before the logit transformation.",proof)
     }
     if(p$role %in% c("SUBGROUP","SENSITIVITY","EXPLORATORY")) {
       parent<-s$analyses[[web_stat_text(p$parent_version)]]

@@ -20,7 +20,7 @@
     "web/R/manuscript.R": "699c4d40b8080d74990621035430fec9ef359a1c6e0b0e5cdd1b22dd8e72f0b8",
     "web/R/manuscript_render.R": "924d570e962b207e70a6705672b1d7356def67196dd8fbff3df0671feed2d1f1",
     "web/R/manuscript_revision.R": "e517e2d04ef8e6dc7ecde7361f0b635232bcc144723bc159bf19046b69be9327",
-    "web/R/statistical_methods.R": "72ba1c793a67a59574037b9c3682fff2e99309447f00a81c63374286d99c009e",
+    "web/R/statistical_methods.R": "8700d40fd850aaad2d6ce9a8c31854d2270ccb2f4f856c96c381fc80f532d5cf",
     "web/adapter/manuscript.R": "b6c11c0801009e3d4c0fc3206e639cb68b0a73617d55f08a160df91d1968c41f",
     "web/ui/manuscript.R": "c938fe2b23419672c159d55cb48d4482a11aa226ff898c86834498f48e5b65b7"
   },

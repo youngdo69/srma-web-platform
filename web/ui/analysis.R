@@ -54,6 +54,14 @@ web_c1_server <- function(input,output,session,request,safe,notice,refresh) {
    "0.5 is added to each cell when one group has zero events; studies with no events in either group are kept"
   if(grepl("ratio measures log scale",m$transformation,fixed=TRUE))value[["transformation"]]<-
    "ratio measures (risk ratio, odds ratio) are pooled on the log scale"
+  # A single-group proportion: the same stored settings, described for one group.
+  x<-catalog();g<-input$analysis_group
+  measure<-if(!is.null(x) && length(g)==1L && nzchar(g))x$groups$effect_measure[x$groups$analysis_group==g] else character()
+  if(identical(as.character(measure),"PROP")) {
+   if(identical(m$binary_correction,"0.5 only0; drop00 FALSE"))value[["binary_correction"]]<-
+    "0.5 is added to the event and non-event counts when no participant or every participant has the outcome"
+   value[["transformation"]]<-"proportions are pooled on the logit scale and back-transformed to percentages"
+  }
   label<-ifelse(names(value) %in% names(plain),plain[names(value)],names(value))
   paste(label,value,sep=": ",collapse="\n")})
  shiny::observeEvent(input$analysis_save,{
