@@ -14,6 +14,14 @@ web_stat_design_phrase <- function(design) {
   if(!nzchar(d))"studies" else paste0("studies of ",d," design")
 }
 # A timepoint label that already starts with "at" is not given a second one.
+# An outcome or population name inside a sentence: lower-case an ordinary
+# first word ("Incident tuberculosis" -> "incident tuberculosis") and keep
+# acronyms and mixed-case terms (HIV, HbA1c) as written.
+web_stat_lcfirst <- function(s) {
+  s <- as.character(s)
+  if (length(s) == 1L && !is.na(s) && grepl("^[A-Z][a-z]*([^A-Za-z0-9]|$)", s))
+    paste0(tolower(substr(s, 1L, 1L)), substr(s, 2L, nchar(s))) else s
+}
 web_stat_timepoint_phrase <- function(timepoint) {
   t<-web_stat_text(timepoint)
   if(grepl("^at[[:space:]]",t,ignore.case=TRUE))paste0("at",substring(t,3L)) else paste0("at ",t)
@@ -193,17 +201,17 @@ web_stat_report <- function(x,evidence,profiles,protocol,verified_analyses=chara
     if(direction_ok && all(vapply(fields,function(v)nzchar(web_stat_text(v)),logical(1)))) {
       direction<-if(identical(config$effect_direction,"INTERVENTION_VS_COMPARATOR"))"intervention versus comparator" else
         config$effect_direction
-      lead<-paste0("For ",p$outcome," (",p$definition,") ",web_stat_timepoint_phrase(p$timepoint),
-        ", ",web_stat_design_phrase(p$design)," in ",p$population," contributed ")
+      lead<-paste0("For ",web_stat_lcfirst(p$outcome)," (",p$definition,") ",web_stat_timepoint_phrase(p$timepoint),
+        ", ",web_stat_design_phrase(p$design)," in ",web_stat_lcfirst(p$population)," contributed ")
       add(id,"design_effect",if(single_mean) paste0(lead,"the mean, standard deviation and number of participants",
         " of the group. Means were pooled on their original scale.")
         else if(rate) paste0(lead,"the number of events and the person-time at risk. Incidence rates were pooled on the log scale",
         " and back-transformed to rates per person-time.")
-        else if(proportion) paste0("For ",p$outcome," (",p$definition,") ",web_stat_timepoint_phrase(p$timepoint),
-        ", ",web_stat_design_phrase(p$design)," in ",p$population," contributed the number of participants with the outcome",
+        else if(proportion) paste0("For ",web_stat_lcfirst(p$outcome)," (",p$definition,") ",web_stat_timepoint_phrase(p$timepoint),
+        ", ",web_stat_design_phrase(p$design)," in ",web_stat_lcfirst(p$population)," contributed the number of participants with the outcome",
         " and the number assessed. Proportions were pooled on the logit scale and back-transformed to percentages.")
-        else paste0("For ",p$outcome," (",p$definition,") ",web_stat_timepoint_phrase(p$timepoint),
-        ", ",web_stat_design_phrase(p$design)," in ",p$population," contributed ",tolower(p$estimate_basis),
+        else paste0("For ",web_stat_lcfirst(p$outcome)," (",p$definition,") ",web_stat_timepoint_phrase(p$timepoint),
+        ", ",web_stat_design_phrase(p$design)," in ",web_stat_lcfirst(p$population)," contributed ",tolower(p$estimate_basis),
         " estimates as ",z$effect_measure,". The effect direction was ",direction,
         " with ",config$reference_group," as the reference group."),proof)
       add(id,"model_ci",paste0(z$model_name," models estimated between-study variance using ",z$tau2_method,

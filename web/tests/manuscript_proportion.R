@@ -18,7 +18,7 @@ stopifnot(web_c2_9b_single_group(x))
 
 # Abstract result: percentage, no P value.
 ab<-web_c2_9b_quant_abstract(x)
-stopifnot(identical(ab,paste0("For Any complication (At examination; 9 studies), the pooled proportion was 26.4% (95% CI 19.2",
+stopifnot(identical(ab,paste0("For any complication (At examination; 9 studies), the pooled proportion was 26.4% (95% CI 19.2",
   intToUtf8(8211L),"35.1%); I",intToUtf8(178L)," 95%.")))
 # Conclusion: the pooled proportion and certainty, never "compared with".
 co<-web_c2_9b_quant_conclusion(x)

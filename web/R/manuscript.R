@@ -1866,8 +1866,11 @@ web_c2_9b_rob_certainty_methods <- function(source) {
     # "respectively" only pairs two tools with two designs.
     if(length(tools)==2L)" (randomized and non-randomized studies, respectively, where applicable)" else "",
     # The prevalence tool, used for a pooled mean or incidence rate, is named as applied to it.
-    if(any(grepl("^Hoy",tools,ignore.case=TRUE)) && any(vapply(source$analyses %||b2% list(),web_c2_9b_measure,character(1)) %in% c("MEAN","IR")))
-      ", applied to the single-group estimate of each study (mean or incidence rate)" else "",
+    # Name only the measures this review pooled.
+    {used<-intersect(c("MEAN","IR"),vapply(source$analyses %||b2% list(),web_c2_9b_measure,character(1)))
+     if(any(grepl("^Hoy",tools,ignore.case=TRUE)) && length(used))
+      paste0(", applied to the single-group estimate of each study (",
+        paste(c(MEAN="mean",IR="incidence rate")[used],collapse=" or "),")") else ""},
     "; domain-level and overall judgements were recorded with rationales and approved by the review team.")
     else "Risk-of-bias tools, judgments and adjudication are described only when their source-verified records are available; author verification remains required."
   g <- source$certainty
@@ -1983,7 +1986,7 @@ web_c2_9b_quant_abstract <- function(x) {
     het <- paste0("I",intToUtf8(178L)," ",num(s$i2,0L),"%")
     # Parenthetical, so the caution cannot be read as applying to the next analysis.
     few <- if(!is.na(k) && k<3L) " (fewer than three studies)" else ""
-    if(full) paste0("For ",out," (",tp,"; ",k," studies), the pooled ",lead,if(prop)"" else paste0("; P=",pv(s$p_value)),"; ",het,few,".")
+    if(full) paste0("For ",web_c2_lcfirst(out)," (",tp,"; ",k," studies), the pooled ",lead,if(prop)"" else paste0("; P=",pv(s$p_value)),"; ",het,few,".")
     else paste0(out," (",k," studies): ",est,", ",het,few)
   }
   roles <- vapply(an,function(a)toupper(web_c2_9b_one(a$plan$role)),character(1))
@@ -3591,7 +3594,7 @@ web_c2_coverage_results <- function(results,x,assets,narrative) {
     if(!nzchar(path))next
     number<-sub("^Figure ([0-9]+)[.].*$","\\1",f$title)
     lines<-c(lines,paste0("Figure ",number," presents the study-level estimates and the pooled estimate for ",
-      web_c2_9cd_stem(a$plan$outcome),", ",tolower(web_c2_9cd_stem(a$plan$timepoint)),". ",web_c2_r38_marker(path)))
+      web_c2_lcfirst(web_c2_9cd_stem(a$plan$outcome)),", ",web_c2_lcfirst(web_c2_9cd_stem(a$plan$timepoint)),". ",web_c2_r38_marker(path)))
   }
   if(length(assets$tables))lines<-c(lines,paste0(web_c2_table_sentence(vapply(assets$tables,
     function(t)as.character(t$title),character(1))),
