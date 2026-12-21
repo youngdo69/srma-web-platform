@@ -3072,6 +3072,10 @@
 },
 "patterns": [
 [
+"Enter the raw value as reported and the transformation rule for the (DERIVED|CALCULATED|IMPUTED) value of (.+)\\.",
+"$2의 $1 값에 보고된 원래 값과 변환 규칙을 입력하세요."
+],
+[
 "Pooled mean \\((.+)\\)",
 "통합 평균($1)"
 ],

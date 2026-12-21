@@ -6,6 +6,14 @@ web_b2_exports <- function(path,env,constants=character()) {
  }
  invisible(env)
 }
+# A verified row as a researcher knows it: its Study ID (or screening ID) and
+# outcome name, for messages that must point at one row.
+web_b2_row_label <- function(row) {
+ one<-function(v){v<-as.character(v %||b2% "");if(length(v)!=1L||is.na(v))"" else trimws(v)}
+ id<-one(row$study_id);if(!nzchar(id))id<-one(row$screening_id)
+ out<-one(row$outcome_name)
+ paste0(if(nzchar(id))id else "one row",if(nzchar(out))paste0(" (",out,")") else "")
+}
 web_b2_rows <- function(df) {
  if(!nrow(df))return(list())
  df[]<-lapply(df,function(v){v<-as.character(v);v[is.na(v)]<-"";v})
@@ -442,7 +450,11 @@ web_b2_canonical <- function(request,config,paths,root,input_manifest) {
    if(needed)web_assert(!is.null(row$.verified_by)&&row$verification_status %in% c("Verified","Corrected"),"Independent Human verification is incomplete.")
    if(!is.null(row$value_status)){
     web_assert(row$value_status %in% c("REPORTED","DERIVED","CALCULATED","IMPUTED","MISSING","NOT APPLICABLE"),"Select an explicit extracted-value status.")
-    if(row$value_status %in% c("DERIVED","CALCULATED","IMPUTED"))web_assert(nzchar(row$raw_value)&&nzchar(row$transformation_rule),"Preserve the raw value and transformation rule.")
+    # Name the row and say what to enter: the bare rule did not say which of
+    # many verified rows lacked its raw value.
+    if(row$value_status %in% c("DERIVED","CALCULATED","IMPUTED"))web_assert(nzchar(row$raw_value %||b2% "")&&nzchar(row$transformation_rule %||b2% ""),
+      paste0("Enter the raw value as reported and the transformation rule for the ",row$value_status," value of ",
+        web_b2_row_label(row),"."))
    }
   }
   # Human-selected analysis roles feed the unchanged canonical validator. No model is fitted.

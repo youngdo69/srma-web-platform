@@ -41,4 +41,14 @@ stopifnot(grepl('%in% c("PROP", "MEAN", "IR")', pc, fixed = TRUE))
 # Korean labels for the new choices and result labels.
 d <- jsonlite::read_json("web/ui/i18n_ko.json")
 stopifnot(!is.null(d$exact[["Mean, one group"]]), !is.null(d$exact[["Pooled incidence rate"]]))
+# A DERIVED value without its raw value names the row (person-time derived
+# from a reported rate is common for incidence rates), in English and Korean.
+ad <- new.env(); sys.source("web/adapter/evidence.R", envir = ad)
+lab <- ad$web_b2_row_label(list(study_id = "Beshir 2019", screening_id = "SCR_1", outcome_name = "Incident TB"))
+stopifnot(identical(lab, "Beshir 2019 (Incident TB)"), identical(ad$web_b2_row_label(list(screening_id = "SCR_1")), "SCR_1"))
+msg <- paste0("Enter the raw value as reported and the transformation rule for the DERIVED value of ", lab, ".")
+pat <- Filter(function(p) grepl("raw value as reported", p[[1]], fixed = TRUE), d$patterns)[[1]]
+ko <- sub(paste0("^", pat[[1]], "$"), gsub("\\$([0-9])", "\\\\\\1", pat[[2]]), msg, perl = TRUE)
+stopifnot(identical(ko, "Beshir 2019 (Incident TB)의 DERIVED 값에 보고된 원래 값과 변환 규칙을 입력하세요."))
+stopifnot(grepl("web_b2_row_label(row)", paste(readLines("web/adapter/evidence.R", warn = FALSE), collapse = "\n"), fixed = TRUE))
 cat("single_group_web: PASS\n")
