@@ -95,7 +95,11 @@ web_c1_server <- function(input,output,session,request,safe,notice,refresh) {
    "Exploratory diagnostics"=yn(p$exploratory),"Moderators"=unlist(p$moderators),"Reason"=p$rationale)),
    srma_json_details(p))})
  shiny::observeEvent(input$analysis_run,{j<-safe(request("submit",c(args(),list(operation="run_meta_analysis"))));if(!is.null(j))notice("Analysis started. Results will appear when it finishes.")})
- shiny::observe({shiny::invalidateLater(2000,session);shiny::req(packet());x<-safe(request("view",list(project_id=input$project)));shiny::req(x);j<-x$jobs[x$jobs$version_id==input$version&x$jobs$operation=="run_meta_analysis"&x$jobs$state=="COMPLETE",,drop=FALSE];shiny::updateSelectInput(session,"analysis_job",choices=stats::setNames(j$id,j$created_at),selected=shiny::isolate(input$analysis_job))})
+ shiny::observe({shiny::invalidateLater(2000,session);shiny::req(packet());x<-safe(request("view",list(project_id=input$project)));shiny::req(x);j<-x$jobs[x$jobs$version_id==input$version&x$jobs$operation=="run_meta_analysis"&x$jobs$state=="COMPLETE",,drop=FALSE];j<-j[order(j$created_at,decreasing=TRUE),,drop=FALSE]
+  # Keep the researcher's choice; otherwise preselect the newest finished run,
+  # so "Save result" works without an extra pick.
+  keep<-shiny::isolate(input$analysis_job);sel<-if(length(keep)&&keep %in% j$id)keep else if(nrow(j))j$id[[1L]] else character()
+  shiny::updateSelectInput(session,"analysis_job",choices=stats::setNames(j$id,j$created_at),selected=sel)})
  shiny::observeEvent(input$analysis_accept,saved(safe(request("analysis_accept",c(args(),list(job_id=input$analysis_job))))))
  output$analysis_results<-shiny::renderTable({x<-packet();shiny::req(x$result)
   labels<-c(studies="Number of studies",effect_measure="Effect measure",model_name="Model",tau2_method="Between-study variance method",

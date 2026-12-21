@@ -57,4 +57,9 @@ ms <- paste(readLines("web/ui/manuscript.R", warn = FALSE), collapse = "\n")
 mv <- regmatches(ms, regexpr("manuscript_move_to_evidence<-function\\(\\) \\{[\\s\\S]*?\\n \\}", ms, perl = TRUE))
 stopifnot(length(mv) == 1L, grepl('request("nma_view"', mv, fixed = TRUE), grepl('request("analysis_view"', mv, fixed = TRUE),
   grepl("updateSelectInput(session,\"version\",selected=ev)", mv, fixed = TRUE))
+# The Meta-analysis page preselects the newest finished run, so "Save result"
+# does not fail with a version message when no run was picked.
+an <- paste(readLines("web/ui/analysis.R", warn = FALSE), collapse = "\n")
+stopifnot(grepl('sel<-if(length(keep)&&keep %in% j$id)keep else if(nrow(j))j$id[[1L]] else character()', an, fixed = TRUE),
+  grepl('j<-j[order(j$created_at,decreasing=TRUE),,drop=FALSE]', an, fixed = TRUE))
 cat("single_group_web: PASS\n")
