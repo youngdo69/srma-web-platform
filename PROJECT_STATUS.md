@@ -1,3 +1,27 @@
+# MEAN / IR — Single-group mean and incidence-rate meta-analysis — 2026-12-21
+
+**Scope.** Branch `feature/single-group-mean-rate` (from origin/main bf57543)
+adds two single-group measures next to PROP, reusing its infrastructure:
+- `MEAN`: one group's mean, SD and N (data type `single_mean`), pooled on the
+  raw scale (metafor MN), REML with Knapp-Hartung; unit carried with results.
+- `IR`: events per person-time of one group (data type `incidence_rate`, new
+  field `intervention_person_time`, unit such as person-years), pooled on the
+  log scale (metafor IRLN; 0.5 added only to zero-event studies), reported
+  per 100/1,000/10,000/100,000 units (smallest multiplier giving a crude rate
+  of at least 1). Studies with different units are not pooled.
+- No P value or comparator wording; GRADE starts High; Hoy 2012 tool applied
+  to each study's estimate; Egger not applicable for rates.
+
+**Done (commits 92283bb, f4d75a5, 1995ad2).** Engine (R/25-R/28B, R/36,
+publication forest), Web evidence/analysis/GRADE screens with Korean strings,
+manuscript text/tables and statistical methods. Tests: single_group_engine
+(exact agreement with metafor), single_group_web, manuscript_single_group.
+
+**Next.** Web-UI pilots with published benchmarks (paid AI needs approval):
+IR - TB incidence after ART initiation in Ethiopia (Tropical Medicine and
+Health 2021, 11 studies, 4.8 per 100 PYO); MEAN - candidate: mean serum
+25(OH)D (Mogire, Lancet Glob Health 2020), Ethiopian/East African subset.
+
 # PROP — Single-group proportion (prevalence) meta-analysis toolkit — 2026-12-21
 
 **Scope.** Branch `feature/proportion` (from origin/main 5cc1bc5) adds a third
