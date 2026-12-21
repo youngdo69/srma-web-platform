@@ -23,3 +23,15 @@ stopifnot(grepl("any(table2_arm_counts > 2L)",src,fixed=TRUE),
   grepl('table2_required_cols <- c("Study", "Arm", "N")',src,fixed=TRUE),
   grepl('setdiff(names(resolved), ".arms")',src,fixed=TRUE))
 cat("PASS: Table 2 lists every arm of a multi-arm study\n")
+
+# Tables 1-3 say when their characteristics are unverified AI extractions.
+source("web/load.R")
+ev<-function(...)list(source=list(evidence=list(tables=list(AI_study_characteristics=list(...)))))
+row<-function(v)list(screening_id="S1",.verification=v)
+stopifnot(grepl("have not been individually verified",web_c2_9cd_unverified_note(ev(row("UNVERIFIED"),row("unverified")))),
+  grepl("^Some of these",web_c2_9cd_unverified_note(ev(row("UNVERIFIED"),row("VERIFIED")))),
+  identical(web_c2_9cd_unverified_note(ev(row("VERIFIED"))),""),
+  identical(web_c2_9cd_unverified_note(list(source=list(evidence=list(tables=list())))),""))
+src<-paste(readLines("web/R/manuscript.R",warn=FALSE),collapse="\n")
+stopifnot(grepl("note=web_c2_9cd_unverified_note(x))",src,fixed=TRUE))
+cat("PASS: Tables 1-3 carry a note for unverified AI-extracted characteristics\n")
