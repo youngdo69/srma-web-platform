@@ -2007,7 +2007,7 @@ srma_qc_review_attach <- function(input,output,session,request,review,notice,rea
   shiny::observeEvent(input$srma_qc_review_previous,move(-1L))
   shiny::observeEvent(input$srma_qc_review_next,move(1L))
   shiny::observeEvent(input$srma_qc_review_next_open,{
-    needs<-Filter(function(i)is.null(i$latest) || identical(i$latest$decision,"DEFER"),reviews())
+    needs<-Filter(function(i)(is.null(i$latest) && is.null(i$carried)) || identical(i$latest$decision,"DEFER"),reviews())
     if(length(needs))selection(needs[[1L]]$id)
   })
   shiny::observeEvent(input$srma_qc_review_open_gate,{
@@ -2103,7 +2103,7 @@ srma_qc_review_attach <- function(input,output,session,request,review,notice,rea
   output$srma_qc_review_metrics<-shiny::renderUI({
     entries<-reviews()
     approved<-length(review()$reused)
-    decisions<-vapply(entries,function(i)srma_qc_one(i$latest$decision),character(1))
+    decisions<-vapply(entries,function(i)srma_qc_one(i$latest$decision,srma_qc_one(i$carried$decision)),character(1))
     checks<-r40()
     rules<-checks$rule_matrix
     required<-sum(vapply(rules,function(r)identical(r$applicability,"REQUIRED") &&
@@ -2208,6 +2208,9 @@ srma_qc_review_attach <- function(input,output,session,request,review,notice,rea
         if(!is.null(saved))shiny::tags$details(shiny::tags$summary(paste("Previous submission ·",label(saved$decision))),
           shiny::p(paste(saved$actor,saved$at)),shiny::p(saved$text),
           shiny::p(saved$review$input$reason),shiny::p(saved$review$input$comment)),
+        if(is.null(saved) && is.list(item$carried))shiny::tags$details(open=NA,
+          shiny::tags$summary(paste("Earlier decision carried forward ·",label(item$carried$decision))),
+          shiny::p(paste(item$carried$actor,item$carried$at)),shiny::p(item$carried$reason)),
         if(!is.null(item$page) && item$page %in% names(pages))
           shiny::actionButton("srma_qc_review_open_gate",pages[[item$page]]),
         shiny::div(style="display:none",shiny::textInput("srma_qc_review_binding",NULL,input_id(item))),

@@ -621,10 +621,18 @@ web_qc_confirmation_log <- function(settings,context) {
 web_qc_confirmation_view <- function(con,settings,actor,project_id,version_id) {
   context<-web_qc_confirmation_context(con,settings,actor,project_id,version_id)
   history<-web_qc_confirmation_log(settings,context)$events
+  dispositions<-NULL
   for(i in seq_along(context$items)) {
     item<-context$items[[i]]
     events<-Filter(function(x)identical(x$item_id,item$id),history)
     context$items[[i]]$latest<-if(length(events))events[[length(events)]]
+    # An AI finding keeps its key when other approvals change the review scope;
+    # its recorded disposition is carried forward instead of asked again.
+    if(identical(item$family,"ai_blocked") && !length(events)) {
+      if(is.null(dispositions))dispositions<-srma_qc_ai_dispositions(settings,project_id)
+      d<-dispositions[[web_b2_nr_one(item$ai_finding_key)]]
+      if(is.list(d))context$items[[i]]$carried<-d[c("decision","reason","actor","at")]
+    }
     if(item$id %in% context$dashboard_ids)
       context$items[[i]]$working_draft<-web_qc_review_draft(settings,context,item$id,actor)
   }

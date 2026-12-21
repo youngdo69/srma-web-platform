@@ -199,6 +199,25 @@ local({
   stopifnot(det$checks[[1]]$rule_id %in% unlist(srma_qc_submission_evaluate(x,det,approved_snap,d(k),"v-qc")$blockers))
 })
 cat("PASS: the PM can dispose of AI BLOCKED findings; deterministic findings stay blocking\n")
+# A disposition is carried forward when other approvals change the review scope.
+local({
+  item<-srma_qc_ai_blocked_items(qc,"v-qc")[[1]]
+  root<-tempfile("disp-");dir.create(root)
+  settings<-list(data_root=normalizePath(root,winslash="/"))
+  srma_qc_ai_disposition_write(settings,"p1",item,list(id="e1",decision="CONFIRM",text="",actor="pm",at="t1"),"Accepted.")
+  ctx<-list(items=list(c(item,list(id="new-scope-id")),c(srma_qc_ai_blocked_items(qc,"v-qc")[[2]],list(id="other"))),
+    dashboard_ids=c("new-scope-id","other"),binding=list(),scope="s",reused=list(),drafts=list(),
+    decision_package=list(),pending_approvals=list())
+  saved<-mget(c("web_qc_confirmation_context","web_qc_confirmation_log","web_qc_review_draft"),envir=globalenv())
+  on.exit(list2env(saved,envir=globalenv()))
+  assign("web_qc_confirmation_context",function(...)ctx,envir=globalenv())
+  assign("web_qc_confirmation_log",function(...)list(events=list()),envir=globalenv())
+  assign("web_qc_review_draft",function(...)NULL,envir=globalenv())
+  v<-web_qc_confirmation_view(NULL,settings,"pm","p1","v1")
+  stopifnot(identical(v$items[[1]]$carried$decision,"CONFIRM"),identical(v$items[[1]]$carried$reason,"Accepted."),
+    is.null(v$items[[1]]$latest),is.null(v$items[[2]]$carried))
+})
+cat("PASS: AI dispositions are carried forward into the review list\n")
 local({
   gap<-qc; gap$status<-"NOT_ASSESSED"
   gap$ai$checks<-list(srma_qc_issue("C03","NOT_ASSESSED","Secondary outcome data for dropout are unavailable."))

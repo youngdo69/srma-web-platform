@@ -3024,6 +3024,10 @@
 },
 "patterns": [
 [
+"Earlier decision carried forward · (.+)",
+"이전 결정 이어받음 · $1"
+],
+[
 "(\\d+) saved review items · all resolved",
 "$1개 검토 항목 저장됨 · 모두 해결됨"
 ],
