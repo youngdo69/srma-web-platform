@@ -22,7 +22,7 @@
     "web/R/manuscript_revision.R": "e517e2d04ef8e6dc7ecde7361f0b635232bcc144723bc159bf19046b69be9327",
     "web/R/statistical_methods.R": "b17cd9ab3913c70bea87c4d33657b12bd2b089de730e95163ee1d53992bfc9e1",
     "web/adapter/manuscript.R": "b6c11c0801009e3d4c0fc3206e639cb68b0a73617d55f08a160df91d1968c41f",
-    "web/ui/manuscript.R": "c938fe2b23419672c159d55cb48d4482a11aa226ff898c86834498f48e5b65b7"
+    "web/ui/manuscript.R": "1f5f8217fd79de49ad4205304eb81ee2a9975ab6d75d8bf01990125368aee9f4"
   },
   "patch_label": "RC28.25.9BCD.6_UNIVERSAL_SCIENTIFIC_QC",
   "description": "9BCD.6: policy-locked, source-bound Scientific QC with simple Final QC and clickable Results artifacts."

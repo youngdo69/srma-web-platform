@@ -51,4 +51,10 @@ pat <- Filter(function(p) grepl("raw value as reported", p[[1]], fixed = TRUE), 
 ko <- sub(paste0("^", pat[[1]], "$"), gsub("\\$([0-9])", "\\\\\\1", pat[[2]]), msg, perl = TRUE)
 stopifnot(identical(ko, "Beshir 2019 (Incident TB)의 DERIVED 값에 보고된 원래 값과 변환 규칙을 입력하세요."))
 stopifnot(grepl("web_b2_row_label(row)", paste(readLines("web/adapter/evidence.R", warn = FALSE), collapse = "\n"), fixed = TRUE))
+# The Manuscript page moves an analysis version (selected right after the
+# analysis) to the study-data version it analysed, as it does for networks.
+ms <- paste(readLines("web/ui/manuscript.R", warn = FALSE), collapse = "\n")
+mv <- regmatches(ms, regexpr("manuscript_move_to_evidence<-function\\(\\) \\{[\\s\\S]*?\\n \\}", ms, perl = TRUE))
+stopifnot(length(mv) == 1L, grepl('request("nma_view"', mv, fixed = TRUE), grepl('request("analysis_view"', mv, fixed = TRUE),
+  grepl("updateSelectInput(session,\"version\",selected=ev)", mv, fixed = TRUE))
 cat("single_group_web: PASS\n")
