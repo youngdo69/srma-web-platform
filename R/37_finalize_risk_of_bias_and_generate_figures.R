@@ -15,6 +15,7 @@
 # Separate figures are created for:
 #   - RoB 2 (2019) randomized trials
 #   - ROBINS-I (2016) non-randomized studies
+#   - Hoy et al. (2012) prevalence studies (single-group proportions)
 #
 # MANUAL COUNT INPUT IS NOT USED.
 # Figures are derived from final author judgements only.
@@ -146,6 +147,11 @@ robins_final_file <- file.path(
   "robins_i_final.csv"
 )
 
+prevalence_final_file <- file.path(
+  rob_dir,
+  "prevalence_rob_final.csv"
+)
+
 author_workbook <- file.path(
   rob_dir,
   "risk_of_bias_author_editable.xlsx"
@@ -219,7 +225,28 @@ canonicalize_judgement <- function(
     x
   )
 
-  if (tool == "RoB 2") {
+  if (tool == "Hoy prevalence") {
+
+    out <- dplyr::case_when(
+      x_lower %in% c(
+        "low",
+        "low risk",
+        "low risk of bias"
+      ) ~ "Low",
+      x_lower %in% c(
+        "moderate",
+        "moderate risk",
+        "moderate risk of bias"
+      ) ~ "Moderate",
+      x_lower %in% c(
+        "high",
+        "high risk",
+        "high risk of bias"
+      ) ~ "High",
+      TRUE ~ NA_character_
+    )
+
+  } else if (tool == "RoB 2") {
 
     out <- dplyr::case_when(
       x_lower %in% c(
@@ -498,6 +525,22 @@ robins_domains <- tibble::tribble(
   "Overall", "Overall", "Overall risk of bias"
 )
 
+# Hoy et al. 2012 (items 1-4 external validity, 5-10 internal validity).
+hoy_domains <- tibble::tribble(
+  ~domain_id, ~domain_short, ~domain_full,
+  "D1", "D1", "Representativeness of the target population",
+  "D2", "D2", "Sampling frame",
+  "D3", "D3", "Random selection or census",
+  "D4", "D4", "Non-response bias",
+  "D5", "D5", "Data collected directly from subjects",
+  "D6", "D6", "Acceptable case definition",
+  "D7", "D7", "Reliable and valid measurement",
+  "D8", "D8", "Same mode of data collection",
+  "D9", "D9", "Appropriate prevalence period",
+  "D10", "D10", "Appropriate numerator and denominator",
+  "Overall", "Overall", "Overall risk of bias"
+)
+
 
 # ============================================================
 # 5. Import and finalize author-reviewed judgements
@@ -711,6 +754,11 @@ import_and_finalize_author_workbook <- function(
           rob_tool,
           fixed = TRUE
         ) ~ "ROBINS-I",
+        grepl(
+          "Hoy prevalence",
+          rob_tool,
+          fixed = TRUE
+        ) ~ "Hoy prevalence",
         TRUE ~ NA_character_
       )
     ) |>
@@ -729,6 +777,11 @@ import_and_finalize_author_workbook <- function(
           rob_tool,
           fixed = TRUE
         ) ~ "ROBINS-I",
+        grepl(
+          "Hoy prevalence",
+          rob_tool,
+          fixed = TRUE
+        ) ~ "Hoy prevalence",
         TRUE ~ NA_character_
       ),
       judgement = purrr::map2_chr(
@@ -855,6 +908,14 @@ if (file.exists(author_workbook)) {
     )
   }
 
+  if (file.exists(prevalence_final_file)) {
+
+    final_parts[[length(final_parts) + 1L]] <- standardize_final_csv(
+      prevalence_final_file,
+      "Hoy prevalence"
+    )
+  }
+
   if (length(final_parts) == 0L) {
     stop(
       paste0(
@@ -887,6 +948,19 @@ robins_final_export <- final_data |>
   dplyr::filter(
     rob_tool == "ROBINS-I"
   )
+
+prevalence_final_export <- final_data |>
+  dplyr::filter(
+    rob_tool == "Hoy prevalence"
+  )
+
+if (nrow(prevalence_final_export) > 0L) {
+  readr::write_csv(
+    prevalence_final_export,
+    prevalence_final_file,
+    na = ""
+  )
+}
 
 if (nrow(rob2_final_export) > 0L) {
   readr::write_csv(
@@ -1055,6 +1129,12 @@ robins_data <- validate_tool_domains(
   robins_domains
 )
 
+prevalence_data <- validate_tool_domains(
+  final_data,
+  "Hoy prevalence",
+  hoy_domains
+)
+
 
 # ============================================================
 # 7. Add publication study labels
@@ -1119,6 +1199,18 @@ robins_symbols <- c(
   "Serious" = "!",
   "Critical" = "×",
   "No information" = "?"
+)
+
+prevalence_palette <- c(
+  "Low" = "#19B51E",
+  "Moderate" = "#F2E312",
+  "High" = "#D62728"
+)
+
+prevalence_symbols <- c(
+  "Low" = "+",
+  "Moderate" = "!",
+  "High" = "×"
 )
 
 
@@ -1645,6 +1737,86 @@ if (nrow(robins_data) > 0L) {
 
 
 # ============================================================
+# 14b. Generate prevalence-study (Hoy 2012) figures
+# ============================================================
+
+prevalence_outputs <- NULL
+
+if (nrow(prevalence_data) > 0L) {
+
+  p_prev_traffic <- make_traffic_plot(
+    final_data,
+    "Hoy prevalence",
+    hoy_domains,
+    prevalence_palette,
+    prevalence_symbols
+  )
+
+  p_prev_summary <- make_summary_plot(
+    final_data,
+    "Hoy prevalence",
+    hoy_domains,
+    prevalence_palette,
+    c(
+      "Low",
+      "Moderate",
+      "High"
+    )
+  )
+
+  p_prev_key <- make_domain_key_plot(
+    hoy_domains
+  )
+
+  n_prev <- dplyr::n_distinct(
+    prevalence_data$screening_id
+  )
+
+  traffic_height <- max(
+    3.9,
+    2.0 + n_prev * 0.42
+  )
+
+  prev_combined <- (
+    p_prev_traffic /
+      p_prev_key /
+      p_prev_summary
+  ) +
+    patchwork::plot_layout(
+      heights = c(
+        3.5,
+        2.2,
+        2.4
+      )
+    ) +
+    patchwork::plot_annotation(
+      tag_levels = "A"
+    )
+
+  prevalence_outputs <- list(
+    combined = save_plot_pair(
+      prev_combined,
+      "prevalence_rob_traffic_light_and_summary",
+      width = 9.2,
+      height = traffic_height + 4.8
+    ),
+    traffic = save_plot_pair(
+      p_prev_traffic,
+      "prevalence_rob_traffic_light",
+      width = 9.0,
+      height = traffic_height
+    ),
+    summary = save_plot_pair(
+      p_prev_summary,
+      "prevalence_rob_summary",
+      width = 9.2,
+      height = 5.6
+    )
+  )
+}
+
+
+# ============================================================
 # 15. Validation report
 # ============================================================
 
@@ -1665,6 +1837,14 @@ report_lines <- c(
     dplyr::n_distinct(
       final_data$screening_id[
         final_data$rob_tool == "ROBINS-I"
+      ]
+    )
+  ),
+  paste0(
+    "Hoy prevalence studies: ",
+    dplyr::n_distinct(
+      final_data$screening_id[
+        final_data$rob_tool == "Hoy prevalence"
       ]
     )
   ),
@@ -1689,6 +1869,9 @@ report_lines <- c(
   ),
   normalize_slash(
     robins_final_file
+  ),
+  normalize_slash(
+    prevalence_final_file
   ),
   "",
   "FIGURE OUTPUT DIRECTORY",

@@ -4,6 +4,20 @@ web_stat_text <- function(x) {
   trimws(as.character(x))
 }
 
+# "RCT" -> "randomized trials", "Observational" -> "observational studies";
+# any other design label is kept as written ("studies of <label> design").
+web_stat_design_phrase <- function(design) {
+  d<-web_stat_text(design)
+  key<-gsub("[^a-z]","",tolower(d))
+  if(key %in% c("rct","randomized","randomised","randomizedcontrolledtrial","randomisedcontrolledtrial"))return("randomized trials")
+  if(key %in% c("observational","observationalstudy","observationalstudies"))return("observational studies")
+  if(!nzchar(d))"studies" else paste0("studies of ",d," design")
+}
+# A timepoint label that already starts with "at" is not given a second one.
+web_stat_timepoint_phrase <- function(timepoint) {
+  t<-web_stat_text(timepoint)
+  if(grepl("^at[[:space:]]",t,ignore.case=TRUE))paste0("at",substring(t,3L)) else paste0("at ",t)
+}
 web_stat_hash <- function(x)grepl("^[0-9a-f]{64}$",web_stat_text(x))
 
 web_stat_registry_report <- function(con,settings,actor,project_id,x,evidence,profiles,protocol,ids) {
@@ -39,6 +53,8 @@ web_stat_draft_source <- function(con,settings,actor,project_id,x,evidence,versi
   eff<-web_protocol_effective(con,settings,actor,project_id,id)
   if(identical(eff$origin,"AMENDMENT")) {
     config$protocol<-eff$protocol
+    # Reported in Methods: a retrospective amendment did not prespecify settings.
+    config$protocol$.retrospective_amendment<-isTRUE(eff$amendment$retrospective)
     gate<-list(version=id,approval_version=id,sha256=sha,approval_ids=list(eff$amendment$id))
   } else if(is.null(gate) || !is.list(config$protocol) || !length(config$protocol) ||
      !identical(config,web_edit_configuration(con,settings,actor,project_id,gate$approval_version)))
@@ -152,14 +168,19 @@ web_stat_report <- function(x,evidence,profiles,protocol,verified_analyses=chara
       model=z$model_name,tau=z$tau2_method,ci_method=z$inference_test,ci_level=p$methods$confidence,
       effect_direction=config$effect_direction,reference_group=config$reference_group,
       software=r$R,metafor=r$packages$metafor)
-    required(fields,id)
     study<-r$study_effects
     types<-unique(vapply(study,function(row)web_stat_text(row$meta_input_type),character(1)))
+    # A single-group proportion has no comparison, so no effect direction or
+    # reference group is asked for or reported.
+    proportion<-identical(types,"raw_proportion") && identical(z$effect_measure,"PROP")
+    if(proportion)fields[c("effect_direction","reference_group")]<-NULL
+    required(fields,id)
     direction_ok<-length(types)>0L && all(types %in% c("raw_dichotomous","raw_continuous")) &&
       identical(config$effect_direction,"INTERVENTION_VS_COMPARATOR")
     if(identical(types,"reported_effect"))direction_ok<-length(study)>0L && all(vapply(study,function(row)
       nzchar(web_stat_text(row$effect_direction)) && identical(row$effect_direction,config$effect_direction) &&
       nzchar(web_stat_text(row$reference_group)) && identical(row$reference_group,config$reference_group),logical(1)))
+    if(proportion)direction_ok<-TRUE
     if(!direction_ok)gap(id,"effect_direction_execution")
     if(!identical(z$effect_measure,p$effect_measure) || !identical(z$model_name,p$methods$model) ||
        !identical(z$tau2_method,p$methods$estimator) || !identical(z$inference_test,p$methods$inference))
@@ -169,8 +190,11 @@ web_stat_report <- function(x,evidence,profiles,protocol,verified_analyses=chara
     if(direction_ok && all(vapply(fields,function(v)nzchar(web_stat_text(v)),logical(1)))) {
       direction<-if(identical(config$effect_direction,"INTERVENTION_VS_COMPARATOR"))"intervention versus comparator" else
         config$effect_direction
-      add(id,"design_effect",paste0("For ",p$outcome," (",p$definition,") at ",p$timepoint,
-        ", studies of ",p$design," in ",p$population," contributed ",tolower(p$estimate_basis),
+      add(id,"design_effect",if(proportion) paste0("For ",p$outcome," (",p$definition,") ",web_stat_timepoint_phrase(p$timepoint),
+        ", ",web_stat_design_phrase(p$design)," in ",p$population," contributed the number of participants with the outcome",
+        " and the number assessed. Proportions were pooled on the logit scale and back-transformed to percentages.")
+        else paste0("For ",p$outcome," (",p$definition,") ",web_stat_timepoint_phrase(p$timepoint),
+        ", ",web_stat_design_phrase(p$design)," in ",p$population," contributed ",tolower(p$estimate_basis),
         " estimates as ",z$effect_measure,". The effect direction was ",direction,
         " with ",config$reference_group," as the reference group."),proof)
       add(id,"model_ci",paste0(z$model_name," models estimated between-study variance using ",z$tau2_method,
@@ -184,7 +208,9 @@ web_stat_report <- function(x,evidence,profiles,protocol,verified_analyses=chara
     alpha<-if(is.list(significance))significance$alpha
     if(!is.numeric(alpha) || length(alpha)!=1L || !is.finite(alpha) || alpha<=0 || alpha>=1 ||
        !identical(significance$sidedness,"TWO_SIDED"))gap(id,"significance") else
-      add(id,"significance",paste0("The protocol prespecified a two-sided significance level of ",alpha,"."),proof)
+      add(id,"significance",if(isTRUE(protocol$.retrospective_amendment))
+        paste0("The protocol amendment, documented retrospectively, specified a two-sided significance level of ",alpha,".") else
+        paste0("The protocol prespecified a two-sided significance level of ",alpha,"."),proof)
     if(all(vapply(list(z$tau2,z$i2,z$q,z$q_df,z$q_p_value),number,logical(1))))
       add(id,"heterogeneity","Heterogeneity was assessed using Cochran's Q, I², and τ².",proof)
     read_field<-function(k)vapply(study,function(row)if(number(row[[k]]))as.numeric(row[[k]]) else NA_real_,numeric(1))
@@ -200,6 +226,17 @@ web_stat_report <- function(x,evidence,profiles,protocol,verified_analyses=chara
     if("raw_dichotomous" %in% types) {
       if(!identical(p$methods$binary_correction,web_c1_methods()$binary_correction))gap(id,"sparse_data_policy") else
         add(id,"sparse_data","For arm-level binary data, 0.5 was added to the cells of tables containing a zero cell. Double-zero studies were retained at the effect-size preparation step.",proof)
+    }
+    if(proportion) {
+      if(!identical(p$methods$binary_correction,web_c1_methods()$binary_correction))gap(id,"sparse_data_policy") else
+        add(id,"sparse_data",{
+          count<-function(k)vapply(study,function(row)suppressWarnings(as.numeric(web_stat_text(row[[k]]))),numeric(1))
+          ev<-count("intervention_events");n<-count("intervention_total")
+          # Say whether the rule was used: with no 0% or 100% study it was not applied.
+          if(length(ev) && all(is.finite(ev) & is.finite(n)) && !any(ev==0 | ev==n))
+            "No study had zero events or events in every participant, so no continuity correction was applied." else
+            "For studies in which no participant or every participant had the outcome, 0.5 was added to the event and non-event counts before the logit transformation."
+        },proof)
     }
     if(p$role %in% c("SUBGROUP","SENSITIVITY","EXPLORATORY")) {
       parent<-s$analyses[[web_stat_text(p$parent_version)]]

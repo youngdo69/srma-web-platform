@@ -125,6 +125,33 @@ slugify <- function(x) {
 
 normalize_key <- function(x) slugify(x)
 
+# Folder name for one analysis group (Windows MAX_PATH, 260 characters).
+# A long label keeps a readable prefix plus a stable hash of the full slug,
+# so distinct groups stay distinct. At most 48 characters, as in R/26-R/28,
+# and shorter when the output folder itself is deep (max_len); a very small
+# budget leaves the hash alone.
+group_dir_component <- function(x, max_len = 48L) {
+  x <- slugify(x)
+  max_len <- max(8L, as.integer(max_len))
+  long <- !is.na(x) & nchar(x) > max_len
+  if (any(long)) {
+    hash <- substr(vapply(x[long], digest::digest, character(1), algo = "md5", serialize = FALSE), 1L, 8L)
+    x[long] <- if (max_len >= 17L) {
+      paste0(sub("[_.-]+$", "", substr(x[long], 1L, max_len - 9L)), "_", hash)
+    } else {
+      hash
+    }
+  }
+  x
+}
+
+# Room left for the group folder name under output_root, so that the longest
+# file R/28B writes there still fits in 259 characters.
+group_dir_budget <- function(root, longest_file = "study_effects_for_exploratory_diagnostics.csv") {
+  root <- normalizePath(root, winslash = "/", mustWork = FALSE)
+  as.integer(min(48L, 259L - nchar(root) - 2L - nchar(longest_file)))
+}
+
 normalize_name <- function(x) {
   tolower(gsub("[^a-z0-9]", "", as.character(x)))
 }
@@ -223,10 +250,17 @@ normalize_measure <- function(x, default = "GENERIC") {
     "STANDARDIZED MEAN DIFFERENCE" = "SMD",
     "STANDARDISED MEAN DIFFERENCE" = "SMD",
     "RISK DIFFERENCE" = "RD",
-    "RATIO OF MEANS" = "ROM"
+    "RATIO OF MEANS" = "ROM",
+    # Single-group proportion (same aliases as R/26-R/28).
+    "PLO" = "PROP",
+    "PROPORTION" = "PROP",
+    "SINGLE PROPORTION" = "PROP",
+    "PREVALENCE" = "PROP",
+    "CUMULATIVE INCIDENCE" = "PROP",
+    "INCIDENCE PROPORTION" = "PROP"
   )
   if (value %in% names(aliases)) value <- aliases[[value]]
-  if (!value %in% c("RR", "OR", "HR", "IRR", "ROM", "MD", "SMD", "RD", "GENERIC")) {
+  if (!value %in% c("RR", "OR", "HR", "IRR", "ROM", "MD", "SMD", "RD", "PROP", "GENERIC")) {
     value <- "GENERIC"
   }
   value
@@ -238,10 +272,19 @@ ratio_measure <- function(measure) {
 
 null_value <- function(measure) if (ratio_measure(measure)) 1 else 0
 
+# Single-group proportions are analysed on the logit scale.
+proportion_measure <- function(measure) identical(normalize_measure(measure), "PROP")
+
 analysis_to_display <- function(yi, vi, measure, level = 0.95) {
   z <- stats::qnorm(1 - (1 - level) / 2)
   se <- sqrt(vi)
-  if (ratio_measure(measure)) {
+  if (proportion_measure(measure)) {
+    tibble::tibble(
+      display_effect = stats::plogis(yi),
+      display_lower = stats::plogis(yi - z * se),
+      display_upper = stats::plogis(yi + z * se)
+    )
+  } else if (ratio_measure(measure)) {
     tibble::tibble(
       display_effect = exp(yi),
       display_lower = exp(yi - z * se),
@@ -960,7 +1003,11 @@ fit_random_effects <- function(yi, vi) {
 
 canonical_center_on_analysis_scale <- function(summary_info, effects) {
   if (!is.na(summary_info$effect)) {
-    if (ratio_measure(summary_info$measure)) {
+    if (proportion_measure(summary_info$measure)) {
+      if (summary_info$effect > 0 && summary_info$effect < 1) {
+        return(list(value = stats::qlogis(summary_info$effect), source = "R27_CANONICAL_POOLED"))
+      }
+    } else if (ratio_measure(summary_info$measure)) {
       if (summary_info$effect > 0) {
         return(list(value = log(summary_info$effect), source = "R27_CANONICAL_POOLED"))
       }
@@ -1018,6 +1065,21 @@ run_funnel <- function(effects, summary_info, group_dir, analysis_group) {
 run_egger <- function(effects, group_dir) {
   output_file <- file.path(group_dir, "egger_test.csv")
   k <- nrow(effects)
+  # For a single-group proportion the logit and its standard error are
+  # correlated by construction, so funnel asymmetry tests such as Egger's
+  # regression give spurious signals; small-study effects are not tested.
+  if (k > 0L && proportion_measure(effects$measure[[1]])) {
+    result <- tibble::tibble(
+      k = k, status = "NOT_APPLICABLE", intercept_or_bias_estimate = NA_real_,
+      statistic = NA_real_, p_value = NA_real_, standard_min_k = publication_bias_min_k,
+      interpretation = paste0(
+        "Not performed: Egger's regression is not valid for single-group proportions ",
+        "(the logit proportion and its standard error are correlated by construction)."
+      )
+    )
+    readr::write_csv(result, output_file, na = "")
+    return(result)
+  }
   if (k < 3L) {
     result <- tibble::tibble(
       k = k, status = "NOT_ESTIMABLE", intercept_or_bias_estimate = NA_real_,
@@ -1390,7 +1452,7 @@ workbook_payload <- list()
 for (i in seq_len(nrow(execution_summary))) {
   analysis_group <- execution_summary$analysis_group[[i]]
   group_key <- execution_summary$group_key[[i]]
-  group_dir <- file.path(output_root, slugify(analysis_group))
+  group_dir <- file.path(output_root, group_dir_component(analysis_group, group_dir_budget(output_root)))
   dir.create(group_dir, recursive = TRUE, showWarnings = FALSE)
 
   cat("------------------------------------------------------------\n",

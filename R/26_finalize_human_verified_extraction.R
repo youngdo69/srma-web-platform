@@ -287,6 +287,18 @@ normalize_effect_measure <- function(x) {
       "STANDARDISEDMEANDIFFERENCE"
     ) ~ "SMD",
 
+    # Single-group proportion; same aliases as R/27. "PR" is not accepted
+    # (it also means prevalence ratio).
+    y %in% c(
+      "PROP",
+      "PLO",
+      "PROPORTION",
+      "SINGLEPROPORTION",
+      "PREVALENCE",
+      "CUMULATIVEINCIDENCE",
+      "INCIDENCEPROPORTION"
+    ) ~ "PROP",
+
     TRUE ~ NA_character_
   )
 
@@ -302,6 +314,12 @@ normalize_data_type <- function(x) {
       y,
       "reported.*effect|effect.*estimate"
     ) ~ "reported_effect",
+
+    # Events and total of one group (prevalence or cumulative incidence).
+    stringr::str_detect(
+      y,
+      "^proportion$|single.?(group|arm).*proportion|^prevalence$"
+    ) ~ "proportion",
 
     stringr::str_detect(
       y,
@@ -330,7 +348,7 @@ infer_design_class <- function(x) {
 
     stringr::str_detect(
       y,
-      "observational|retrospective|prospective cohort|cohort|case.control|case-control|propensity|registry"
+      "observational|retrospective|prospective cohort|cohort|case.control|case-control|propensity|registry|cross.?sectional|\\bsurvey\\b"
     ) ~ "Observational",
 
     is.na(y) ~ NA_character_,
@@ -923,6 +941,15 @@ for (i in seq_len(nrow(approved))) {
     approved$final_effect_measure[[i]] <- "RR"
     approved$effect_measure_source[[i]] <- "default_RR_for_raw_dichotomous"
   }
+
+  # A single-group proportion has exactly one measure.
+  if (
+    data_type_i == "proportion" &&
+      measure_i == ""
+  ) {
+    approved$final_effect_measure[[i]] <- "PROP"
+    approved$effect_measure_source[[i]] <- "default_PROP_for_single_group_proportion"
+  }
 }
 
 
@@ -1270,10 +1297,67 @@ for (i in seq_len(nrow(approved))) {
   }
 
   if (
+    dt == "proportion"
+  ) {
+
+    x_event <- safe_numeric(
+      approved$final_intervention_events[[i]]
+    )
+
+    n_total <- safe_numeric(
+      approved$final_intervention_total[[i]]
+    )
+
+    # A proportion row describes ONE group: comparator values would mean a
+    # two-group result was mislabelled.
+    comparator_present <- any(
+      vapply(
+        c(
+          "final_comparator_events",
+          "final_comparator_total"
+        ),
+        function(field) {
+          field %in% names(approved) &&
+            !is.na(clean_text(approved[[field]][[i]]))
+        },
+        logical(1)
+      )
+    )
+
+    valid_counts <- (
+      !comparator_present &&
+        length(x_event) == 1L &&
+        length(n_total) == 1L &&
+        is.finite(x_event) &&
+        is.finite(n_total) &&
+        x_event >= 0 &&
+        n_total > 0 &&
+        x_event <= n_total
+    )
+
+    if (!valid_counts) {
+      approved$input_validation_status[[i]] <- "FAIL"
+      approved$input_validation_note[[i]] <- paste0(
+        "Invalid single-group event count/denominator for ",
+        approved$screening_id[[i]]
+      )
+    } else if (!identical(measure, "PROP")) {
+      approved$input_validation_status[[i]] <- "FAIL"
+      approved$input_validation_note[[i]] <- paste0(
+        "Single-group proportion rows require the proportion measure, not: ",
+        measure
+      )
+    } else {
+      approved$meta_input_type[[i]] <- "raw_proportion"
+    }
+  }
+
+  if (
     !dt %in% c(
       "dichotomous",
       "reported_effect",
-      "continuous"
+      "continuous",
+      "proportion"
     )
   ) {
     approved$input_validation_status[[i]] <- "FAIL"

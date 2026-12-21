@@ -50,6 +50,33 @@ bad$source$analyses$a$result$study_effects<-lapply(a$result$study_effects,functi
   r$meta_input_type<-"reported_effect";r
 })
 stopifnot("a/effect_direction_execution" %in% unlist(pairwise(bad)$gaps))
+# Single-group proportions: no effect direction or reference group is needed
+# or reported; the logit scale and the 0.5 correction are described for one group.
+prop<-x
+prop$source$analyses$a$result$summary$effect_measure<-"PROP"
+prop$source$analyses$a$plan$effect_measure<-"PROP"
+prop$source$analyses$a$result$plan_sha256<-web_c1_hash(prop$source$analyses$a$plan)
+prop$source$analyses$a$result$study_effects<-lapply(a$result$study_effects,function(r) {
+  r$meta_input_type<-"raw_proportion";r
+})
+prop_protocol<-protocol;prop_protocol$statistical_methods$analyses<-list()
+prop_report<-pairwise(prop,prop_protocol)
+prop_text<-web_stat_methods_prose(prop_report)
+stopifnot(identical(prop_report$status,"PASS"),grepl("logit scale",prop_text,fixed=TRUE),
+  grepl("no participant or every participant",prop_text,fixed=TRUE),
+  !grepl("reference group|effect direction|arm-level",prop_text),
+  !any(grepl("effect_direction|reference_group",unlist(prop_report$gaps))))
+# With no 0% or 100% study the continuity rule is reported as not applied.
+prop2<-prop;prop2$source$analyses$a$result$study_effects<-lapply(prop$source$analyses$a$result$study_effects,function(r) {
+  r$intervention_events<-"5";r$intervention_total<-"20";r})
+prop2_text<-web_stat_methods_prose(pairwise(prop2,prop_protocol))
+stopifnot(grepl("No study had zero events or events in every participant, so no continuity correction was applied.",prop2_text,fixed=TRUE),
+  !grepl("no participant or every participant",prop2_text,fixed=TRUE))
+# The plan screen describes the same stored settings for one group when the measure is PROP.
+analysis_ui<-paste(readLines("web/ui/analysis.R",warn=FALSE),collapse="\n")
+stopifnot(grepl('identical(as.character(measure),"PROP")',analysis_ui,fixed=TRUE),
+  grepl("proportions are pooled on the logit scale and back-transformed to percentages",analysis_ui,fixed=TRUE),
+  grepl('pooled_effect="Pooled proportion (%)"',analysis_ui,fixed=TRUE),grepl('keys!="p_value"',analysis_ui,fixed=TRUE))
 
 extra<-x
 extra$source$analyses$a$plan$exploratory<-TRUE

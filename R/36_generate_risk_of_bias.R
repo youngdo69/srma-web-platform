@@ -14,6 +14,10 @@
 #
 # Non-randomized intervention studies:
 #   ROBINS-I original 2016 framework
+# Studies whose synthesized result is a single-group proportion
+# (prevalence/cumulative incidence):
+#   Hoy et al. 2012 risk-of-bias tool for prevalence studies
+#   (J Clin Epidemiol 2012;65:934-9)
 #
 # CRITICAL TOOLKIT REQUIREMENTS
 # ------------------------------------------------------------
@@ -745,6 +749,19 @@ candidate_tables <- lapply(
       )
     )
 
+    # Kind of synthesized result: a single-group proportion is assessed
+    # with the prevalence tool whatever the study design label says.
+    kind_cols <- intersect(
+      c(
+        "meta_input_type",
+        "final_data_type",
+        "data_type",
+        "final_effect_measure",
+        "effect_measure"
+      ),
+      names(df)
+    )
+
     if (
       is.na(screening_col) ||
       is.na(role_col)
@@ -768,6 +785,22 @@ candidate_tables <- lapply(
         } else {
           as.character(
             .data[[design_col]]
+          )
+        },
+        .proportion_result = if (
+          length(kind_cols) == 0L
+        ) {
+          FALSE
+        } else {
+          apply(
+            as.data.frame(
+              lapply(
+                df[kind_cols],
+                function(v) tolower(trimws(as.character(v)))
+              )
+            ),
+            1L,
+            function(v) any(v %in% c("raw_proportion", "proportion", "prop"))
           )
         }
       )
@@ -940,9 +973,19 @@ study_metadata <- meta_pool |>
       ),
       collapse = "; "
     ),
-    discovered_design = infer_design_class(
-      .study_design
-    ),
+    # Every synthesized result of the study is a single-group proportion.
+    discovered_design = if (
+      # Columns are normalized to character before pooling.
+      all(
+        toupper(as.character(.proportion_result)) %in% "TRUE"
+      )
+    ) {
+      "PREVALENCE"
+    } else {
+      infer_design_class(
+        .study_design
+      )
+    },
     source_files = paste(
       unique(
         .source_file
@@ -1063,6 +1106,7 @@ manifest <- study_metadata |>
     rob_tool = dplyr::case_when(
       discovered_design == "RCT" ~ "RoB 2 (2019)",
       discovered_design == "NRSI" ~ "ROBINS-I (2016)",
+      discovered_design == "PREVALENCE" ~ "Hoy prevalence (2012)",
       TRUE ~ "USER REQUIRED"
     ),
     pdf_status = dplyr::if_else(
@@ -1103,6 +1147,7 @@ readr::write_csv(
 # Provisional domain judgements:
 #   RoB 2: Low / Some concerns / High
 #   ROBINS-I: Low / Moderate / Serious / Critical / No information
+#   Hoy prevalence: items Low / High; overall Low / Moderate / High
 # ============================================================
 
 rob2_questions <- tibble::tribble(
@@ -1165,6 +1210,23 @@ robins_questions <- tibble::tribble(
 )
 
 
+# Hoy et al. 2012: ten items, each one domain (items 1-4 external validity,
+# 5-10 internal validity), plus a summary judgement.
+hoy_questions <- tibble::tribble(
+  ~domain_id, ~domain, ~question_id, ~signalling_question,
+  "D1", "Representativeness of the target population", "1.1", "Was the study's target population a close representation of the population the review addresses in relation to relevant variables?",
+  "D2", "Sampling frame", "2.1", "Was the sampling frame a true or close representation of the target population?",
+  "D3", "Random selection or census", "3.1", "Was some form of random selection used to select the sample, or was a census undertaken?",
+  "D4", "Non-response bias", "4.1", "Was the likelihood of non-response bias minimal?",
+  "D5", "Data collected directly from subjects", "5.1", "Were data collected directly from the subjects (as opposed to a proxy)?",
+  "D6", "Acceptable case definition", "6.1", "Was an acceptable case definition used in the study?",
+  "D7", "Reliable and valid measurement", "7.1", "Was the study instrument that measured the parameter of interest shown to have reliability and validity (if necessary)?",
+  "D8", "Same mode of data collection", "8.1", "Was the same mode of data collection used for all subjects?",
+  "D9", "Appropriate prevalence period", "9.1", "Was the length of the shortest prevalence period for the parameter of interest appropriate?",
+  "D10", "Appropriate numerator and denominator", "10.1", "Were the numerator(s) and denominator(s) for the parameter of interest appropriate?"
+)
+
+
 # ============================================================
 # 8. Expand manifest to agent signalling-question tasks
 # ============================================================
@@ -1189,6 +1251,10 @@ tasks <- purrr::map_dfr(
       m$study_design_class[[1]] == "NRSI"
     ) {
       robins_questions
+    } else if (
+      m$study_design_class[[1]] == "PREVALENCE"
+    ) {
+      hoy_questions
     } else {
       tibble::tibble()
     }
@@ -1520,6 +1586,18 @@ build_rob_output_schema <- function(
       "Some concerns",
       "High"
     )
+  } else if (
+    grepl(
+      "^Hoy",
+      rob_tool
+    )
+  ) {
+    # Items are Low or High; the summary judgement may also be Moderate.
+    c(
+      "Low",
+      "Moderate",
+      "High"
+    )
   } else {
     c(
       "Low",
@@ -1670,6 +1748,23 @@ build_rob_agent_prompt <- function(
     paste0(
       "Use RoB 2 (2019) result-level logic. Domain and overall provisional ",
       "judgements must be Low, Some concerns, or High. "
+    )
+  } else if (
+    grepl(
+      "^Hoy",
+      tool
+    )
+  ) {
+    paste0(
+      "Use the Hoy et al. 2012 risk-of-bias tool for prevalence studies, applied to ",
+      "the target proportion (prevalence or cumulative incidence) in the review's ",
+      "population. Each item is one domain: answer its question (Y = low risk), then ",
+      "judge the domain Low or High; when the paper gives insufficient information, ",
+      "judge the domain High and say so. Never use Moderate for an item. The overall ",
+      "judgement is Low (further research is very unlikely to change confidence in ",
+      "the estimate), Moderate (further research is likely to have an important ",
+      "impact) or High (further research is very likely to have an important impact), ",
+      "based on the items, not on a count of them. "
     )
   } else {
     paste0(
@@ -2761,6 +2856,7 @@ instructions <- tibble::tibble(
     "Author step",
     "RoB 2 judgement vocabulary",
     "ROBINS-I judgement vocabulary",
+    "Hoy prevalence judgement vocabulary",
     "Missing evidence",
     "Final authority"
   ),
@@ -2770,6 +2866,7 @@ instructions <- tibble::tibble(
     "Author reviews all provisional judgements and may override them with rationale.",
     "Low / Some concerns / High",
     "Low / Moderate / Serious / Critical / No information",
+    "Items: Low / High; overall: Low / Moderate / High",
     "Do not infer unreported methods. Record No information where appropriate.",
     "Author-final judgements are authoritative for manuscript reporting."
   )
@@ -3010,6 +3107,13 @@ report_lines <- c(
     )
   ),
   paste0(
+    "Hoy prevalence studies: ",
+    sum(
+      manifest$study_design_class == "PREVALENCE",
+      na.rm = TRUE
+    )
+  ),
+  paste0(
     "PDF available: ",
     sum(
       manifest$pdf_status == "AVAILABLE"
@@ -3151,6 +3255,16 @@ cat(
   "ROBINS-I studies: ",
   sum(
     manifest$study_design_class == "NRSI",
+    na.rm = TRUE
+  ),
+  "\n",
+  sep = ""
+)
+
+cat(
+  "Hoy prevalence studies: ",
+  sum(
+    manifest$study_design_class == "PREVALENCE",
     na.rm = TRUE
   ),
   "\n",

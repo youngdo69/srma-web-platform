@@ -62,6 +62,7 @@ outcome_data:
   allowed_data_types:
     - dichotomous
     - continuous
+    - proportion
     - time_to_event
     - reported_effect
     - other

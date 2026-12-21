@@ -191,6 +191,24 @@ srma_forest_study_columns <- function(data, measure) {
   type <- srma_forest_input_type(data)
   ratio <- measure %in% c("RR", "OR", "HR")
 
+  # Single-group proportion: events and total of the one analysed group.
+  if (nrow(data) > 0L && identical(measure, "PROP") && all(type == "raw_proportion")) {
+    columns <- data.frame(
+      fp_ev = srma_forest_numeric(data, c("final_intervention_events", "intervention_events")),
+      fp_n = srma_forest_numeric(data, c("final_intervention_total", "intervention_total"))
+    )
+    if (all(is.finite(as.matrix(columns)))) {
+      return(list(
+        data = columns,
+        n.e = NULL,
+        n.c = NULL,
+        leftcols = c("studlab", "fp_ev", "fp_n"),
+        leftlabs = c("Study", "Events", "Total"),
+        attach = NULL
+      ))
+    }
+  }
+
   if (nrow(data) > 0L && all(type == "raw_dichotomous")) {
     columns <- data.frame(
       fp_ev_e = srma_forest_numeric(data, c("final_intervention_events", "intervention_events")),
@@ -237,7 +255,7 @@ srma_forest_study_columns <- function(data, measure) {
 
   # Reported effects, mixed inputs or incomplete arm data: the analysed
   # (log) effect and its standard error.
-  te_label <- if (ratio) paste0("log", measure) else measure
+  te_label <- if (ratio) paste0("log", measure) else if (identical(measure, "PROP")) "logit" else measure
   list(
     data = NULL,
     n.e = NULL,
@@ -272,7 +290,8 @@ srma_publication_forest <- function(
   prediction = TRUE
 ) {
   if (!requireNamespace("meta", quietly = TRUE)) return(FALSE)
-  if (!measure %in% c("RR", "OR", "HR", "RD", "MD", "SMD")) return(FALSE)
+  if (!measure %in% c("RR", "OR", "HR", "RD", "MD", "SMD", "PROP")) return(FALSE)
+  proportion <- identical(measure, "PROP")
 
   ok <- tryCatch({
     cols <- srma_forest_study_columns(data, measure)
@@ -286,17 +305,18 @@ srma_publication_forest <- function(
       n.e = cols$n.e,
       n.c = cols$n.c,
       data = meta_data,
-      sm = measure,
-      common = TRUE,
+      # PLOGIT: meta back-transforms the logit to a proportion for display.
+      sm = if (proportion) "PLOGIT" else measure,
+      common = !proportion,
       random = TRUE,
       method.tau = "REML",
       method.random.ci = "HK",
       prediction = isTRUE(prediction),
       method.predict = "HK",
-      label.e = arm_labels$intervention,
-      label.c = arm_labels$comparator,
-      label.left = paste("Lower with", arm_labels$intervention),
-      label.right = paste("Higher with", arm_labels$intervention)
+      label.e = if (proportion) "" else arm_labels$intervention,
+      label.c = if (proportion) "" else arm_labels$comparator,
+      label.left = if (proportion) "" else paste("Lower with", arm_labels$intervention),
+      label.right = if (proportion) "" else paste("Higher with", arm_labels$intervention)
     ))
 
     canonical_pred <- if (isTRUE(prediction)) {
@@ -326,7 +346,8 @@ srma_publication_forest <- function(
     k <- length(yi)
     measure_label <- c(
       RR = "Risk Ratio", OR = "Odds Ratio", HR = "Hazard Ratio",
-      RD = "Risk Difference", MD = "Mean Difference", SMD = "Std. Mean Difference"
+      RD = "Risk Difference", MD = "Mean Difference", SMD = "Std. Mean Difference",
+      PROP = "Proportion (%)"
     )[[measure]]
     label_width <- max(nchar(c(as.character(study_labels), "Random effects model")))
     width_in <- min(16, max(10, 7.2 + 0.075 * label_width + 0.45 * (length(cols$leftcols) - 1L)))
@@ -342,7 +363,39 @@ srma_publication_forest <- function(
         height = grid::unit(1, "npc") - grid::unit(title_space, "inches"),
         just = "bottom"
       ))
-      meta::forest(
+      if (proportion) {
+        meta::forest(
+          m,
+          leftcols = cols$leftcols,
+          leftlabs = cols$leftlabs,
+          rightcols = c("effect", "ci", "w.random"),
+          rightlabs = c("Proportion (%)", "95%-CI", "Weight"),
+          smlab = measure_label,
+          pscale = 100,
+          ref = NA,
+          # Proportions start at 0%; the upper limit covers every interval.
+          xlim = c(0, min(100, 10 * ceiling(100 * max(
+            stats::plogis(c(m$upper, m$upper.predict)), na.rm = TRUE
+          ) / 10))),
+          addrows.below.overall = 2,
+          text.random = "Random effects model",
+          text.predict = "Prediction interval",
+          col.square = "#F4A6B4",
+          col.square.lines = "#E07A8E",
+          col.diamond.random = "#2BB34A",
+          col.diamond.lines = "black",
+          col.predict = "#D62728",
+          digits = 1,
+          digits.tau2 = 4,
+          digits.pval.Q = 4,
+          print.I2 = TRUE,
+          print.tau2 = TRUE,
+          print.pval.Q = TRUE,
+          print.I2.ci = FALSE,
+          fontsize = 10,
+          new = FALSE
+        )
+      } else meta::forest(
         m,
         leftcols = cols$leftcols,
         leftlabs = cols$leftlabs,

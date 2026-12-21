@@ -1055,7 +1055,7 @@ web_b2_result_inventory <- function(x) {
 # Historical v1 PDF discoveries lack this field and must remain usable without
 # new AI calls. Human numerical verification remains a separate, mandatory gate.
 web_b2_resolve_effect_measure <- function(g, source_row_id="") {
-  measures<-c("RR","OR","HR","RD","MD","SMD")
+  measures<-c("RR","OR","HR","RD","MD","SMD","PROP")
   as_one<-function(v) {
     z<-as.character(v %||b2% "")
     if(length(z)!=1L||is.na(z))return("")
@@ -1107,6 +1107,10 @@ web_b2_resolve_effect_measure <- function(g, source_row_id="") {
       fields=c("intervention_events","intervention_total","comparator_events","comparator_total"))))
     return(list(measure="RR",status="ANALYSIS_CANDIDATE",
       detail="Candidate RR from R/25 raw event counts, NOT PDF-reported. Verify both arms and denominator values before analysis."))
+  if(identical(kind,"proportion")&&any(vapply(raw_rows,has_fields,logical(1),
+      fields=c("intervention_events","intervention_total"))))
+    return(list(measure="PROP",status="ANALYSIS_CANDIDATE",
+      detail="Single-group proportion from R/25 events/total, NOT PDF-reported. Verify the count and denominator before analysis."))
   if(identical(kind,"continuous")&&any(vapply(raw_rows,has_fields,logical(1),
       fields=c("intervention_mean","intervention_sd","intervention_n","comparator_mean","comparator_sd","comparator_n"))))
     return(list(measure="MD",status="ANALYSIS_CANDIDATE",
@@ -1189,7 +1193,7 @@ web_b2_save_human_harmonization <- function(con,settings,actor,project_id,versio
     "Harmonization must cover every Human-selected result exactly once.","VALIDATION_FAILED")
   mappings<-mappings[match(names(groups),mids)]
   allowed_roles<-c("Primary","Secondary","Sensitivity","Exploratory","Narrative only")
-  measures<-c("RR","OR","HR","RD","MD","SMD")
+  measures<-c("RR","OR","HR","RD","MD","SMD","PROP")
   group_study_keys<-character()
   used_source_ids<-character()
   catalog<-web_b2_final_study_catalog(x)
@@ -1225,7 +1229,14 @@ web_b2_save_human_harmonization <- function(con,settings,actor,project_id,versio
       web_assert(a$effect_measure %in% c("RR","OR","RD"),"A binary result needs RR, OR or RD.","USER_ACTION_REQUIRED")
     if(nzchar(a$effect_measure)&&identical(kind,"continuous"))
       web_assert(a$effect_measure %in% c("MD","SMD"),"A continuous result needs MD or SMD.","USER_ACTION_REQUIRED")
+    # One group's events/total has exactly one measure: the proportion.
+    if(nzchar(a$effect_measure)&&identical(kind,"proportion"))
+      web_assert(identical(a$effect_measure,"PROP"),"A single-group result needs the proportion measure.","USER_ACTION_REQUIRED")
+    if(identical(a$effect_measure,"PROP")&&nzchar(kind))
+      web_assert(identical(kind,"proportion"),"The proportion measure is only for single-group results.","USER_ACTION_REQUIRED")
     dt<-tolower(as.character(src$data_type %||b2% ""))
+    if(identical(dt,"proportion")&&nzchar(a$effect_measure))
+      web_assert(identical(a$effect_measure,"PROP"),"Single-group counts require the proportion measure.","USER_ACTION_REQUIRED")
     if(grepl("dichotom|binary|event",dt)&&nzchar(a$effect_measure))
       web_assert(a$effect_measure %in% c("RR","OR","RD"),"Binary raw inputs require RR/OR/RD.","USER_ACTION_REQUIRED")
     if(grepl("continuous|mean",dt)&&nzchar(a$effect_measure))
@@ -1346,6 +1357,9 @@ web_b2_save_human_harmonization <- function(con,settings,actor,project_id,versio
        all(vapply(c("effect_estimate","lower_ci","upper_ci"),function(k)
          nzchar(trimws(as.character(src[[k]] %||b2% ""))),logical(1))))
       row$data_type<-"reported_effect"
+    # The Human chose the single-group proportion: the row is one group's
+    # events/total (R/26 rejects it if comparator values are present).
+    if(identical(a$effect_measure,"PROP"))row$data_type<-"proportion"
     row$original_ai_source_row_id<-a$source_row_id
     source_report<-Filter(function(r)identical(as.character(r$screening_id %||b2% ""),g$screening_id),authors)
     web_assert(length(source_report)==1L,"Result source report identity is not unique.","USER_ACTION_REQUIRED")
@@ -1483,7 +1497,7 @@ web_b2_synthesis_catalog <- function(x) {
     z<-out[[i]]$strata[[j]]
     z$quantitative_candidate<-length(z$study_ids)>=2L &&
       length(z$definitions)==1L && nzchar(z$effect_measure) &&
-      z$effect_measure %in% c("RR","OR","HR","RD","MD","SMD") &&
+      z$effect_measure %in% c("RR","OR","HR","RD","MD","SMD","PROP") &&
       !identical(z$role,"Narrative only") &&
       !tolower(z$timepoint) %in% c("not reported","unknown","unreported","not stated")
     out[[i]]$strata[[j]]<-z
@@ -1579,6 +1593,9 @@ web_b2_verified_numerical_summary <- function(r) {
     return(paste0(measure," ",effect," (95% CI ",lower,"–",upper,")"))
   a<-vapply(c("intervention_events","intervention_total",
     "comparator_events","comparator_total"),get,character(1))
+  # Single-group proportion: one group's events/total, no comparator.
+  if(identical(measure,"PROP")&&all(nzchar(a[1:2]))&&!any(nzchar(a[3:4])))
+    return(paste0(a[[1L]],"/",a[[2L]]))
   if(all(nzchar(a)))
     return(paste0("Intervention ",a[[1L]],"/",a[[2L]],
       "; comparator ",a[[3L]],"/",a[[4L]]))
@@ -1791,8 +1808,11 @@ web_b2_save_batch_outcomes <- function(con,settings,actor,project_id,version_id,
 # second tab) silently forks the history: the new version lacks every later
 # edit ("lost update"). Deliberately revising an earlier stage (loading a
 # version whose stage was already followed by later stages) stays allowed.
+# Only versions saved FROM this one (its descendants) count: after such a
+# revision the new branch is edited on its own, and the versions of the old
+# branch no longer block it.
 web_b2_assert_latest_evidence <- function(con,project_id,version_id) {
-  newer<-web_query(con,"SELECT v.id FROM project_versions v JOIN evidence_versions e ON e.version_id=v.id WHERE v.project_id=?p AND e.stage=(SELECT stage FROM evidence_versions WHERE version_id=?v) AND v.version>(SELECT version FROM project_versions WHERE id=?v AND project_id=?p)",
+  newer<-web_query(con,"WITH RECURSIVE later(id) AS (SELECT version_id FROM evidence_versions WHERE project_id=?p AND parent_version_id=?v UNION SELECT e.version_id FROM evidence_versions e JOIN later l ON e.parent_version_id=l.id WHERE e.project_id=?p) SELECT l.id FROM later l JOIN evidence_versions e ON e.version_id=l.id WHERE e.stage=(SELECT stage FROM evidence_versions WHERE version_id=?v AND project_id=?p)",
     p=as.character(project_id),v=as.character(version_id))
   web_assert(nrow(newer)==0L,
     "This screen shows an older saved version; a newer version of this step exists. Nothing was saved. Load the latest version, then make this change again.",
@@ -1846,12 +1866,24 @@ web_b2_mark_not_retrieved <- function(con,settings,actor,project_id,version_id,v
 # domain override is never silently contradicted by the AI overall result.
 web_b2_rob_vocabulary <- function(tool)
   if(grepl("ROBINS",as.character(tool %||b2% ""),ignore.case=TRUE))
-    c("Low","Moderate","Serious","Critical","No information") else c("Low","Some concerns","High")
+    c("Low","Moderate","Serious","Critical","No information") else
+  # Hoy 2012 prevalence tool: items Low/High, overall Low/Moderate/High.
+  if(grepl("^Hoy",as.character(tool %||b2% ""),ignore.case=TRUE))
+    c("Low","Moderate","High") else c("Low","Some concerns","High")
 web_b2_rob_ai_value <- function(rows,field) {
   v<-unique(trimws(as.character(unlist(lapply(rows,function(a)a[[field]] %||b2% ""),use.names=FALSE))))
   v<-v[!is.na(v) & nzchar(v)]
   if(length(v)==1L) v else NA_character_
 }
+# Risk-of-bias domain ids in reading order: D1, D2, ..., D10 (not D1, D10, D2).
+# Ids without a number keep their order after the numbered ones.
+web_b2_domain_order <- function(ids) {
+  ids <- as.character(ids)
+  num <- suppressWarnings(as.numeric(sub("^[^0-9]*([0-9]+).*$", "\\1", ids)))
+  num[!grepl("[0-9]", ids)] <- NA_real_
+  ids[order(is.na(num), num, seq_along(ids))]
+}
+
 web_b2_rob_bulk_candidates <- function(x) {
   ai<-x$tables$AI_Risk_of_Bias %||b2% list()
   key<-function(a,...)paste(vapply(c(...),function(k)as.character(a[[k]] %||b2% ""),character(1)),collapse="\r")

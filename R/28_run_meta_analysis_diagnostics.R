@@ -195,8 +195,24 @@ normalize_effect_measure <- function(x) {
       "STANDARDISEDMEANDIFFERENCE"
     ) ~ "SMD",
 
+    # Single-group proportion (same aliases as R/26 and R/27).
+    y %in% c(
+      "PROP",
+      "PLO",
+      "PROPORTION",
+      "SINGLEPROPORTION",
+      "PREVALENCE",
+      "CUMULATIVEINCIDENCE",
+      "INCIDENCEPROPORTION"
+    ) ~ "PROP",
+
     TRUE ~ safe_chr(x)
   )
+}
+
+# Pooled on the logit scale; no "null" value applies.
+is_proportion_measure <- function(measure) {
+  identical(normalize_effect_measure(measure), "PROP")
 }
 
 is_ratio_measure <- function(measure) {
@@ -212,12 +228,17 @@ inverse_transform <- function(x, measure) {
     return(exp(x))
   }
 
+  if (is_proportion_measure(measure)) {
+    return(stats::plogis(x))
+  }
+
   x
 }
 
 effect_direction <- function(effect, measure) {
   if (
-    is.na(effect)
+    is.na(effect) ||
+      is_proportion_measure(measure)
   ) {
     return(NA_character_)
   }
@@ -249,7 +270,8 @@ effect_direction <- function(effect, measure) {
 ci_excludes_null <- function(lower, upper, measure) {
   if (
     is.na(lower) ||
-      is.na(upper)
+      is.na(upper) ||
+      is_proportion_measure(measure)
   ) {
     return(NA)
   }

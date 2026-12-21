@@ -215,6 +215,19 @@ normalize_effect_measure <- function(x) {
       "STANDARDISEDMEANDIFFERENCE"
     ) ~ "SMD",
 
+    # Single-group proportion (prevalence, cumulative incidence or any
+    # events/total in one group). "PR" is deliberately NOT accepted: it is
+    # also used for the prevalence ratio, a two-group ratio measure.
+    y %in% c(
+      "PROP",
+      "PLO",
+      "PROPORTION",
+      "SINGLEPROPORTION",
+      "PREVALENCE",
+      "CUMULATIVEINCIDENCE",
+      "INCIDENCEPROPORTION"
+    ) ~ "PROP",
+
     TRUE ~ NA_character_
   )
 }
@@ -225,7 +238,8 @@ supported_effect_measures <- c(
   "HR",
   "RD",
   "MD",
-  "SMD"
+  "SMD",
+  "PROP"
 )
 
 is_supported_effect_measure <- function(x) {
@@ -251,9 +265,18 @@ is_identity_measure <- function(measure) {
   )
 }
 
+# Single-group proportions are pooled on the logit scale.
+is_proportion_measure <- function(measure) {
+  identical(normalize_effect_measure(measure), "PROP")
+}
+
 inverse_transform <- function(x, measure) {
   if (is_ratio_measure(measure)) {
     return(exp(x))
+  }
+
+  if (is_proportion_measure(measure)) {
+    return(stats::plogis(x))
   }
 
   x
@@ -763,6 +786,72 @@ prepare_raw_continuous <- function(data, measure) {
 }
 
 
+# Single-group proportion: events and total of the one analysed group,
+# carried in the intervention-group count fields (the compatibility slot for
+# the review's group; comparator fields stay empty). Logit transform with
+# 0.5 added only to studies with 0 or all events (metafor "only0").
+prepare_raw_proportion <- function(data, measure) {
+
+  xi <- safe_numeric(
+    value_from_candidates(
+      data,
+      c(
+        "final_intervention_events",
+        "intervention_events"
+      )
+    )
+  )
+
+  ni <- safe_numeric(
+    value_from_candidates(
+      data,
+      c(
+        "final_intervention_total",
+        "intervention_total"
+      )
+    )
+  )
+
+  if (any(!is.finite(xi) | !is.finite(ni))) {
+    stop(
+      "Raw proportion input contains missing/non-numeric event counts or totals.",
+      call. = FALSE
+    )
+  }
+
+  if (any(xi < 0 | ni <= 0 | xi > ni)) {
+    stop(
+      "Raw proportion input contains impossible counts or denominators.",
+      call. = FALSE
+    )
+  }
+
+  if (!identical(measure, "PROP")) {
+    stop(
+      "Raw proportion data require the proportion effect measure, not ",
+      measure,
+      ".",
+      call. = FALSE
+    )
+  }
+
+  esc <- metafor::escalc(
+    measure = "PLO",
+    xi = xi,
+    ni = ni,
+    add = 0.5,
+    to = "only0"
+  )
+
+  tibble::tibble(
+    yi = as.numeric(esc$yi),
+    vi = as.numeric(esc$vi),
+    sei = sqrt(as.numeric(esc$vi)),
+    effect_input_source = "raw_proportion"
+  )
+}
+
+
 prepare_effects <- function(data, measure) {
 
   measure <- normalize_effect_measure(
@@ -804,6 +893,23 @@ prepare_effects <- function(data, measure) {
   ) {
     return(
       prepare_raw_dichotomous(
+        data,
+        measure
+      )
+    )
+  }
+
+  if (
+    all(
+      input_type %in% c(
+        "raw_proportion",
+        NA_character_
+      )
+    ) &&
+      any(input_type %in% "raw_proportion")
+  ) {
+    return(
+      prepare_raw_proportion(
         data,
         measure
       )
@@ -1460,11 +1566,17 @@ run_one_group <- function(manifest_row) {
     model$k
   )
 
-  model_p_value <- as.numeric(
-    model$pval[
-      1
-    ]
-  )
+  # A single-group proportion has no null hypothesis of "no effect": the
+  # model's test of logit = 0 (a proportion of 50%) is not reported.
+  model_p_value <- if (is_proportion_measure(measure)) {
+    NA_real_
+  } else {
+    as.numeric(
+      model$pval[
+        1
+      ]
+    )
+  }
 
   model_tau2 <- as.numeric(
     model$tau2
@@ -1580,7 +1692,22 @@ run_one_group <- function(manifest_row) {
   # Word manuscript embed the figure without an external PDF renderer
   # (pdftoppm), which is usually absent on researcher PCs.
   draw_forest <- function() {
-    if (is_ratio_measure(measure)) {
+    if (is_proportion_measure(measure)) {
+
+      metafor::forest(
+        model,
+        transf = stats::plogis,
+        xlab = "Proportion",
+        slab = analysis_data$study_label_for_meta,
+        header = c(
+          "Study",
+          "Proportion"
+        ),
+        addpred = TRUE,
+        refline = NA
+      )
+
+    } else if (is_ratio_measure(measure)) {
 
       metafor::forest(
         model,

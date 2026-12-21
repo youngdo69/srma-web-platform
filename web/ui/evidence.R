@@ -1455,6 +1455,8 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     def_guess<-as.character(p$final_definition %||b2% if(nzchar(g$reported_definition))g$reported_definition else g$reported_name)
     measure_info<-web_b2_resolve_effect_measure(g,source_choice)
     measure_guess<-as.character(p$effect_measure %||b2% measure_info$measure)
+    # A single-group result has exactly one possible measure.
+    if(!nzchar(measure_guess)&&identical(as.character(g$result_kind %||b2% ""),"proportion"))measure_guess<-"PROP"
     measure_label<-if(nzchar(measure_guess))measure_guess else "Pending numeric verification"
     measure_detail<-if(nzchar(as.character(p$effect_measure %||b2% "")))
       "Previously saved mapping; source and numerical verification remain required." else measure_info$detail
@@ -1485,13 +1487,14 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
           choices=c("Pending — decide at numeric verification"="",
             "Risk ratio (RR)"="RR","Odds ratio (OR)"="OR","Risk difference (RD)"="RD",
             "Hazard ratio (HR)"="HR","Mean difference (MD)"="MD",
-            "Standardized mean difference (SMD)"="SMD"),
+            "Standardized mean difference (SMD)"="SMD",
+            "Proportion, one group (e.g. prevalence)"="PROP"),
           selected=measure_guess),
         shiny::selectInput(paste0("evidence_harm_role_",key),"Analysis role",
           choices=c(Primary="Primary",Secondary="Secondary",Sensitivity="Sensitivity",
             Exploratory="Exploratory","Narrative only"="Narrative only"),
           selected=as.character(p$meta_analysis_role %||b2%
-            if(g$result_kind %in% c("binary","continuous","time_to_event"))"Exploratory" else "Narrative only")),
+            if(g$result_kind %in% c("binary","continuous","proportion","time_to_event"))"Exploratory" else "Narrative only")),
         shiny::textInput(paste0("evidence_harm_parent_",key),"Sensitivity parent (optional)",
           value=as.character(p$parent_analysis_group %||b2% "")),
         shiny::tags$small(style="color:#64748b;","Numerical data remain unverified until Human review.")))
@@ -1786,7 +1789,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     }
     # Missing reported measures stay pending until Human Numeric Verification.
     # Never force the reviewer to invent an effect measure or choose Narrative only.
-    if(nzchar(measure)&&!measure %in% c("RR","OR","HR","RD","MD","SMD")){
+    if(nzchar(measure)&&!measure %in% c("RR","OR","HR","RD","MD","SMD","PROP")){
       done("error",paste0("Unsupported source effect measure for: ",label))
       return()
     }
@@ -2330,7 +2333,10 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
    # R/37, so a typo cannot reach finalization as an unreadable judgement.
    if(k %in% c("author_domain_judgement","author_final_overall_judgement"))
     choices<-if(grepl("ROBINS",as.character(a$rob_tool %||b2% ""),ignore.case=TRUE))
-     c("Low","Moderate","Serious","Critical","No information") else c("Low","Some concerns","High")
+     c("Low","Moderate","Serious","Critical","No information") else
+    if(grepl("^Hoy",as.character(a$rob_tool %||b2% ""),ignore.case=TRUE))
+     (if(k=="author_domain_judgement")c("Low","High") else c("Low","Moderate","High")) else
+     c("Low","Some concerns","High")
    if(k=="author_override")choices<-c("No","Yes")
    if(k=="human_response")choices<-c("Y","PY","PN","N","NI","NA")
    width<-if(outcome_editor)"100%" else NULL
@@ -2430,10 +2436,19 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
   if(is.null(x) || !identical(x$stage,"ROB"))return(NULL)
   cand<-web_b2_rob_bulk_candidates(x)
   n<-length(cand$domains)+length(cand$overall)
+  # Nothing left to accept, but some judgements still need the reviewer's own
+  # entry (e.g. the overall judgement of a study whose domain was changed):
+  # say so, or finalizing fails with no visible reason.
+  if(!n && cand$left_for_manual>0L)return(shiny::div(
+   style="margin:14px 0;padding:9px 12px;border-left:3px solid #b45309;background:#fffbeb;",
+   shiny::strong(paste0(cand$left_for_manual,if(cand$left_for_manual==1)" risk-of-bias judgement still needs"
+     else " risk-of-bias judgements still need"," your own entry")),
+   shiny::p(style="margin:4px 0 0;",
+     "The AI gave no clear proposal, or you changed a domain of that study, so its overall judgement must be entered again. Use 'Risk of bias: check or change single judgements' below.")))
   if(!n)return(NULL)
   studies<-unique(c(vapply(cand$domains,function(z)z$screening_id,character(1)),
     vapply(cand$overall,function(z)z$screening_id,character(1))))
-  domain_ids<-unique(vapply(cand$domains,function(z)z$domain_id,character(1)))
+  domain_ids<-web_b2_domain_order(unique(vapply(cand$domains,function(z)z$domain_id,character(1))))
   domain_names<-vapply(domain_ids,function(d)Filter(function(z)identical(z$domain_id,d),cand$domains)[[1L]]$domain,character(1))
   cell<-function(list_,sid,d=NULL){
     hit<-Filter(function(z)identical(z$screening_id,sid) && (is.null(d)||identical(z$domain_id,d)),list_)

@@ -1,3 +1,58 @@
+# PROP — Single-group proportion (prevalence) meta-analysis toolkit — 2026-12-21
+
+**Scope.** Branch `feature/proportion` (from origin/main 5cc1bc5) adds a third
+MA type next to pairwise and network MA: pooling a single-group proportion
+(prevalence) across studies. Measure `PROP`: logit transform (escalc PLO),
+REML with Knapp-Hartung, back-transformed to percentages; inputs are the
+number with the outcome and the number assessed (`raw_proportion`). Risk of
+bias uses the Hoy 2012 prevalence tool (D1-D10; overall Low/Moderate/High).
+
+**Pilot (web UI, port 3842, data `local-data/prop-pilot`).** Benchmark:
+diabetic retinopathy among adults with diabetes in Ethiopia (Wondmeneh 2024,
+Sci Rep). PubMed 99 records -> 30 to full text (16 retrieved, 14 not
+open-access) -> 12 included; 9 report counts and were pooled, 3 report
+percentages only. Pooled 26.4% (95% CI 19.2-35.1), PI 9.1-56.2, I2 95%, k=9;
+an independent metafor recompute matched exactly. GRADE: Low (risk of bias,
+inconsistency). Manuscript v130 generated; AI final check run twice.
+
+**Toolkit fixes found by the pilot (all generic, tested, re-pinned).**
+- Engine/evidence: PROP in R/26-R/28B, R/25, R/36, R/37, forest plots; PDF
+  discovery accepts proportion results; cross-sectional/survey designs are
+  Observational; RoB domains listed D1-D10 in order; R/28B group folder names
+  sized to the real path (Windows 260-character limit).
+- Evidence workflow: the stale-version guard only blocks edits when a newer
+  version descends from the same branch; the RoB bulk panel says which
+  judgements still need the reviewer's own entry.
+- Analysis and protocol: results shown as pooled proportion (%) without a P
+  value; "One group, no comparison" protocol option; GRADE starts High for
+  pooled prevalence; GRADE card in %.
+- Manuscript: no comparator wording, P value or "statistically significant
+  difference" for PROP (abstract, conclusion, review question, eligibility,
+  results line, pooled table in %); single-group reviews omit the
+  intervention table; R/40 registers PROP values x100, heterogeneity P and df.
+- From the AI final check (apply to all MA types): GRADE methods say five
+  domains were assessed (not all downgraded); a protocol amendment is
+  described as adding the statistical/certainty sections and a retrospective
+  one no longer claims a prespecified alpha; Results state how many included
+  studies were pooled and list approved overall RoB judgements; Cochran's Q
+  with df; continuity correction reported as not applied when no 0%/100%
+  study; readable design phrases ("observational studies"); "Tables 1 and 2".
+
+**Remaining final-check blockers are pilot/author items, not toolkit defects:**
+AI-extracted Table 2 baseline values not verified (Zegeye hypertension,
+Tsegaw female count); declarations/author placeholders; percentage-only
+studies have no narrative results.
+**Deferred (possible feature):** a narrative component for percentage-only
+studies in a pooled review (verified reported % per study, SWiM-style).
+
+**Tests.** New: proportion_engine, pdf_result_kinds, design_class,
+r28b_group_dir, manuscript_proportion; extended: statistical_methods,
+protocol_certainty, stale_version_guard, rob_bulk_accept, r40_dossier,
+manuscript_abstract_registration. Pre-existing failures unchanged (b2_e2e,
+c1_fixture, c1_extended, c1/b2/c2 reconciliation, c2_fixture, c2_resume,
+c2_ui, c2_operator_acceptance, manuscript_revision, qc_r40_phase_b,
+scientific_docx need fixtures or args).
+
 # UX-M — Simplified researcher UI (modify copy only) — 2026-11-30
 
 **Scope and authorization.** On 2026-11-30 the user, acting as PM, approved

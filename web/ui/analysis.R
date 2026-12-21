@@ -54,6 +54,14 @@ web_c1_server <- function(input,output,session,request,safe,notice,refresh) {
    "0.5 is added to each cell when one group has zero events; studies with no events in either group are kept"
   if(grepl("ratio measures log scale",m$transformation,fixed=TRUE))value[["transformation"]]<-
    "ratio measures (risk ratio, odds ratio) are pooled on the log scale"
+  # A single-group proportion: the same stored settings, described for one group.
+  x<-catalog();g<-input$analysis_group
+  measure<-if(!is.null(x) && length(g)==1L && nzchar(g))x$groups$effect_measure[x$groups$analysis_group==g] else character()
+  if(identical(as.character(measure),"PROP")) {
+   if(identical(m$binary_correction,"0.5 only0; drop00 FALSE"))value[["binary_correction"]]<-
+    "0.5 is added to the event and non-event counts when no participant or every participant has the outcome"
+   value[["transformation"]]<-"proportions are pooled on the logit scale and back-transformed to percentages"
+  }
   label<-ifelse(names(value) %in% names(plain),plain[names(value)],names(value))
   paste(label,value,sep=": ",collapse="\n")})
  shiny::observeEvent(input$analysis_save,{
@@ -85,7 +93,20 @@ web_c1_server <- function(input,output,session,request,safe,notice,refresh) {
    p_value="P value",tau2="Tau²",i2="I²",q="Cochran's Q",q_df="Q, degrees of freedom",q_p_value="Q test, P value",
    prediction_lower="95% prediction interval, lower",prediction_upper="95% prediction interval, upper")
   keys<-intersect(names(labels),names(x$result$summary))
-  data.frame(Statistic=unname(labels[keys]),Value=vapply(keys,function(k)srma_format_number(x$result$summary[[k]],p_value=k %in% c("p_value","q_p_value")),character(1)),check.names=FALSE)})
+  value<-vapply(keys,function(k)srma_format_number(x$result$summary[[k]],p_value=k %in% c("p_value","q_p_value")),character(1))
+  # A single-group proportion: show the pooled values as percentages and drop
+  # the P value, which has no comparison to test.
+  if(identical(as.character(x$result$summary$effect_measure),"PROP")) {
+   pct<-c(pooled_effect="Pooled proportion (%)",lower_ci="95% CI, lower (%)",upper_ci="95% CI, upper (%)",
+    prediction_lower="95% prediction interval, lower (%)",prediction_upper="95% prediction interval, upper (%)")
+   for(k in intersect(names(pct),keys)) {
+    v<-suppressWarnings(as.numeric(x$result$summary[[k]]))
+    if(length(v)==1L && is.finite(v)) {labels[[k]]<-pct[[k]];value[[k]]<-sprintf("%.1f",100*v)}
+   }
+   labels[["effect_measure"]]<-"Effect measure (single-group proportion)"
+   keep<-keys!="p_value";keys<-keys[keep];value<-value[keep]
+  }
+  data.frame(Statistic=unname(labels[keys]),Value=unname(value),check.names=FALSE)})
  output$analysis_warnings<-shiny::renderUI({x<-packet();shiny::req(x);w<-unlist(x$result$warnings);if(!length(w))return(NULL)
   shiny::div(class="srma-inline-status",shiny::strong("Warnings"),shiny::tags$ul(lapply(w,shiny::tags$li)))})
  output$analysis_linked<-shiny::renderTable({x<-packet();shiny::req(x);x$linked})
