@@ -223,10 +223,17 @@ normalize_measure <- function(x, default = "GENERIC") {
     "STANDARDIZED MEAN DIFFERENCE" = "SMD",
     "STANDARDISED MEAN DIFFERENCE" = "SMD",
     "RISK DIFFERENCE" = "RD",
-    "RATIO OF MEANS" = "ROM"
+    "RATIO OF MEANS" = "ROM",
+    # Single-group proportion (same aliases as R/26-R/28).
+    "PLO" = "PROP",
+    "PROPORTION" = "PROP",
+    "SINGLE PROPORTION" = "PROP",
+    "PREVALENCE" = "PROP",
+    "CUMULATIVE INCIDENCE" = "PROP",
+    "INCIDENCE PROPORTION" = "PROP"
   )
   if (value %in% names(aliases)) value <- aliases[[value]]
-  if (!value %in% c("RR", "OR", "HR", "IRR", "ROM", "MD", "SMD", "RD", "GENERIC")) {
+  if (!value %in% c("RR", "OR", "HR", "IRR", "ROM", "MD", "SMD", "RD", "PROP", "GENERIC")) {
     value <- "GENERIC"
   }
   value
@@ -238,10 +245,19 @@ ratio_measure <- function(measure) {
 
 null_value <- function(measure) if (ratio_measure(measure)) 1 else 0
 
+# Single-group proportions are analysed on the logit scale.
+proportion_measure <- function(measure) identical(normalize_measure(measure), "PROP")
+
 analysis_to_display <- function(yi, vi, measure, level = 0.95) {
   z <- stats::qnorm(1 - (1 - level) / 2)
   se <- sqrt(vi)
-  if (ratio_measure(measure)) {
+  if (proportion_measure(measure)) {
+    tibble::tibble(
+      display_effect = stats::plogis(yi),
+      display_lower = stats::plogis(yi - z * se),
+      display_upper = stats::plogis(yi + z * se)
+    )
+  } else if (ratio_measure(measure)) {
     tibble::tibble(
       display_effect = exp(yi),
       display_lower = exp(yi - z * se),
@@ -960,7 +976,11 @@ fit_random_effects <- function(yi, vi) {
 
 canonical_center_on_analysis_scale <- function(summary_info, effects) {
   if (!is.na(summary_info$effect)) {
-    if (ratio_measure(summary_info$measure)) {
+    if (proportion_measure(summary_info$measure)) {
+      if (summary_info$effect > 0 && summary_info$effect < 1) {
+        return(list(value = stats::qlogis(summary_info$effect), source = "R27_CANONICAL_POOLED"))
+      }
+    } else if (ratio_measure(summary_info$measure)) {
       if (summary_info$effect > 0) {
         return(list(value = log(summary_info$effect), source = "R27_CANONICAL_POOLED"))
       }
@@ -1018,6 +1038,21 @@ run_funnel <- function(effects, summary_info, group_dir, analysis_group) {
 run_egger <- function(effects, group_dir) {
   output_file <- file.path(group_dir, "egger_test.csv")
   k <- nrow(effects)
+  # For a single-group proportion the logit and its standard error are
+  # correlated by construction, so funnel asymmetry tests such as Egger's
+  # regression give spurious signals; small-study effects are not tested.
+  if (k > 0L && proportion_measure(effects$measure[[1]])) {
+    result <- tibble::tibble(
+      k = k, status = "NOT_APPLICABLE", intercept_or_bias_estimate = NA_real_,
+      statistic = NA_real_, p_value = NA_real_, standard_min_k = publication_bias_min_k,
+      interpretation = paste0(
+        "Not performed: Egger's regression is not valid for single-group proportions ",
+        "(the logit proportion and its standard error are correlated by construction)."
+      )
+    )
+    readr::write_csv(result, output_file, na = "")
+    return(result)
+  }
   if (k < 3L) {
     result <- tibble::tibble(
       k = k, status = "NOT_ESTIMABLE", intercept_or_bias_estimate = NA_real_,

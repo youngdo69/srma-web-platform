@@ -24,7 +24,7 @@ web_b2_pdf_discover <- function(engine, root, x) {
   web_assert(grepl("^https://",base_url),"OpenAI API endpoint must be HTTPS.","USER_ACTION_REQUIRED")
   timeout <- suppressWarnings(as.integer(cfg$processing$timeout_seconds %||b2% 240L))
   if(is.na(timeout)||timeout<30L)timeout<-240L
-  prompt_version <- "web_pdf_result_inventory_v2_reported_measure"
+  prompt_version <- "web_pdf_result_inventory_v3_proportion"
   limit <- suppressWarnings(as.integer(Sys.getenv("SRMA_PDF_DISCOVERY_BATCH_SIZE","3")))
   if(is.na(limit)||limit<1L||limit>10L)limit<-4L
 
@@ -73,7 +73,7 @@ web_b2_pdf_discover <- function(engine, root, x) {
                "reported_effect_measure","effect_measure_location"),
     properties=list(reported_name=S(),reported_definition=S(),reported_timepoint=S(),
       source_location=S(),source_evidence=S(),result_kind=list(type="string",
-      enum=c("binary","continuous","time_to_event","ordinal","count","other")),
+      enum=c("binary","continuous","proportion","time_to_event","ordinal","count","other")),
       reported_effect_measure=list(type="string",enum=c("","RR","OR","HR","RD","MD","SMD")),
       effect_measure_location=S()))
   schema<-list(type="object",additionalProperties=FALSE,
@@ -117,7 +117,8 @@ web_b2_pdf_discover <- function(engine, root, x) {
         "Do not treat baseline demographics, author affiliations, or purely descriptive study characteristics as outcome results. ",
         "Never invent an endpoint or infer a follow-up timepoint from another outcome; leave timepoint empty if not stated. ",
         "Give a concise source location (e.g. Table 2, p. 6) and short EVIDENCE PARAPHRASE for each. ",
-        "For each outcome, record its reported_effect_measure (RR, OR, HR, RD, MD or SMD) ONLY when explicitly stated for that outcome in the PDF. ",
+        "Use result_kind 'proportion' for the number of participants with an outcome among ONE group, without comparing groups (for example a prevalence, cumulative incidence or complication rate reported as n/N or %); use 'binary' when the result compares two or more groups. ",
+        "For each outcome, record its reported_effect_measure (RR, OR, HR, RD, MD or SMD) ONLY when explicitly stated for that outcome in the PDF; a single-group proportion has no reported_effect_measure (leave it empty). ",
         "Record effect_measure_location (table/figure/page) supporting the exact reported measure. ",
         "If absent, ambiguous or multiple incomparable measures, set both strings to empty; do not choose RR or MD as a paper-reported fact. ",
         "Do not extract numerical treatment effects or calculate missing numbers in this stage. ",
