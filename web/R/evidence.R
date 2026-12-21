@@ -1189,6 +1189,13 @@ web_b2_harmonization_mapping_values <- function(values) {
   }
   z
 }
+# "StudyID (outcome)" for a verification row, used in Step 3 messages.
+web_b2_verified_row_label <- function(row) {
+  one<-function(v){v<-as.character(v %||b2% "");if(length(v)!=1L||is.na(v))"" else trimws(v)}
+  id<-one(row$study_id);if(!nzchar(id))id<-one(row$screening_id)
+  out<-one(row$outcome_name)
+  paste0(if(nzchar(id))id else "one row",if(nzchar(out))paste0(" (",out,")") else "")
+}
 web_b2_save_human_harmonization <- function(con,settings,actor,project_id,version_id,values) {
   c<-web_b2_context(con,settings,actor,project_id,version_id);x<-c$packet
   web_assert(identical(x$stage,"EXTRACTION")&&
@@ -1295,7 +1302,7 @@ web_b2_save_human_harmonization <- function(con,settings,actor,project_id,versio
     as.character(r$verification_status %||b2% "") %in% c("Verified","Corrected"),base_rows)
   web_assert(!length(old_approved),
     paste0("These outcome rows were verified before the common outcomes were saved: ",
-      paste(vapply(old_approved,web_b2_row_label,character(1)),collapse="; "),
+      paste(vapply(old_approved,web_b2_verified_row_label,character(1)),collapse="; "),
       ". In Step 5 set \"human include in planned analysis\" to No for them, save the common outcomes again, then verify the new rows."),
     "USER_ACTION_REQUIRED")
   for(j in seq_along(base_rows)) {
