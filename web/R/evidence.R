@@ -1808,8 +1808,11 @@ web_b2_save_batch_outcomes <- function(con,settings,actor,project_id,version_id,
 # second tab) silently forks the history: the new version lacks every later
 # edit ("lost update"). Deliberately revising an earlier stage (loading a
 # version whose stage was already followed by later stages) stays allowed.
+# Only versions saved FROM this one (its descendants) count: after such a
+# revision the new branch is edited on its own, and the versions of the old
+# branch no longer block it.
 web_b2_assert_latest_evidence <- function(con,project_id,version_id) {
-  newer<-web_query(con,"SELECT v.id FROM project_versions v JOIN evidence_versions e ON e.version_id=v.id WHERE v.project_id=?p AND e.stage=(SELECT stage FROM evidence_versions WHERE version_id=?v) AND v.version>(SELECT version FROM project_versions WHERE id=?v AND project_id=?p)",
+  newer<-web_query(con,"WITH RECURSIVE later(id) AS (SELECT version_id FROM evidence_versions WHERE project_id=?p AND parent_version_id=?v UNION SELECT e.version_id FROM evidence_versions e JOIN later l ON e.parent_version_id=l.id WHERE e.project_id=?p) SELECT l.id FROM later l JOIN evidence_versions e ON e.version_id=l.id WHERE e.stage=(SELECT stage FROM evidence_versions WHERE version_id=?v AND project_id=?p)",
     p=as.character(project_id),v=as.character(version_id))
   web_assert(nrow(newer)==0L,
     "This screen shows an older saved version; a newer version of this step exists. Nothing was saved. Load the latest version, then make this change again.",
