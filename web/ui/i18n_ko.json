@@ -3116,7 +3116,7 @@
 "아직 점검 안 됨: $1"
 ],
 [
-"(\\d+) risk-of-bias judgements? still need your own entry",
+"(\\d+) risk-of-bias judgements? still needs? your own entry",
 "비뚤림 위험 판단 $1개는 직접 입력해야 합니다"
 ],
 [

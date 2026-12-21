@@ -84,5 +84,5 @@ stopifnot(identical(web_b2_domain_order(c("D1","D10","D2","D3","D9")),c("D1","D2
 # are still announced instead of the panel disappearing.
 ev_ui<-paste(readLines("web/ui/evidence.R",warn=FALSE),collapse="\n")
 stopifnot(grepl("if(!n && cand$left_for_manual>0L)return(",ev_ui,fixed=TRUE),
-  grepl(" still need your own entry",ev_ui,fixed=TRUE))
+  grepl(" risk-of-bias judgement still needs",ev_ui,fixed=TRUE))
 cat("PASS: the page shows the AI judgement table and saves all of them after one confirmation\n")

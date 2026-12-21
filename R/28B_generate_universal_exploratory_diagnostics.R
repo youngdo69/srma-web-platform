@@ -125,6 +125,22 @@ slugify <- function(x) {
 
 normalize_key <- function(x) slugify(x)
 
+# Folder name for one analysis group. Same length cap as R/26-R/28
+# (Windows MAX_PATH, 260 characters): a long label keeps a readable prefix
+# plus a stable hash of the full slug, so distinct groups stay distinct.
+group_dir_component <- function(x) {
+  x <- slugify(x)
+  long <- !is.na(x) & nchar(x) > 48L
+  if (any(long)) {
+    x[long] <- paste0(
+      sub("[_.-]+$", "", substr(x[long], 1L, 39L)),
+      "_",
+      substr(vapply(x[long], digest::digest, character(1), algo = "md5", serialize = FALSE), 1L, 8L)
+    )
+  }
+  x
+}
+
 normalize_name <- function(x) {
   tolower(gsub("[^a-z0-9]", "", as.character(x)))
 }
@@ -1425,7 +1441,7 @@ workbook_payload <- list()
 for (i in seq_len(nrow(execution_summary))) {
   analysis_group <- execution_summary$analysis_group[[i]]
   group_key <- execution_summary$group_key[[i]]
-  group_dir <- file.path(output_root, slugify(analysis_group))
+  group_dir <- file.path(output_root, group_dir_component(analysis_group))
   dir.create(group_dir, recursive = TRUE, showWarnings = FALSE)
 
   cat("------------------------------------------------------------\n",

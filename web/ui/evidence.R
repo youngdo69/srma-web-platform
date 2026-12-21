@@ -2441,8 +2441,8 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
   # say so, or finalizing fails with no visible reason.
   if(!n && cand$left_for_manual>0L)return(shiny::div(
    style="margin:14px 0;padding:9px 12px;border-left:3px solid #b45309;background:#fffbeb;",
-   shiny::strong(paste0(cand$left_for_manual," risk-of-bias judgement",if(cand$left_for_manual==1)"" else "s",
-     " still need your own entry")),
+   shiny::strong(paste0(cand$left_for_manual,if(cand$left_for_manual==1)" risk-of-bias judgement still needs"
+     else " risk-of-bias judgements still need"," your own entry")),
    shiny::p(style="margin:4px 0 0;",
      "The AI gave no clear proposal, or you changed a domain of that study, so its overall judgement must be entered again. Use 'Risk of bias: check or change single judgements' below.")))
   if(!n)return(NULL)
