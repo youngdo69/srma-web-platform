@@ -68,7 +68,11 @@ web_pc_server <- function(input, output, session, request, safe, notice, refresh
       vapply(v$certainty$entries, function(e) as.character(e$analysis_version), character(1))) else list()
     cards <- lapply(seq_along(v$analyses), function(i) {
       a <- v$analyses[[i]]; p <- prior[[a$analysis_version]]
-      est <- sprintf("%s %.2f (95%% CI %.2f-%.2f), I2 %.0f%%, %s studies", a$effect_measure,
+      est <- if (identical(as.character(a$effect_measure), "PROP"))
+        sprintf("pooled proportion %.1f%% (95%% CI %.1f-%.1f%%), I2 %.0f%%, %s studies",
+          100 * as.numeric(a$pooled_effect), 100 * as.numeric(a$lower_ci), 100 * as.numeric(a$upper_ci),
+          as.numeric(a$i2), a$studies)
+      else sprintf("%s %.2f (95%% CI %.2f-%.2f), I2 %.0f%%, %s studies", a$effect_measure,
         as.numeric(a$pooled_effect), as.numeric(a$lower_ci), as.numeric(a$upper_ci), as.numeric(a$i2), a$studies)
       shiny::div(style = "border:1px solid #e2e8f0;border-radius:7px;padding:10px;margin:8px 0;",
         shiny::strong(paste0(a$outcome, " (", a$role, ")")), shiny::tags$small(paste0(" - ", est, "; start: ", a$start)),
@@ -82,7 +86,7 @@ web_pc_server <- function(input, output, session, request, safe, notice, refresh
     })
     shiny::div(style = "border:1px solid #e2e8f0;border-radius:8px;padding:14px;margin:12px 0;",
       shiny::h4("2. Certainty of evidence (GRADE)"),
-      shiny::p("Start: High for randomized trials, Low for observational studies. The certainty is calculated from the downgrades; give a reason for each downgrade."),
+      shiny::p("Start: High for randomized trials and for pooled prevalence estimates, Low for other observational evidence. The certainty is calculated from the downgrades; give a reason for each downgrade."),
       cards,
       shiny::textAreaInput("pc_grade_rationale", "Assessment note (who assessed, sources used)", rows = 2, width = "100%"),
       shiny::actionButton("pc_grade_save", "Approve certainty assessment", class = "btn-primary"))

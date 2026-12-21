@@ -72,7 +72,8 @@ stopifnot(!fails(web_protocol_validate(list(statistical_methods = list(analyses 
   fails(web_protocol_validate(list(statistical_methods = list(analyses = list(G = list(effect_direction = "INTERVENTION_VS_COMPARATOR", reference_group = "")))))))
 pc_src <- paste(readLines("web/R/protocol_certainty.R", warn = FALSE), collapse = "\n")
 stopifnot(grepl('identical(as.character(s$effect_measure), "PROP")', pc_src, fixed = TRUE),
-  grepl('"SINGLE_GROUP"', paste(readLines("web/ui/protocol_certainty.R", warn = FALSE), collapse = "\n"), fixed = TRUE))
+  grepl('"SINGLE_GROUP"', paste(readLines("web/ui/protocol_certainty.R", warn = FALSE), collapse = "\n"), fixed = TRUE),
+  grepl("pooled proportion %.1f%%", paste(readLines("web/ui/protocol_certainty.R", warn = FALSE), collapse = "\n"), fixed = TRUE))
 ms <- new.env()
 for (e in parse("web/R/manuscript.R", keep.source = FALSE))
   if (is.call(e) && identical(as.character(e[[1]]), "<-") && is.name(e[[2]]) &&
