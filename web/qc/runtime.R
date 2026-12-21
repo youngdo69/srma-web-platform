@@ -2177,7 +2177,10 @@ srma_qc_review_attach <- function(input,output,session,request,review,notice,rea
       shiny::checkboxInput("srma_qc_final_confirm",
         "I checked the numbers, tables, figures, citations, Methods and layout, and each item listed above.",FALSE),
       shiny::textAreaInput("srma_qc_final_reason","Reason for approval",rows=2),
-      shiny::actionButton("srma_qc_final_approve","Approve final check",class="btn-primary"))
+      shiny::actionButton("srma_qc_final_approve","Approve final check",class="btn-primary",
+        onclick="this.disabled=true;var n=document.getElementById('srma_qc_final_saving');if(n)n.style.display='block';"),
+      shiny::p(id="srma_qc_final_saving",style="display:none;color:#555;",
+        "Saving the approval and checking the sources again... This takes about a minute."))
   })
   shiny::observeEvent(input$srma_qc_final_approve,{
     f<-final()

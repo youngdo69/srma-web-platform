@@ -25,6 +25,11 @@ web_c3_resolve<-function(con,settings,actor,project_id,qc_id,finding_id,decision
   fake$calls<-c(fake$calls,paste0("resolve:",finding_id))
   fake$resolutions[[finding_id]]<-list(decision=decision);fake$leaf<-paste0(fake$leaf,"r")
 }
+web_c3_resolve_all<-function(con,settings,actor,project_id,qc_id,finding_ids,rationale) {
+  stopifnot(identical(qc_id,fake$leaf),nzchar(rationale))
+  fake$calls<-c(fake$calls,paste0("resolve:",paste(finding_ids,collapse="+")))
+  for(id in finding_ids)fake$resolutions[[id]]<-list(decision="CONFIRMED");fake$leaf<-paste0(fake$leaf,"r")
+}
 web_c3_approve<-function(con,settings,actor,project_id,qc_id,confirmed,rationale) {
   stopifnot(identical(qc_id,fake$leaf),isTRUE(confirmed))
   fake$calls<-c(fake$calls,"approve");fake$status<-"PASSED";fake$review<-list(actor=actor,at="t",rationale=rationale)
@@ -52,7 +57,7 @@ reset(status="USER_ACTION_REQUIRED")
 s<-st();stopifnot(identical(s$state,"REVIEW"),length(s$items)==2L,!any(vapply(s$items,`[[`,logical(1),"resolved")))
 stopifnot(fails(ok(confirmed=FALSE)),fails(ok(why="  ")),fails(ok(qc="stale")),!length(fake$calls))
 done<-ok()
-stopifnot(identical(done$state,"APPROVED"),identical(fake$calls,c("resolve:h1","resolve:h2","approve")),
+stopifnot(identical(done$state,"APPROVED"),identical(fake$calls,c("resolve:h1+h2","approve")),
   identical(done$review$rationale,"Checked."))
 cat("PASS: one approval confirms each listed item and approves the final check\n")
 

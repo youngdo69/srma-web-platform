@@ -153,6 +153,17 @@ web_c3_resolve <- function(con,settings,actor,project_id,qc_id,finding_id,decisi
  x$resolutions[[finding_id]]<-list(decision=decision,rationale=rationale,reviewer=actor,at=web_now())
  web_tx(con,function(){web_c3_latest(con,qc_id);web_c3_context(con,settings,actor,project_id,qc_id,TRUE);web_c3_insert(con,settings,actor,project_id,c$row$version_id,x,qc_id)})
 }
+web_c3_resolve_all <- function(con,settings,actor,project_id,qc_id,finding_ids,rationale) {
+ c<-web_c3_context(con,settings,actor,project_id,qc_id,TRUE);x<-c$packet;web_c3_latest(con,qc_id)
+ web_assert(x$status %in% c("FAILED","USER_ACTION_REQUIRED"),"Choose an explicit Human review action.")
+ human<-vapply(Filter(function(a)a$mode=="HUMAN",x$result$findings),function(a)a$id,character(1))
+ web_assert(length(finding_ids)>0L&&!anyDuplicated(finding_ids)&&all(finding_ids %in% human),
+  "Deterministic findings cannot be waived. Correct the upstream source.")
+ web_assert(nzchar(trimws(web_c2_text(rationale,settings$engine_root))),"Explain the Human scientific review.")
+ at<-web_now()
+ for(id in finding_ids)x$resolutions[[id]]<-list(decision="CONFIRMED",rationale=rationale,reviewer=actor,at=at)
+ web_tx(con,function(){web_c3_latest(con,qc_id);web_c3_insert(con,settings,actor,project_id,c$row$version_id,x,qc_id)})
+}
 web_c3_approve <- function(con,settings,actor,project_id,qc_id,confirmed,rationale) {
  c<-web_c3_context(con,settings,actor,project_id,qc_id,TRUE);x<-c$packet;web_c3_latest(con,qc_id)
  web_c3_require_submission(x$proof$publication_qc)
@@ -233,8 +244,10 @@ web_c3_final_approve <- function(con,settings,actor,project_id,version_id,qc_id,
  # Only a loaded result can be approved: the researcher has seen its items.
  s<-web_c3_final_state(con,settings,actor,project_id,version_id)
  web_assert(identical(s$state,"REVIEW"),"The final check is not ready for approval.")
- for(i in Filter(function(i)!isTRUE(i$resolved),s$items))
-  web_c3_resolve(con,settings,actor,project_id,web_c3_final_leaf(con,project_id,version_id),i$id,"CONFIRMED",rationale)
+ # All listed items are confirmed in one QC record: each separate record
+ # re-verifies every source, which made approval take minutes.
+ open<-vapply(Filter(function(i)!isTRUE(i$resolved),s$items),function(i)i$id,character(1))
+ if(length(open))web_c3_resolve_all(con,settings,actor,project_id,qc_id,open,rationale)
  web_c3_approve(con,settings,actor,project_id,web_c3_final_leaf(con,project_id,version_id),TRUE,rationale)
  web_c3_final_state(con,settings,actor,project_id,version_id)
 }
