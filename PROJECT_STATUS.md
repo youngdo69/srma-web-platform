@@ -20,8 +20,31 @@ strings, manuscript text/tables and statistical methods. Tests:
 correlation_engine (exact agreement with metafor), correlation_web; related
 suite passes (b2_e2e and b1_ui fail on main as before).
 
-**Next.** Web-UI pilot with a published correlation meta-analysis as the
-benchmark (paid AI), then push/PR when the PM asks.
+**Pilot (web UI, paid AI, R/40 final check skipped as for MEAN/IR,
+2026-12-22; port 3845, `local-data/cor-pilot`, PDFs in `cor-pilot-pdfs`).**
+Salivary vs serum ferritin correlation; benchmark: 2026 scoping review on
+saliva for nutrition and inflammation (PMC13112399), ferritin k=4, pooled r
+0.47 (0.21-0.67), metafor random effects after Spearman-to-Pearson
+conversion. PubMed 149 records -> 6 to full text (5 open-access PDFs, 1 not
+retrieved) -> 2 included (Alpdemir 2018, Canatan 2012). Excluded: Guo 2018
+(only a curve-fit R2), Franco-Martinez 2021 (Spearman only; plan decision:
+Pearson only), Dyachenko 2025 (no serum ferritin). Haji-Sattari 2019 is not
+in PubMed. One estimate per study: the healthy-control groups (r 0.55, n 40;
+r 0.842, n 34). AI extraction typed the rows as correlation/COR with r and N
+and skipped Spearman groups. Pooled r 0.725 (Knapp-Hartung 95% CI -0.995 to
+0.9999; k=2), I2 84%; matches metafor exactly. Hoy RoB high for both; GRADE
+very low. Screening cost $0.025; recorded tokens 205k in / 83k out.
+- Toolkit fixes from the pilot (generic, tested): plan approval failed with
+  "Canonical human-decision verification failed" when a decision removes and
+  re-adds the same eligibility statement and another decision sets a
+  one-element list (YAML round trip; hd_composed_verification); manuscript
+  review question and Hoy wording for correlations; GRADE hint lists
+  correlation.
+- Follow-ups (not fixed): an r upper limit like 0.9999 prints as 1.00/1.000;
+  Table 2 lists every group of a study, also groups not analysed (as noted
+  for MEAN/IR).
+
+**Next.** Push/PR when the PM asks.
 
 # MEAN / IR — Single-group mean and incidence-rate meta-analysis — 2026-12-22
 
