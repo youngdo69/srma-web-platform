@@ -299,6 +299,23 @@ normalize_effect_measure <- function(x) {
       "INCIDENCEPROPORTION"
     ) ~ "PROP",
 
+    # Single-group mean and incidence rate; same aliases as R/27.
+    y %in% c(
+      "MEAN",
+      "MN",
+      "SINGLEMEAN",
+      "SINGLEGROUPMEAN",
+      "POOLEDMEAN"
+    ) ~ "MEAN",
+
+    y %in% c(
+      "IR",
+      "IRLN",
+      "INCIDENCERATE",
+      "INCIDENCEDENSITY",
+      "EVENTRATE"
+    ) ~ "IR",
+
     TRUE ~ NA_character_
   )
 
@@ -320,6 +337,18 @@ normalize_data_type <- function(x) {
       y,
       "^proportion$|single.?(group|arm).*proportion|^prevalence$"
     ) ~ "proportion",
+
+    # Events per person-time of one group.
+    stringr::str_detect(
+      y,
+      "^incidence.?rate$|^event.?rate$|person.?time"
+    ) ~ "incidence_rate",
+
+    # Mean, SD and N of one group.
+    stringr::str_detect(
+      y,
+      "^single.?mean$|single.?(group|arm).*mean"
+    ) ~ "single_mean",
 
     stringr::str_detect(
       y,
@@ -796,6 +825,7 @@ common_fields <- c(
   "comparator_mean",
   "comparator_sd",
   "comparator_n",
+  "intervention_person_time",
   "unit",
   "effect_measure",
   "effect_estimate",
@@ -949,6 +979,23 @@ for (i in seq_len(nrow(approved))) {
   ) {
     approved$final_effect_measure[[i]] <- "PROP"
     approved$effect_measure_source[[i]] <- "default_PROP_for_single_group_proportion"
+  }
+
+  # So do a single-group mean and an incidence rate.
+  if (
+    data_type_i == "single_mean" &&
+      measure_i == ""
+  ) {
+    approved$final_effect_measure[[i]] <- "MEAN"
+    approved$effect_measure_source[[i]] <- "default_MEAN_for_single_group_mean"
+  }
+
+  if (
+    data_type_i == "incidence_rate" &&
+      measure_i == ""
+  ) {
+    approved$final_effect_measure[[i]] <- "IR"
+    approved$effect_measure_source[[i]] <- "default_IR_for_incidence_rate"
   }
 }
 
@@ -1352,12 +1399,134 @@ for (i in seq_len(nrow(approved))) {
     }
   }
 
+  # A single-group mean or rate describes ONE group: comparator values
+  # would mean a two-group result was mislabelled.
+  comparator_given <- function(fields) {
+    any(
+      vapply(
+        fields,
+        function(field) {
+          field %in% names(approved) &&
+            !is.na(clean_text(approved[[field]][[i]]))
+        },
+        logical(1)
+      )
+    )
+  }
+
+  if (
+    dt == "single_mean"
+  ) {
+
+    m1 <- safe_numeric(
+      approved$final_intervention_mean[[i]]
+    )
+
+    sd1 <- safe_numeric(
+      approved$final_intervention_sd[[i]]
+    )
+
+    n1 <- safe_numeric(
+      approved$final_intervention_n[[i]]
+    )
+
+    valid_mean <- (
+      !comparator_given(
+        c(
+          "final_comparator_mean",
+          "final_comparator_sd",
+          "final_comparator_n"
+        )
+      ) &&
+        length(m1) == 1L &&
+        length(sd1) == 1L &&
+        length(n1) == 1L &&
+        is.finite(m1) &&
+        is.finite(sd1) &&
+        is.finite(n1) &&
+        sd1 > 0 &&
+        n1 >= 2
+    )
+
+    if (!valid_mean) {
+      approved$input_validation_status[[i]] <- "FAIL"
+      approved$input_validation_note[[i]] <- paste0(
+        "Invalid single-group mean/SD/N (one group, SD above 0, N of 2 or more) for ",
+        approved$screening_id[[i]]
+      )
+    } else if (!identical(measure, "MEAN")) {
+      approved$input_validation_status[[i]] <- "FAIL"
+      approved$input_validation_note[[i]] <- paste0(
+        "Single-group mean rows require the mean measure, not: ",
+        measure
+      )
+    } else {
+      approved$meta_input_type[[i]] <- "raw_single_mean"
+    }
+  }
+
+  if (
+    dt == "incidence_rate"
+  ) {
+
+    x_event <- safe_numeric(
+      approved$final_intervention_events[[i]]
+    )
+
+    person_time <- safe_numeric(
+      approved$final_intervention_person_time[[i]]
+    )
+
+    unit_i <- clean_text(
+      approved$final_unit[[i]]
+    )
+
+    valid_rate <- (
+      !comparator_given(
+        c(
+          "final_comparator_events",
+          "final_comparator_total"
+        )
+      ) &&
+        length(x_event) == 1L &&
+        length(person_time) == 1L &&
+        is.finite(x_event) &&
+        is.finite(person_time) &&
+        x_event >= 0 &&
+        person_time > 0
+    )
+
+    if (!valid_rate) {
+      approved$input_validation_status[[i]] <- "FAIL"
+      approved$input_validation_note[[i]] <- paste0(
+        "Invalid incidence-rate events/person-time (one group, person-time above 0) for ",
+        approved$screening_id[[i]]
+      )
+    } else if (is.na(unit_i) || !nzchar(unit_i)) {
+      approved$input_validation_status[[i]] <- "FAIL"
+      approved$input_validation_note[[i]] <- paste0(
+        "Enter the person-time unit (for example person-years) for ",
+        approved$screening_id[[i]]
+      )
+    } else if (!identical(measure, "IR")) {
+      approved$input_validation_status[[i]] <- "FAIL"
+      approved$input_validation_note[[i]] <- paste0(
+        "Incidence-rate rows require the incidence-rate measure, not: ",
+        measure
+      )
+    } else {
+      approved$meta_input_type[[i]] <- "raw_incidence_rate"
+    }
+  }
+
   if (
     !dt %in% c(
       "dichotomous",
       "reported_effect",
       "continuous",
-      "proportion"
+      "proportion",
+      "single_mean",
+      "incidence_rate"
     )
   ) {
     approved$input_validation_status[[i]] <- "FAIL"

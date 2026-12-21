@@ -14,10 +14,10 @@
 #
 # Non-randomized intervention studies:
 #   ROBINS-I original 2016 framework
-# Studies whose synthesized result is a single-group proportion
-# (prevalence/cumulative incidence):
+# Studies whose synthesized result is a single-group estimate (a proportion
+# such as a prevalence or cumulative incidence, a mean or an incidence rate):
 #   Hoy et al. 2012 risk-of-bias tool for prevalence studies
-#   (J Clin Epidemiol 2012;65:934-9)
+#   (J Clin Epidemiol 2012;65:934-9), applied to that estimate
 #
 # CRITICAL TOOLKIT REQUIREMENTS
 # ------------------------------------------------------------
@@ -749,8 +749,9 @@ candidate_tables <- lapply(
       )
     )
 
-    # Kind of synthesized result: a single-group proportion is assessed
-    # with the prevalence tool whatever the study design label says.
+    # Kind of synthesized result: a single-group estimate (proportion, mean
+    # or incidence rate) is assessed with the prevalence tool whatever the
+    # study design label says.
     kind_cols <- intersect(
       c(
         "meta_input_type",
@@ -800,7 +801,11 @@ candidate_tables <- lapply(
               )
             ),
             1L,
-            function(v) any(v %in% c("raw_proportion", "proportion", "prop"))
+            function(v) any(v %in% c(
+              "raw_proportion", "proportion", "prop",
+              "raw_single_mean", "single_mean",
+              "raw_incidence_rate", "incidence_rate"
+            ))
           )
         }
       )
@@ -1757,8 +1762,10 @@ build_rob_agent_prompt <- function(
   ) {
     paste0(
       "Use the Hoy et al. 2012 risk-of-bias tool for prevalence studies, applied to ",
-      "the target proportion (prevalence or cumulative incidence) in the review's ",
-      "population. Each item is one domain: answer its question (Y = low risk), then ",
+      "the target single-group estimate in the review's population (a proportion such ",
+      "as a prevalence or cumulative incidence, a mean, or an incidence rate; for a ",
+      "mean or a rate read item 9 as the observation period and item 10 as the ",
+      "measurement and the events/person-time used). Each item is one domain: answer its question (Y = low risk), then ",
       "judge the domain Low or High; when the paper gives insufficient information, ",
       "judge the domain High and say so. Never use Moderate for an item. The overall ",
       "judgement is Low (further research is very unlikely to change confidence in ",

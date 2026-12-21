@@ -228,6 +228,25 @@ normalize_effect_measure <- function(x) {
       "INCIDENCEPROPORTION"
     ) ~ "PROP",
 
+    # Single-group mean (one group's mean, SD and N).
+    y %in% c(
+      "MEAN",
+      "MN",
+      "SINGLEMEAN",
+      "SINGLEGROUPMEAN",
+      "POOLEDMEAN"
+    ) ~ "MEAN",
+
+    # Incidence rate: events per person-time in one group. "IRR" (a
+    # two-group rate ratio) is a different measure and is not accepted.
+    y %in% c(
+      "IR",
+      "IRLN",
+      "INCIDENCERATE",
+      "INCIDENCEDENSITY",
+      "EVENTRATE"
+    ) ~ "IR",
+
     TRUE ~ NA_character_
   )
 }
@@ -239,7 +258,9 @@ supported_effect_measures <- c(
   "RD",
   "MD",
   "SMD",
-  "PROP"
+  "PROP",
+  "MEAN",
+  "IR"
 )
 
 is_supported_effect_measure <- function(x) {
@@ -270,8 +291,23 @@ is_proportion_measure <- function(measure) {
   identical(normalize_effect_measure(measure), "PROP")
 }
 
+# Measures that describe ONE group (no comparison): proportion, mean and
+# incidence rate. They have no null value and no P value is reported.
+is_single_group_measure <- function(measure) {
+  normalize_effect_measure(measure) %in% c(
+    "PROP",
+    "MEAN",
+    "IR"
+  )
+}
+
+# Incidence rates are pooled on the log scale.
+is_rate_measure <- function(measure) {
+  identical(normalize_effect_measure(measure), "IR")
+}
+
 inverse_transform <- function(x, measure) {
-  if (is_ratio_measure(measure)) {
+  if (is_ratio_measure(measure) || is_rate_measure(measure)) {
     return(exp(x))
   }
 
@@ -852,6 +888,212 @@ prepare_raw_proportion <- function(data, measure) {
 }
 
 
+# The one unit shared by every study of a single-group analysis; studies
+# with different units cannot be pooled. Blank units are ignored.
+single_group_unit <- function(data, what) {
+  unit <- clean_text(
+    value_from_candidates(
+      data,
+      c(
+        "final_unit",
+        "unit"
+      )
+    )
+  )
+
+  unit <- unique(unit[!is.na(unit) & nzchar(unit)])
+
+  if (length(unit) > 1L) {
+    stop(
+      what,
+      " studies report different units (",
+      paste(unit, collapse = "; "),
+      "); convert them to one unit before pooling.",
+      call. = FALSE
+    )
+  }
+
+  if (length(unit) == 1L) unit else ""
+}
+
+
+# Single-group mean: mean, SD and N of the one analysed group, carried in
+# the intervention-group fields (comparator fields stay empty). Pooled on
+# the raw scale (metafor "MN": variance SD^2/N).
+prepare_raw_single_mean <- function(data, measure) {
+
+  mi <- safe_numeric(
+    value_from_candidates(
+      data,
+      c(
+        "final_intervention_mean",
+        "intervention_mean"
+      )
+    )
+  )
+
+  sdi <- safe_numeric(
+    value_from_candidates(
+      data,
+      c(
+        "final_intervention_sd",
+        "intervention_sd"
+      )
+    )
+  )
+
+  ni <- safe_numeric(
+    value_from_candidates(
+      data,
+      c(
+        "final_intervention_n",
+        "intervention_n",
+        "final_intervention_total",
+        "intervention_total"
+      )
+    )
+  )
+
+  if (any(!is.finite(mi) | !is.finite(sdi) | !is.finite(ni))) {
+    stop(
+      "Single-group mean input contains missing/non-numeric means, SDs or Ns.",
+      call. = FALSE
+    )
+  }
+
+  if (any(sdi <= 0 | ni < 2)) {
+    stop(
+      "Single-group mean input needs a positive SD and at least 2 participants.",
+      call. = FALSE
+    )
+  }
+
+  if (!identical(measure, "MEAN")) {
+    stop(
+      "Single-group mean data require the mean effect measure, not ",
+      measure,
+      ".",
+      call. = FALSE
+    )
+  }
+
+  esc <- metafor::escalc(
+    measure = "MN",
+    mi = mi,
+    sdi = sdi,
+    ni = ni
+  )
+
+  tibble::tibble(
+    yi = as.numeric(esc$yi),
+    vi = as.numeric(esc$vi),
+    sei = sqrt(as.numeric(esc$vi)),
+    effect_input_source = "raw_single_mean",
+    effect_unit = single_group_unit(data, "Single-group mean")
+  )
+}
+
+
+# Rates are reported per 100, 1,000, 10,000 or 100,000 units of person-time:
+# the smallest multiplier that gives an overall crude rate of at least 1.
+incidence_rate_multiplier <- function(events, person_time) {
+  crude <- sum(events) / sum(person_time)
+
+  for (m in c(100, 1000, 10000, 100000)) {
+    if (crude * m >= 1) {
+      return(m)
+    }
+  }
+
+  100000
+}
+
+
+# Incidence rate: events and person-time of the one analysed group (the
+# events in the intervention-group event field; person-time in its own
+# field; its unit, such as person-years, in the unit field). Log transform
+# (metafor "IRLN") with 0.5 added only to studies with no events.
+prepare_raw_incidence_rate <- function(data, measure) {
+
+  xi <- safe_numeric(
+    value_from_candidates(
+      data,
+      c(
+        "final_intervention_events",
+        "intervention_events"
+      )
+    )
+  )
+
+  ti <- safe_numeric(
+    value_from_candidates(
+      data,
+      c(
+        "final_intervention_person_time",
+        "intervention_person_time"
+      )
+    )
+  )
+
+  if (any(!is.finite(xi) | !is.finite(ti))) {
+    stop(
+      "Incidence-rate input contains missing/non-numeric event counts or person-time.",
+      call. = FALSE
+    )
+  }
+
+  if (any(xi < 0 | ti <= 0)) {
+    stop(
+      "Incidence-rate input contains negative events or non-positive person-time.",
+      call. = FALSE
+    )
+  }
+
+  if (!identical(measure, "IR")) {
+    stop(
+      "Incidence-rate data require the incidence-rate effect measure, not ",
+      measure,
+      ".",
+      call. = FALSE
+    )
+  }
+
+  unit <- single_group_unit(data, "Incidence-rate")
+
+  if (!nzchar(unit)) {
+    stop(
+      "Incidence-rate rows need the person-time unit (for example person-years).",
+      call. = FALSE
+    )
+  }
+
+  multiplier <- incidence_rate_multiplier(xi, ti)
+
+  # Person-time in units of `multiplier`, so the pooled rate is already
+  # "per <multiplier> <unit>".
+  esc <- metafor::escalc(
+    measure = "IRLN",
+    xi = xi,
+    ti = ti / multiplier,
+    add = 0.5,
+    to = "only0"
+  )
+
+  tibble::tibble(
+    yi = as.numeric(esc$yi),
+    vi = as.numeric(esc$vi),
+    sei = sqrt(as.numeric(esc$vi)),
+    effect_input_source = "raw_incidence_rate",
+    effect_unit = paste0(
+      "per ",
+      formatC(multiplier, format = "d", big.mark = ","),
+      " ",
+      unit
+    )
+  )
+}
+
+
 prepare_effects <- function(data, measure) {
 
   measure <- normalize_effect_measure(
@@ -910,6 +1152,40 @@ prepare_effects <- function(data, measure) {
   ) {
     return(
       prepare_raw_proportion(
+        data,
+        measure
+      )
+    )
+  }
+
+  if (
+    all(
+      input_type %in% c(
+        "raw_single_mean",
+        NA_character_
+      )
+    ) &&
+      any(input_type %in% "raw_single_mean")
+  ) {
+    return(
+      prepare_raw_single_mean(
+        data,
+        measure
+      )
+    )
+  }
+
+  if (
+    all(
+      input_type %in% c(
+        "raw_incidence_rate",
+        NA_character_
+      )
+    ) &&
+      any(input_type %in% "raw_incidence_rate")
+  ) {
+    return(
+      prepare_raw_incidence_rate(
         data,
         measure
       )
@@ -1566,9 +1842,10 @@ run_one_group <- function(manifest_row) {
     model$k
   )
 
-  # A single-group proportion has no null hypothesis of "no effect": the
-  # model's test of logit = 0 (a proportion of 50%) is not reported.
-  model_p_value <- if (is_proportion_measure(measure)) {
+  # A single-group estimate (proportion, mean or rate) has no null
+  # hypothesis of "no effect": the model's test of 0 on the analysis scale
+  # (a proportion of 50%, a mean of 0, a rate of 1) is not reported.
+  model_p_value <- if (is_single_group_measure(measure)) {
     NA_real_
   } else {
     as.numeric(
@@ -1620,6 +1897,13 @@ run_one_group <- function(manifest_row) {
     q_p_value = model_q_p_value,
     prediction_lower = prediction_lower,
     prediction_upper = prediction_upper,
+    # Unit of a single-group mean, or the scale of an incidence rate
+    # ("per 1,000 person-years"); empty for other measures.
+    effect_unit = if ("effect_unit" %in% names(effects)) {
+      as.character(effects$effect_unit[[1]])
+    } else {
+      ""
+    },
     dataset_file = dataset_file,
     forest_plot = forest_file
   )
@@ -1707,6 +1991,43 @@ run_one_group <- function(manifest_row) {
         refline = NA
       )
 
+    } else if (is_rate_measure(measure)) {
+
+      rate_label <- paste(
+        "Incidence rate",
+        as.character(effects$effect_unit[[1]])
+      )
+
+      metafor::forest(
+        model,
+        transf = exp,
+        xlab = rate_label,
+        slab = analysis_data$study_label_for_meta,
+        header = c(
+          "Study",
+          "Rate"
+        ),
+        addpred = TRUE,
+        refline = NA
+      )
+
+    } else if (identical(normalize_effect_measure(measure), "MEAN")) {
+
+      metafor::forest(
+        model,
+        xlab = trimws(paste(
+          "Mean",
+          as.character(effects$effect_unit[[1]])
+        )),
+        slab = analysis_data$study_label_for_meta,
+        header = c(
+          "Study",
+          "Mean"
+        ),
+        addpred = TRUE,
+        refline = NA
+      )
+
     } else if (is_ratio_measure(measure)) {
 
       metafor::forest(
@@ -1765,7 +2086,12 @@ run_one_group <- function(manifest_row) {
     files = c(forest_file, forest_png),
     title = paste0(title_outcome_pub, "\n", role),
     arm_labels = srma_forest_arm_labels(config, data),
-    prediction = TRUE
+    prediction = TRUE,
+    effect_unit = if ("effect_unit" %in% names(effects)) {
+      as.character(effects$effect_unit[[1]])
+    } else {
+      ""
+    }
   )
 
   if (!publication_drawn) {

@@ -209,6 +209,50 @@ srma_forest_study_columns <- function(data, measure) {
     }
   }
 
+  # Single-group mean: mean, SD and N of the one analysed group.
+  if (nrow(data) > 0L && identical(measure, "MEAN") && all(type == "raw_single_mean")) {
+    columns <- data.frame(
+      fp_m = srma_forest_numeric(data, c("final_intervention_mean", "intervention_mean")),
+      fp_sd = srma_forest_numeric(data, c("final_intervention_sd", "intervention_sd")),
+      fp_n = srma_forest_numeric(data, c(
+        "final_intervention_n", "intervention_n", "final_intervention_total", "intervention_total"
+      ))
+    )
+    if (all(is.finite(as.matrix(columns)))) {
+      return(list(
+        data = columns,
+        n.e = NULL,
+        n.c = NULL,
+        leftcols = c("studlab", "fp_m", "fp_sd", "fp_n"),
+        leftlabs = c("Study", "Mean", "SD", "Total"),
+        attach = NULL
+      ))
+    }
+  }
+
+  # Incidence rate: events and person-time of the one analysed group.
+  if (nrow(data) > 0L && identical(measure, "IR") && all(type == "raw_incidence_rate")) {
+    columns <- data.frame(
+      fp_ev = srma_forest_numeric(data, c("final_intervention_events", "intervention_events")),
+      fp_t = srma_forest_numeric(data, c("final_intervention_person_time", "intervention_person_time"))
+    )
+    if (all(is.finite(as.matrix(columns)))) {
+      return(list(
+        data = columns,
+        n.e = NULL,
+        n.c = NULL,
+        leftcols = c("studlab", "fp_ev", "fp_t"),
+        leftlabs = c("Study", "Events", {
+          unit_col <- intersect(c("final_unit", "unit"), names(data))
+          unit <- if (length(unit_col)) unique(srma_forest_text(data[[unit_col[[1]]]])) else character()
+          unit <- unit[!is.na(unit) & nzchar(unit)]
+          if (length(unit) == 1L) paste0(toupper(substr(unit, 1, 1)), substring(unit, 2)) else "Person-time"
+        }),
+        attach = NULL
+      ))
+    }
+  }
+
   if (nrow(data) > 0L && all(type == "raw_dichotomous")) {
     columns <- data.frame(
       fp_ev_e = srma_forest_numeric(data, c("final_intervention_events", "intervention_events")),
@@ -255,7 +299,8 @@ srma_forest_study_columns <- function(data, measure) {
 
   # Reported effects, mixed inputs or incomplete arm data: the analysed
   # (log) effect and its standard error.
-  te_label <- if (ratio) paste0("log", measure) else if (identical(measure, "PROP")) "logit" else measure
+  te_label <- if (ratio) paste0("log", measure) else if (identical(measure, "PROP")) "logit" else
+    if (identical(measure, "IR")) "log rate" else measure
   list(
     data = NULL,
     n.e = NULL,
@@ -287,11 +332,17 @@ srma_publication_forest <- function(
   files,
   title = "",
   arm_labels = list(intervention = "Intervention", comparator = "Comparator"),
-  prediction = TRUE
+  prediction = TRUE,
+  effect_unit = ""
 ) {
   if (!requireNamespace("meta", quietly = TRUE)) return(FALSE)
-  if (!measure %in% c("RR", "OR", "HR", "RD", "MD", "SMD", "PROP")) return(FALSE)
+  if (!measure %in% c("RR", "OR", "HR", "RD", "MD", "SMD", "PROP", "MEAN", "IR")) return(FALSE)
   proportion <- identical(measure, "PROP")
+  # One group's proportion, mean or incidence rate: no comparator, no null
+  # line and no common-effect row.
+  single <- measure %in% c("PROP", "MEAN", "IR")
+  effect_unit <- trimws(as.character(if (is.null(effect_unit)) "" else effect_unit))
+  if (length(effect_unit) != 1L || is.na(effect_unit)) effect_unit <- ""
 
   ok <- tryCatch({
     cols <- srma_forest_study_columns(data, measure)
@@ -305,18 +356,19 @@ srma_publication_forest <- function(
       n.e = cols$n.e,
       n.c = cols$n.c,
       data = meta_data,
-      # PLOGIT: meta back-transforms the logit to a proportion for display.
-      sm = if (proportion) "PLOGIT" else measure,
-      common = !proportion,
+      # PLOGIT / IRLN: meta back-transforms the logit or log rate for
+      # display; MRAW is a single-group mean on its own scale.
+      sm = switch(measure, PROP = "PLOGIT", MEAN = "MRAW", IR = "IRLN", measure),
+      common = !single,
       random = TRUE,
       method.tau = "REML",
       method.random.ci = "HK",
       prediction = isTRUE(prediction),
       method.predict = "HK",
-      label.e = if (proportion) "" else arm_labels$intervention,
-      label.c = if (proportion) "" else arm_labels$comparator,
-      label.left = if (proportion) "" else paste("Lower with", arm_labels$intervention),
-      label.right = if (proportion) "" else paste("Higher with", arm_labels$intervention)
+      label.e = if (single) "" else arm_labels$intervention,
+      label.c = if (single) "" else arm_labels$comparator,
+      label.left = if (single) "" else paste("Lower with", arm_labels$intervention),
+      label.right = if (single) "" else paste("Higher with", arm_labels$intervention)
     ))
 
     canonical_pred <- if (isTRUE(prediction)) {
@@ -347,7 +399,9 @@ srma_publication_forest <- function(
     measure_label <- c(
       RR = "Risk Ratio", OR = "Odds Ratio", HR = "Hazard Ratio",
       RD = "Risk Difference", MD = "Mean Difference", SMD = "Std. Mean Difference",
-      PROP = "Proportion (%)"
+      PROP = "Proportion (%)",
+      MEAN = trimws(paste0("Mean", if (nzchar(effect_unit)) paste0(" (", effect_unit, ")") else "")),
+      IR = trimws(paste("Incidence rate", effect_unit))
     )[[measure]]
     label_width <- max(nchar(c(as.character(study_labels), "Random effects model")))
     width_in <- min(16, max(10, 7.2 + 0.075 * label_width + 0.45 * (length(cols$leftcols) - 1L)))
@@ -386,6 +440,44 @@ srma_publication_forest <- function(
           col.diamond.lines = "black",
           col.predict = "#D62728",
           digits = 1,
+          digits.tau2 = 4,
+          digits.pval.Q = 4,
+          print.I2 = TRUE,
+          print.tau2 = TRUE,
+          print.pval.Q = TRUE,
+          print.I2.ci = FALSE,
+          fontsize = 10,
+          new = FALSE
+        )
+      } else if (single) {
+        # Single-group mean or incidence rate (already per the reported
+        # number of person-time units). The axis covers every interval on
+        # the reported scale; a rate axis starts at 0.
+        back <- if (identical(measure, "IR")) exp else identity
+        shown <- back(c(m$lower, m$upper, m$lower.random, m$upper.random,
+          if (isTRUE(prediction)) c(m$lower.predict, m$upper.predict)))
+        shown <- shown[is.finite(shown)]
+        ticks <- pretty(c(if (identical(measure, "IR")) 0 else min(shown), max(shown)))
+        meta::forest(
+          m,
+          leftcols = cols$leftcols,
+          leftlabs = cols$leftlabs,
+          rightcols = c("effect", "ci", "w.random"),
+          rightlabs = c(if (identical(measure, "IR")) "Rate" else "Mean", "95%-CI", "Weight"),
+          smlab = "",
+          xlab = measure_label,
+          xlim = range(ticks),
+          at = ticks,
+          ref = NA,
+          addrows.below.overall = 2,
+          text.random = "Random effects model",
+          text.predict = "Prediction interval",
+          col.square = "#F4A6B4",
+          col.square.lines = "#E07A8E",
+          col.diamond.random = "#2BB34A",
+          col.diamond.lines = "black",
+          col.predict = "#D62728",
+          digits = 2,
           digits.tau2 = 4,
           digits.pval.Q = 4,
           print.I2 = TRUE,

@@ -206,6 +206,23 @@ normalize_effect_measure <- function(x) {
       "INCIDENCEPROPORTION"
     ) ~ "PROP",
 
+    # Single-group mean and incidence rate (same aliases as R/26 and R/27).
+    y %in% c(
+      "MEAN",
+      "MN",
+      "SINGLEMEAN",
+      "SINGLEGROUPMEAN",
+      "POOLEDMEAN"
+    ) ~ "MEAN",
+
+    y %in% c(
+      "IR",
+      "IRLN",
+      "INCIDENCERATE",
+      "INCIDENCEDENSITY",
+      "EVENTRATE"
+    ) ~ "IR",
+
     TRUE ~ safe_chr(x)
   )
 }
@@ -213,6 +230,16 @@ normalize_effect_measure <- function(x) {
 # Pooled on the logit scale; no "null" value applies.
 is_proportion_measure <- function(measure) {
   identical(normalize_effect_measure(measure), "PROP")
+}
+
+# One group's proportion, mean or incidence rate: no "null" value applies.
+is_single_group_measure <- function(measure) {
+  normalize_effect_measure(measure) %in% c("PROP", "MEAN", "IR")
+}
+
+# Incidence rates are pooled on the log scale.
+is_rate_measure <- function(measure) {
+  identical(normalize_effect_measure(measure), "IR")
 }
 
 is_ratio_measure <- function(measure) {
@@ -224,7 +251,7 @@ is_ratio_measure <- function(measure) {
 }
 
 inverse_transform <- function(x, measure) {
-  if (is_ratio_measure(measure)) {
+  if (is_ratio_measure(measure) || is_rate_measure(measure)) {
     return(exp(x))
   }
 
@@ -238,7 +265,7 @@ inverse_transform <- function(x, measure) {
 effect_direction <- function(effect, measure) {
   if (
     is.na(effect) ||
-      is_proportion_measure(measure)
+      is_single_group_measure(measure)
   ) {
     return(NA_character_)
   }
@@ -271,7 +298,7 @@ ci_excludes_null <- function(lower, upper, measure) {
   if (
     is.na(lower) ||
       is.na(upper) ||
-      is_proportion_measure(measure)
+      is_single_group_measure(measure)
   ) {
     return(NA)
   }
