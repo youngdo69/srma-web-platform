@@ -76,7 +76,10 @@ stopifnot(grepl("without ellipses", b, fixed = TRUE), grepl("row$canonical_fact_
 grab("web/R/manuscript.R", "web_c2_table_sentence")
 stopifnot(identical(web_c2_table_sentence(c("Table 1. Study characteristics", "Table 2. Patient characteristics",
   "Table 3. Approved A quantitative synthesis", "Table 4. Approved B quantitative synthesis")),
-  "Study characteristics are presented in Tables 1 to 2 and the approved pooled analyses in Tables 3 to 4."))
+  "Study characteristics are presented in Tables 1 and 2 and the approved pooled analyses in Tables 3 and 4."))
+stopifnot(identical(web_c2_table_sentence(c("Table 1. Study characteristics", "Table 2. Patient characteristics",
+  "Table 3. Procedure characteristics", "Table 4. Approved A quantitative synthesis")),
+  "Study characteristics are presented in Tables 1 to 3 and the approved pooled analyses in Table 4."))
 `%||b2%` <- function(a, b) if (is.null(a)) b else a
 for (n in c("web_c2_verification_modes", "web_c2_extraction_text")) grab("web/R/manuscript_render.R", n)
 src <- function(modes) list(evidence = list(tables = list(Target_Outcome_Verification =

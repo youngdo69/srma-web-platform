@@ -3515,6 +3515,7 @@ web_c2_table_sentence <- function(titles) {
   span<-function(n) {
     n<-sort(n)
     if(length(n)==1L)return(paste("Table",n))
+    if(length(n)==2L)return(paste0("Tables ",n[[1L]]," and ",n[[2L]]))
     if(all(diff(n)==1L))return(paste0("Tables ",n[[1L]]," to ",n[[length(n)]]))
     paste0("Tables ",paste(n[-length(n)],collapse=", ")," and ",n[[length(n)]])
   }
