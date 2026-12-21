@@ -1316,6 +1316,43 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      R/40 total about USD 1.89). Next: PM approves Version 92, scientific
      QC on the approved version, PM Final QC step 2 (PRISMA, references,
      AI findings).
+  85. Pilot completion under delegated approvals (2026-12-21, commits
+     86d8db7, ff184d5, e879689, bbaac18, aa0692e). The PM delegated every pilot
+     approval to the coding agent (this pilot only: the manuscript quality is
+     secondary to testing the toolkit); each rationale says "Approved by
+     Claude under the PM delegation for this toolkit pilot". Done:
+     - R/40 network checks accept an evidence quote that joins separate fact
+       lines when each line is verbatim in the facts.
+     - Final QC: PRISMA files of a revised manuscript link through the
+       revision origin; a PRISMA confirmation in step 2 approves the
+       production PRISMA files; an AI "not assessed" finding for a primary or
+       critical outcome is a step 2 item; free-text RCT designs and
+       sentence-form RoB tool names map to the adaptive RoB validator.
+     - Final QC summary and metrics follow the current submission state
+       ("all resolved", "Ready for final approval", "Final check approved")
+       instead of the saved report status.
+     - Final QC step 2: a recorded AI disposition is carried forward when
+       another approval (e.g. PRISMA) changes the review scope, instead of
+       asking the same question again.
+     Pilot: Version 92 approved as 93; its QC found a leftover author
+     placeholder in the Discussion (fixed by revision -> Version 95, R/40
+     complete) -> approved as Version 96. Version 96 scientific QC: 2 AI
+     findings (UNVERIFIED characteristics; Table 2 shows two arms per
+     multi-arm study) confirmed with reasons; PRISMA confirmed; C03 (dropout
+     due to adverse effects not analysed) confirmed. Final check (C3):
+     machine checks PASS, 5 Human items confirmed, approved (PASSED).
+     Release eligibility stays "external acceptance pending" (PostgreSQL,
+     canonical runtime, credentialed providers): deployment-level, not
+     reachable in a local pilot. R/40 billed for the pilot: about USD 2.55 in total (the last three re-runs after
+     toolkit fixes: USD 0.14-0.15 each).
+     Scientific QC (gpt-6.3-astra) has no price table; tokens are recorded.
+     Follow-ups (toolkit): R/34 Table 2 one row per arm for multi-arm
+     studies; table note for UNVERIFIED AI-extracted characteristics; the
+     final check approval sits under Administrator tools (move it into the
+     researcher's step 2); the final check (C3) re-verifies pairwise
+     analysis lineage only: an NMA manuscript keeps its network results in
+     source$networks, so "Analyses checked" is 0 (add network lineage); any web code change invalidates the R/40 receipt, so a
+     finished pilot needs a paid re-run after each toolkit fix.
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.
