@@ -1872,6 +1872,15 @@ web_b2_rob_ai_value <- function(rows,field) {
   v<-v[!is.na(v) & nzchar(v)]
   if(length(v)==1L) v else NA_character_
 }
+# Risk-of-bias domain ids in reading order: D1, D2, ..., D10 (not D1, D10, D2).
+# Ids without a number keep their order after the numbered ones.
+web_b2_domain_order <- function(ids) {
+  ids <- as.character(ids)
+  num <- suppressWarnings(as.numeric(sub("^[^0-9]*([0-9]+).*$", "\\1", ids)))
+  num[!grepl("[0-9]", ids)] <- NA_real_
+  ids[order(is.na(num), num, seq_along(ids))]
+}
+
 web_b2_rob_bulk_candidates <- function(x) {
   ai<-x$tables$AI_Risk_of_Bias %||b2% list()
   key<-function(a,...)paste(vapply(c(...),function(k)as.character(a[[k]] %||b2% ""),character(1)),collapse="\r")

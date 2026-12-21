@@ -2,6 +2,10 @@
 # Called exclusively by the server-authorized background Worker on a private
 # project-version copy. The browser never supplies paths, model or credentials.
 
+# One list for the AI response schema and for validating its rows, so a kind
+# offered to the model is never rejected afterwards.
+web_pdf_result_kinds <- function() c("binary","continuous","proportion","time_to_event","ordinal","count","other")
+
 web_b2_pdf_discover <- function(engine, root, x) {
   needed <- c("yaml", "jsonlite", "httr2", "curl", "digest", "readr")
   web_assert(all(vapply(needed, requireNamespace, logical(1), quietly=TRUE)),
@@ -73,7 +77,7 @@ web_b2_pdf_discover <- function(engine, root, x) {
                "reported_effect_measure","effect_measure_location"),
     properties=list(reported_name=S(),reported_definition=S(),reported_timepoint=S(),
       source_location=S(),source_evidence=S(),result_kind=list(type="string",
-      enum=c("binary","continuous","proportion","time_to_event","ordinal","count","other")),
+      enum=web_pdf_result_kinds()),
       reported_effect_measure=list(type="string",enum=c("","RR","OR","HR","RD","MD","SMD")),
       effect_measure_location=S()))
   schema<-list(type="object",additionalProperties=FALSE,
@@ -155,7 +159,7 @@ web_b2_pdf_discover <- function(engine, root, x) {
           "PDF discovery returned an invalid result row.","SYSTEM_FAILED")
         row<-lapply(row,trimws)
         web_assert(nzchar(row$reported_name)&&nzchar(row$source_location)&&
-          row$result_kind %in% c("binary","continuous","time_to_event","ordinal","count","other")&&
+          row$result_kind %in% web_pdf_result_kinds()&&
           row$reported_effect_measure %in% c("","RR","OR","HR","RD","MD","SMD")&&
           (!nzchar(row$reported_effect_measure)||nzchar(row$effect_measure_location)),
           "PDF discovery returned an unsupported or ungrounded result.","SYSTEM_FAILED")

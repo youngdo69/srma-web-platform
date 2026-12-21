@@ -77,4 +77,7 @@ shiny::testServer(function(input,output,session){
  x<-web_b2_context(con,s,actor,v$project_id,latest)$packet
  stopifnot(sum(vapply(c(x$tables$Domain_Review,x$tables$Overall_Review),function(a)isTRUE(a$.ai_proposal_accepted),logical(1)))==4L)
 })
+# Tools with ten or more domains (Hoy prevalence: D1-D10) list them in reading order.
+stopifnot(identical(web_b2_domain_order(c("D1","D10","D2","D3","D9")),c("D1","D2","D3","D9","D10")),
+  identical(web_b2_domain_order(c("D2","Overall","D1")),c("D1","D2","Overall")))
 cat("PASS: the page shows the AI judgement table and saves all of them after one confirmation\n")

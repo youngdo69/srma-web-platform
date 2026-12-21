@@ -2439,7 +2439,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
   if(!n)return(NULL)
   studies<-unique(c(vapply(cand$domains,function(z)z$screening_id,character(1)),
     vapply(cand$overall,function(z)z$screening_id,character(1))))
-  domain_ids<-unique(vapply(cand$domains,function(z)z$domain_id,character(1)))
+  domain_ids<-web_b2_domain_order(unique(vapply(cand$domains,function(z)z$domain_id,character(1))))
   domain_names<-vapply(domain_ids,function(d)Filter(function(z)identical(z$domain_id,d),cand$domains)[[1L]]$domain,character(1))
   cell<-function(list_,sid,d=NULL){
     hit<-Filter(function(z)identical(z$screening_id,sid) && (is.null(d)||identical(z$domain_id,d)),list_)

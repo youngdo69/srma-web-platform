@@ -4,9 +4,9 @@
   "base_manifest_sha256": "2283f4179072f8410c27b8e268984334397b5998f391f54738f59c8b15d17ef5",
   "files": {
     "web/adapter/evidence.R": "3cc4d997cd7b89171d1e9b03f077b55993ce737fcec81c542dde31dbab2ffbc0",
-    "web/adapter/pdf_results.R": "ad1365a3768dd539939c0326a52283d134aa7008b44839c646c67377709794c8",
-    "web/R/evidence.R": "ce3a3ac38d387a17d06b97d588412afc7ec124e7f01814e2eb8c865249328ec1",
-    "web/ui/evidence.R": "98d4cb7ba154c0307e2afa44a5b16466b626cc699fc95b68fbf298c9bb2f0539",
+    "web/adapter/pdf_results.R": "b1e369f6bc88108e63a6cebd407461c034d9f8e82b368483a8057150ee23dcee",
+    "web/R/evidence.R": "961e7168859cd04971c99b40126383201bc1960c76494fa3c12991992e6856cc",
+    "web/ui/evidence.R": "89b1ad9d67cd29d1f430ff20bb924b0db0da615c0c3a23a9bb74c81250f646e4",
     "web/R/service.R": "90164c6f78c3b3e940a4b2ea2dee272afb5ac1e0cb740f7e067e9ed3f7c73b04",
     "web/R/adapter.R": "1360ecc7323126f14b542b423e16ee90c2e13d1470cbdf52f4099bf1917a1d59",
     "web/ui/app.R": "75fe3d7b1d917aeb810c9718cd0afd57059f50ad5559f6b26a3fa4e09090d169",
