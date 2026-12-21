@@ -51,7 +51,7 @@
     "R/31_refactor_config_driven_canonical_paths.R":  "f86a4931ddc9def19a8244b328ef005abf56ef4bac465a2ac8a8ead325942a7e",
     "R/32_route_runner_uploads_to_active_analysis.R":  "ad6de3e119471c6b9b26e80900164f166cb2132a4da09f1184dace5ed74ad0d3",
     "R/33_generate_forest_plots_and_editable_tables.R":  "67428ee7c9fe877d4b8b916e211a59db7dfdcb60038b3596f46b3ee97f214225",
-    "R/34_generate_manuscript_tables.R":  "2fd402e13545c8fb359059b71c9659db67d4add7c5d088dc8c70c49b19649821",
+    "R/34_generate_manuscript_tables.R":  "97664079e646990b183c7db4190b8d0041c3ab7bfeb16b70d18e9a8293982a3b",
     "R/35_generate_prisma_flow_diagram.R":  "79bfef03658d89c95155ecb2c31ac86f727c9cd16700761f6570539047e8a298",
     "R/36_generate_risk_of_bias.R":  "956b329c4073ac43912cda48833394259219809f78d40d85c3f56349d860e788",
     "R/37_finalize_risk_of_bias_and_generate_figures.R":  "eea95b0e5e2ea000c7ea5ba1f45e86c5534fb24541b8df3fe713df9b1e55b4e2",

@@ -2776,6 +2776,8 @@ web_c2_auto_draft <- function(x, engine, out, job_id="", scientific_library="", 
     "Narrative-only sources MUST NOT be described as pooled meta-analysis results.",
     "Every literature claim must cite an EXACT [[PMID:12345]] token from the supplied library.",
     "Do not insert any digits (years, study sizes, outcomes or percentages) outside PMID tokens in AI-authored prose.",
+    "Do not write numbers out in words either (never 'three point one three' or 'per hundred person-years');",
+    "refer to this review's estimates descriptively (for example 'the pooled incidence rate'), because the exact values are reported in the Results.",
     "A PMID is NOT evidence for an unstated claim; prefer removing unsupported claims.",
     "No URLs, no fake citations, no new numeric claims not present in frozen evidence.",
     "Do not include a heading, numbered reference list, code fence, or commentary.",
@@ -3916,7 +3918,7 @@ web_c2_9cd_quant_assets <- function(assets,x,root,engine,out) {
         "P value","I-squared","Tau-squared"),Value=c(studies,vapply(wanted,val,character(1))),stringsAsFactors=FALSE)
     }
     assets$tables[[length(assets$tables)+1L]]<-list(
-      title=paste0("Table ",idx+1L,". Approved ",web_c2_9cd_stem(a$plan$outcome),
+      title=paste0("Table ",idx+1L,". Approved ",web_c2_lcfirst(web_c2_9cd_stem(a$plan$outcome)),
         " (",web_c2_9cd_stem(a$plan$timepoint),") quantitative synthesis"),
       data=tab,origin="Frozen, approved canonical R/26 analysis; no Web recalculation")
     idx<-idx+1L

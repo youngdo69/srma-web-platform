@@ -2493,6 +2493,26 @@ if (any(table2_arm_counts > 2L)) {
   table2_row_study <- rep(resolved$.study_key, vapply(table2_long, nrow, integer(1)))
   table2 <- dplyr::bind_rows(table2_long)
   table2_required_cols <- c("Study", "Arm", "N")
+} else if (all(table2_arm_counts <= 1L) && any(table2_arm_counts == 1L)) {
+  # One group per study (prevalence, mean or incidence-rate reviews): the
+  # group's role is "single cohort" or similar, never intervention or
+  # comparator, so the two-arm columns would all be NR. Show the one group.
+  one_arm <- function(i, k) {
+    arms <- resolved$.arms[[i]]
+    if (length(arms)) safe_chr(arms[[1]][[k]], NA_character_) else NA_character_
+  }
+  col <- function(k) to_nr(vapply(seq_len(nrow(resolved)), one_arm, character(1), k = k))
+  table2 <- tibble::tibble(
+    `Study` = to_nr(resolved$study_label),
+    `N` = col("n"),
+    `Age` = col("age"),
+    `Female (%)` = col("female"),
+    `Diabetes (%)` = col("diabetes"),
+    `Hypertension (%)` = col("hypertension"),
+    `CKD / renal function` = col("renal"),
+    `LVEF / HF` = col("lvef_hf")
+  )
+  table2_required_cols <- c("Study", "N")
 }
 
 table2_informative_cols <- names(table2)[

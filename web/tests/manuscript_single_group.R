@@ -62,5 +62,7 @@ stopifnot(identical(web_stat_lcfirst("Incident tuberculosis"), "incident tubercu
   identical(web_c2_lcfirst("Follow-up on ART"), "follow-up on ART"))
 ms <- paste(readLines("web/R/manuscript.R", warn = FALSE), collapse = "\n")
 stopifnot(!grepl("tolower(web_c2_9cd_stem(a$plan$timepoint))", ms, fixed = TRUE),
-  grepl('paste(c(MEAN="mean",IR="incidence rate")[used],collapse=" or ")', ms, fixed = TRUE))
+  grepl('paste(c(MEAN="mean",IR="incidence rate")[used],collapse=" or ")', ms, fixed = TRUE),
+  grepl('". Approved ",web_c2_lcfirst(web_c2_9cd_stem(a$plan$outcome))', ms, fixed = TRUE),
+  grepl("Do not write numbers out in words", ms, fixed = TRUE))
 cat("manuscript_single_group: PASS\n")
