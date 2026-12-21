@@ -222,6 +222,7 @@
 "All original screening IDs remain in the final audit.": "원래 선별 ID가 최종 감사 기록에 모두 남아 있습니다.",
 "All pairs (league table)": "모든 쌍(리그 표)",
 "All records": "전체 레코드",
+"All required checks and review items are resolved.": "필수 점검과 검토 항목이 모두 해결되었습니다.",
 "All results verified in one new Evidence Version. Edit and verify again if needed, or finalize and continue.": "모든 결과를 하나의 새 근거 버전에서 확인했습니다. 필요하면 수정 후 다시 확인하거나, 확정하고 계속하세요.",
 "All saved versions of this review will disappear from the active Current review list. Saved versions, files and the review history are kept for research integrity.": "이 리뷰의 모든 저장 버전이 현재 리뷰 목록에서 사라집니다. 연구 무결성을 위해 저장 버전, 파일, 리뷰 기록은 보관됩니다.",
 "All selected outcomes are shown together. Compare the AI proposal with the PDF; leave the correction empty if correct. Edit only errors, then confirm everything once.": "선택한 결과변수를 모두 함께 보여 줍니다. AI 제안을 PDF와 비교하고, 맞으면 수정란을 비워 두세요. 틀린 것만 고친 뒤 한 번에 확인하세요.",
@@ -935,6 +936,7 @@
 "Final author approval opens after the required scientific checks pass.": "필수 과학적 점검을 통과하면 최종 저자 승인이 열립니다.",
 "Final batch verification does not match the exact synthesis results.": "최종 일괄 확인이 종합 결과와 맞지 않습니다.",
 "Final check": "최종 점검",
+"Final check approved": "최종 점검 승인됨",
 "Final manuscript approval opens when the required checks are complete.": "필수 점검이 끝나면 최종 원고 승인이 열립니다.",
 "Final narrative result set is empty.": "최종 서술 결과 세트가 비어 있습니다.",
 "Final package created from the approved versions.": "승인된 버전으로 최종 패키지를 만들었습니다.",
@@ -1714,6 +1716,7 @@
 "Read the results": "결과 읽기",
 "Ready": "준비됨",
 "Ready - check and approve": "준비됨 - 확인 후 승인",
+"Ready for final approval": "최종 승인 가능",
 "Ready for release": "공개 준비됨",
 "Reason": "사유",
 "Reason (only if grouped or renamed)": "사유(묶거나 이름을 바꾼 경우만)",
@@ -3020,6 +3023,10 @@
 "✕ Processing failed": "✕ 처리 실패"
 },
 "patterns": [
+[
+"(\\d+) saved review items · all resolved",
+"$1개 검토 항목 저장됨 · 모두 해결됨"
+],
 [
 "Automatic checks: PRISMA diagram (passed|needs a look); tables and figures (passed|need a look)\\. Please read the draft and make your own final check\\.",
 "자동 점검: PRISMA 흐름도 $1, 표와 그림 $2. 초안을 직접 읽고 최종 확인을 해 주세요."

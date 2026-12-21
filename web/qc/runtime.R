@@ -2113,7 +2113,7 @@ srma_qc_review_attach <- function(input,output,session,request,review,notice,rea
       "Deferred"=sum(decisions=="DEFER"),"Not reviewed"=sum(!nzchar(decisions)),
       "Manuscript approved"=as.integer(identical(checks$manuscript_stage,"APPROVED")),
       "Required checks pending"=if(length(rules))as.character(required) else "Checking",
-      "Final submission"=if(isTRUE(checks$integration$SUBMISSION_READY))"Ready" else "Blocked")
+      "Final submission"=srma_qc_submission_label(checks$integration))
     shiny::tags$dl(class="srma-review-metrics",lapply(names(counts),function(k)
       shiny::div(shiny::tags$dt(k),shiny::tags$dd(counts[[k]]))))
   })
@@ -2235,20 +2235,31 @@ srma_qc_review_attach <- function(input,output,session,request,review,notice,rea
       if(decision=="MODIFY")"Enter the change and the reason." else "Enter the reason for your decision.")
   })
 }
-srma_qc_researcher_review <- function(q,z,show_questions=TRUE) {
+srma_qc_submission_label <- function(integration) {
+  if(isTRUE(integration$SUBMISSION_READY))return("Ready")
+  if(isTRUE(integration$FINAL_QC_APPROVED))return("Final check approved")
+  if(isTRUE(integration$SUBMISSION_CLEARED))return("Ready for final approval")
+  "Blocked"
+}
+srma_qc_researcher_review <- function(q,z,show_questions=TRUE,cleared=FALSE) {
   if(is.null(q))return(htmltools::tags$p("No saved review for this manuscript."))
   if(!is.null(q$error))return(htmltools::tags$p("Saved review results could not be opened. Ask your administrator."))
   issues<-c(srma_qc_link_list(q$checks),srma_qc_link_list(q$ai$checks))
   remaining<-sum(vapply(issues,function(t)
     srma_qc_one(t$status) %in% c("BLOCKED","WARNING","NOT_ASSESSED"),logical(1)))
-  saved<-if(identical(q$status,"BLOCKED"))
+  # The saved report keeps its original status; decisions recorded in step 2
+  # can resolve every item, so the summary follows the current submission state.
+  saved<-if(isTRUE(cleared))
+    htmltools::tags$p(sprintf("%d saved review items · all resolved",remaining)) else
+    if(identical(q$status,"BLOCKED"))
     htmltools::tags$p(sprintf("%d saved review items · final submission blocked",remaining))
   if(is.null(z))return(htmltools::tagList(saved,htmltools::tags$p("Checking existing data automatically.")))
   if(!is.null(z$error))return(htmltools::tagList(saved,
     htmltools::tags$p("There was a problem checking additional data. Ask your administrator.")))
   questions<-unique(Filter(nzchar,vapply(z$findings,function(t)
     srma_qc_one(t$question),character(1))))
-  message<-if(length(questions))"Your judgement is needed: some items remain before submission." else
+  message<-if(isTRUE(cleared))"All required checks and review items are resolved." else
+    if(length(questions))"Your judgement is needed: some items remain before submission." else
     if(remaining>0L || !identical(q$status,"PASS"))"Some items remain before submission. See Administrator tools for details." else
       "Existing data checked automatically. Final submission needs your approval."
   htmltools::tagList(saved,htmltools::tags$p(message),
@@ -2562,7 +2573,8 @@ srma_qc_attach <- function(input,output,session,request,settings,con) {
           style="font-size:11px;color:#64748b;")) else NULL)
   })
   output$srma_qc_autolink_ui<-shiny::renderUI({
-    srma_qc_researcher_review(report(),autolink(),show_questions=!is.list(confirmation()))
+    srma_qc_researcher_review(report(),autolink(),show_questions=!is.list(confirmation()),
+      cleared=isTRUE(r40_state()$integration$SUBMISSION_CLEARED))
   })
   output$srma_qc_link_diagnostics<-shiny::renderUI({
     z<-autolink()

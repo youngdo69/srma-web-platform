@@ -112,12 +112,22 @@ web_r40_status <- function(con,settings,actor,project_id,version_id,job_id=NULL)
       if(identical(row$execution,"EXECUTED") && identical(row$applicability,"REQUIRED"))status$rule_matrix[[id]]<-row
     }
   status$integration$SUBMISSION_READY<-FALSE
-  if(isTRUE(status$integration$R40_VALIDATION_COMPLETE) && !length(publication$blockers)) {
+  status$integration$FINAL_QC_APPROVED<-FALSE
+  # Required checks and Scientific QC findings are all resolved for this version.
+  status$integration$SUBMISSION_CLEARED<-isTRUE(status$integration$R40_VALIDATION_COMPLETE) &&
+    is.list(publication) && !length(publication$blockers)
+  if(isTRUE(status$integration$SUBMISSION_CLEARED)) {
     last<-web_query(con,paste0("SELECT q.id FROM qc_versions q WHERE q.project_id=?p AND q.version_id=?v ",
       "AND q.status='PASSED' AND NOT EXISTS (SELECT 1 FROM qc_versions child WHERE child.parent_id=q.id) ",
       "ORDER BY q.created_at DESC LIMIT 1"),p=project_id,v=version_id)
-    if(nrow(last)==1L)status$integration$SUBMISSION_READY<-isTRUE(tryCatch(
-      web_c3_view(con,settings,actor,project_id,last$id)$eligibility$RELEASE_ELIGIBLE,error=function(e)FALSE))
+    if(nrow(last)==1L) {
+      e<-tryCatch(web_c3_view(con,settings,actor,project_id,last$id)$eligibility,error=function(e)list())
+      status$integration$SUBMISSION_READY<-isTRUE(e$RELEASE_ELIGIBLE)
+      # The research team approved the final check; only deployment-level
+      # acceptance (database, runtime, providers) can still be outstanding.
+      status$integration$FINAL_QC_APPROVED<-isTRUE(e$CURRENT) && isTRUE(e$QC_CHECKS_PASSED) &&
+        isTRUE(e$HUMAN_QC_APPROVED) && isTRUE(e$SCIENTIFIC_PUBLICATION_QC_CLEARED)
+    }
   }
   if(isTRUE(status$integration$R40_VALIDATION_COMPLETE)) {
     worker<-isTRUE(publication$r40[[1L]]$source_ref %in% c("canonical_r40_worker","r40_manuscript_revision"))

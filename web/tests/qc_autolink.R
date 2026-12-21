@@ -114,6 +114,13 @@ html<-as.character(srma_qc_researcher_review(qc,linked))
 stopifnot(grepl(by_family$pico$question,html,fixed=TRUE),
   !grepl("C02|SHA-256|NOT_APPLICABLE|BLOCKED|No verified primary endpoint",html),
   grepl("srma_qc_link_diagnostics",as.character(srma_qc_simple_ui()),fixed=TRUE))
+cleared<-as.character(srma_qc_researcher_review(qc,linked,cleared=TRUE))
+stopifnot(grepl("all resolved",cleared,fixed=TRUE),!grepl("final submission blocked",cleared,fixed=TRUE),
+  grepl("final submission blocked",html,fixed=TRUE),
+  identical(srma_qc_submission_label(list()),"Blocked"),
+  identical(srma_qc_submission_label(list(SUBMISSION_CLEARED=TRUE)),"Ready for final approval"),
+  identical(srma_qc_submission_label(list(SUBMISSION_CLEARED=TRUE,FINAL_QC_APPROVED=TRUE)),"Final check approved"),
+  identical(srma_qc_submission_label(list(SUBMISSION_READY=TRUE)),"Ready"))
 cat("Canonical evidence, negative bindings and Final QC UI contract PASS\n")
 
 # Existing, Human-approved plan authorizes reuse of the exact frozen library.
