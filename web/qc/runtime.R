@@ -2127,6 +2127,71 @@ srma_qc_review_attach <- function(input,output,session,request,review,notice,rea
       shiny::textAreaInput("srma_qc_author_reason","Reason for final approval",rows=2),
       shiny::actionButton("srma_qc_author_approve","Approve"))
   })
+  # Final approval: shown once every required check and review item is
+  # resolved. The final check starts by itself (local, no AI cost).
+  final<-shiny::reactiveVal(NULL)
+  started<-shiny::reactiveVal("")
+  load_final<-function()final(tryCatch(request("qc_final_state",args()),
+    error=function(e)list(state="ERROR")))
+  shiny::observe({
+    checks<-r40()
+    if(!isTRUE(checks$integration$SUBMISSION_CLEARED))return(final(NULL))
+    shiny::isolate(load_final())
+  })
+  shiny::observe({
+    f<-final()
+    if(!is.list(f))return()
+    key<-paste(args(),collapse="/")
+    if(identical(f$state,"NOT_STARTED") && !identical(shiny::isolate(started()),key)) {
+      started(key)
+      started_ok<-tryCatch({request("qc_start",args());TRUE},error=function(e)FALSE)
+      if(started_ok)load_final() else final(list(state="ERROR"))
+    }
+    # A finished check is loaded at once so its review items can be shown.
+    if(identical(f$state,"READY")) {
+      loaded<-tryCatch({request("qc_accept",list(project_id=input$project,qc_id=f$qc_id));TRUE},
+        error=function(e)FALSE)
+      if(loaded)load_final() else final(list(state="ERROR"))
+    }
+    if(identical(f$state,"RUNNING")) {
+      shiny::invalidateLater(5000)
+      shiny::isolate(load_final())
+    }
+  })
+  output$srma_qc_final<-shiny::renderUI({
+    f<-final()
+    if(!is.list(f))return(NULL)
+    box<-function(...)shiny::div(class="srma-review-card",shiny::tags$h4("Final approval"),...)
+    shown<-switch(f$state,
+      NOT_STARTED=,RUNNING=,READY=box(shiny::p("Preparing the final check... This takes about a minute.")),
+      FAILED=box(shiny::p("The final check found problems that must be fixed first:"),
+        shiny::tags$ul(lapply(f$problems,shiny::tags$li))),
+      APPROVED=box(shiny::p(paste("Final check approved ·",srma_qc_one(f$review$actor),srma_qc_one(f$review$at))),
+        shiny::p(srma_qc_one(f$review$rationale))),
+      REVIEW=NULL,
+      box(shiny::p("The final check could not be opened. Ask your administrator.")))
+    if(!is.null(shown))return(shown)
+    box(
+      if(length(f$items))shiny::tagList(shiny::p("Check each item below in the manuscript before you approve."),
+        shiny::tags$ul(lapply(f$items,function(i)shiny::tags$li(shiny::tags$strong(i$affected),": ",i$message)))),
+      shiny::checkboxInput("srma_qc_final_confirm",
+        "I checked the numbers, tables, figures, citations, Methods and layout, and each item listed above.",FALSE),
+      shiny::textAreaInput("srma_qc_final_reason","Reason for approval",rows=2),
+      shiny::actionButton("srma_qc_final_approve","Approve final check",class="btn-primary",
+        onclick="this.disabled=true;var n=document.getElementById('srma_qc_final_saving');if(n)n.style.display='block';"),
+      shiny::p(id="srma_qc_final_saving",style="display:none;color:#555;",
+        "Saving the approval and checking the sources again... This takes about a minute."))
+  })
+  shiny::observeEvent(input$srma_qc_final_approve,{
+    f<-final()
+    if(!is.list(f) || !identical(f$state,"REVIEW"))return()
+    answer<-tryCatch(request("qc_final_approve",c(args(),list(qc_id=f$qc_id,
+      confirmed=isTRUE(input$srma_qc_final_confirm),rationale=srma_qc_one(input$srma_qc_final_reason)))),error=identity)
+    if(inherits(answer,"error"))return(notice(busy_error(answer)))
+    final(answer)
+    refresh_r40()
+    notice("Final check approved.")
+  })
   shiny::observeEvent(input$srma_qc_author_approve,{
     answer<-tryCatch(request("manuscript_approve",c(args(),list(confirmed=isTRUE(input$srma_qc_author_confirm),
       rationale=srma_qc_one(input$srma_qc_author_reason)))),error=identity)
@@ -2146,6 +2211,7 @@ srma_qc_review_attach <- function(input,output,session,request,review,notice,rea
       ".srma-review-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:12px 0}.srma-review-metrics>div{background:#f1f5f9;padding:10px;border-radius:6px}.srma-review-metrics dt{font-size:12px;color:#475569}.srma-review-metrics dd{margin:4px 0 0;font-size:18px;font-weight:700}.srma-review-step{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0}.srma-review-card{border:1px solid #cbd5e1;padding:16px;border-radius:8px;margin:8px 0 12px}.srma-review-card details{margin:8px 0}.srma-review-card pre{max-height:280px;white-space:pre-wrap;overflow:auto}")),
       shiny::tags$h3("Researcher Review & Approval"),
       shiny::uiOutput("srma_qc_review_metrics"),shiny::uiOutput("srma_qc_review_author"),
+      shiny::uiOutput("srma_qc_final"),
       if(length(state$reused))shiny::tags$details(shiny::tags$summary("Reused approvals"),
         shiny::tags$ul(lapply(names(state$reused),function(k) {
           a<-state$reused[[k]]

@@ -1353,6 +1353,29 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      analysis lineage only: an NMA manuscript keeps its network results in
      source$networks, so "Analyses checked" is 0 (add network lineage); any web code change invalidates the R/40 receipt, so a
      finished pilot needs a paid re-run after each toolkit fix.
+  86. Pilot follow-ups done (2026-12-21, PR #7). The four toolkit follow-ups
+     of item 85 are fixed:
+     - Final QC step 2 has the researcher's final approval: once every
+       required check and review item is resolved, the final check is
+       prepared automatically (local, no AI cost), its items are listed, and
+       one confirmation with a reason approves it; deterministic problems
+       are listed and block. The listed items are saved in one record (one
+       record per item re-verified every source and took minutes); a
+       progress line shows while it saves (about a minute).
+     - The final check re-verifies network meta-analyses: stage, PASS
+       result, plan and result review against the approved network, tables
+       and figures against its output hashes, report files against its
+       report job ("Analyses checked" now counts networks).
+     - R/34 Table 2 has one row per study arm when a study has more than two
+       arms (two-arm reviews keep the current layout); checked on the pilot
+       snapshot: 8 rows for 3 studies, Philipp 1999 placebo now shown.
+     - Tables 1-3 carry a note when their characteristics are unverified AI
+       extractions.
+     Pilot: R/40 re-run on Version 96 (USD 0.11; pilot total about USD
+     2.66), final check approved through the new step 2 panel (PASSED).
+     Tables 2 and the note appear in the Word file at the next manuscript
+     regeneration. The last commit (one-record approval) again invalidates
+     the pilot R/40 receipt; it was not re-run.
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.

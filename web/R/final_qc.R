@@ -67,6 +67,9 @@ web_c3_collect_inputs <- function(con,settings,actor,project_id,version_id,x,roo
   web_assert(nrow(j)==1&&j$state=="COMPLETE"&&j$version_id==ac$packet$source_plan_version,"Analysis job/plan lineage failed.")
   proof$analyses[[v]]<-list(job=j$id,version=j$version_id,engine=j$engine_id,attempt=web_parse(j$result_json)$provenance$attempt,plan_sha256=ac$packet$result$plan_sha256)
  }
+ # Network meta-analyses: the frozen network must still be the approved
+ # result, and every frozen table, figure and report file must match it.
+ for(v in names(x$source$networks))proof$networks[[v]]<-web_c3_network_lineage(con,settings,actor,project_id,v,x$source$networks[[v]])
  all<-c(x$source$artifacts,list(DOCX=list(id=x$docx$artifact_id,sha256=x$docx$docx_sha256,path="config/generated/final_qc_assets/manuscript.docx",type="docx")))
  for(a in all) {
   job<-if(a$type=="docx")x$docx$job_id else proof$analyses[[a$analysis_version]]$job
@@ -150,6 +153,17 @@ web_c3_resolve <- function(con,settings,actor,project_id,qc_id,finding_id,decisi
  x$resolutions[[finding_id]]<-list(decision=decision,rationale=rationale,reviewer=actor,at=web_now())
  web_tx(con,function(){web_c3_latest(con,qc_id);web_c3_context(con,settings,actor,project_id,qc_id,TRUE);web_c3_insert(con,settings,actor,project_id,c$row$version_id,x,qc_id)})
 }
+web_c3_resolve_all <- function(con,settings,actor,project_id,qc_id,finding_ids,rationale) {
+ c<-web_c3_context(con,settings,actor,project_id,qc_id,TRUE);x<-c$packet;web_c3_latest(con,qc_id)
+ web_assert(x$status %in% c("FAILED","USER_ACTION_REQUIRED"),"Choose an explicit Human review action.")
+ human<-vapply(Filter(function(a)a$mode=="HUMAN",x$result$findings),function(a)a$id,character(1))
+ web_assert(length(finding_ids)>0L&&!anyDuplicated(finding_ids)&&all(finding_ids %in% human),
+  "Deterministic findings cannot be waived. Correct the upstream source.")
+ web_assert(nzchar(trimws(web_c2_text(rationale,settings$engine_root))),"Explain the Human scientific review.")
+ at<-web_now()
+ for(id in finding_ids)x$resolutions[[id]]<-list(decision="CONFIRMED",rationale=rationale,reviewer=actor,at=at)
+ web_tx(con,function(){web_c3_latest(con,qc_id);web_c3_insert(con,settings,actor,project_id,c$row$version_id,x,qc_id)})
+}
 web_c3_approve <- function(con,settings,actor,project_id,qc_id,confirmed,rationale) {
  c<-web_c3_context(con,settings,actor,project_id,qc_id,TRUE);x<-c$packet;web_c3_latest(con,qc_id)
  web_c3_require_submission(x$proof$publication_qc)
@@ -188,4 +202,75 @@ web_c3_list <- function(con,actor,project_id) {web_authorize(con,actor,project_i
 web_c3_invalidate_audit <- function(con,project,actor,new_version) {
  rows<-web_query(con,"SELECT id FROM qc_versions WHERE project_id=?p AND status='PASSED'",p=project$id)
  if(nrow(rows))web_audit(con,project,"FINAL_QC_INVALIDATED",new_version,actor,list(historical_qc=as.list(rows$id),reason="Upstream version changed; historical QC retained"))
+}
+# Researcher-facing final approval (Final QC step 2). The final check runs on
+# the local worker; the researcher confirms the listed Human review items and
+# approves in one action. The Administrator tools keep the step-by-step form.
+web_c3_final_leaf <- function(con,project_id,version_id) {
+ r<-web_query(con,paste0("SELECT q.id FROM qc_versions q WHERE q.project_id=?p AND q.version_id=?v ",
+  "AND NOT EXISTS (SELECT 1 FROM qc_versions child WHERE child.parent_id=q.id) ORDER BY q.created_at DESC LIMIT 1"),
+  p=project_id,v=version_id)
+ if(nrow(r))r$id[1] else NULL
+}
+web_c3_final_state <- function(con,settings,actor,project_id,version_id) {
+ web_authorize(con,actor,project_id)
+ id<-web_c3_final_leaf(con,project_id,version_id)
+ if(is.null(id))return(list(state="NOT_STARTED"))
+ v<-web_c3_view(con,settings,actor,project_id,id)
+ if(!isTRUE(v$eligibility$CURRENT))return(list(state="NOT_STARTED",outdated=TRUE))
+ out<-list(qc_id=id)
+ if(identical(v$status,"PENDING")) {
+  out$state<-switch(v$effective_status,COMPLETE="READY",FAILED="FAILED",CANCELLED="FAILED","RUNNING")
+  if(identical(out$state,"FAILED"))out$problems<-list("The final check could not finish. Run it again.")
+  return(out)
+ }
+ human<-Filter(function(f)identical(f$mode,"HUMAN"),v$result$findings)
+ out$items<-lapply(human,function(f)list(id=f$id,affected=web_b2_nr_one(f$affected),message=web_b2_nr_one(f$message),
+  resolved=identical(v$resolutions[[f$id]]$decision,"CONFIRMED")))
+ if(identical(v$status,"PASSED")) {
+  out$state<-"APPROVED";out$review<-v$review
+ } else if(!isTRUE(v$result$machine_pass)) {
+  out$state<-"FAILED"
+  out$problems<-lapply(Filter(function(f)!identical(f$mode,"HUMAN"),v$result$findings),
+   function(f)paste0(web_b2_nr_one(f$affected),": ",web_b2_nr_one(f$message)))
+ } else out$state<-"REVIEW"
+ out
+}
+web_c3_final_approve <- function(con,settings,actor,project_id,version_id,qc_id,confirmed,rationale) {
+ web_assert(isTRUE(confirmed)&&is.character(rationale)&&length(rationale)==1L&&nzchar(trimws(rationale)),
+  "Confirm that you checked the manuscript and each listed item, and enter a reason.")
+ web_assert(identical(web_c3_final_leaf(con,project_id,version_id),qc_id),
+  "The final check changed. Check the current result.","STALE_UPSTREAM_VERSION")
+ # Only a loaded result can be approved: the researcher has seen its items.
+ s<-web_c3_final_state(con,settings,actor,project_id,version_id)
+ web_assert(identical(s$state,"REVIEW"),"The final check is not ready for approval.")
+ # All listed items are confirmed in one QC record: each separate record
+ # re-verifies every source, which made approval take minutes.
+ open<-vapply(Filter(function(i)!isTRUE(i$resolved),s$items),function(i)i$id,character(1))
+ if(length(open))web_c3_resolve_all(con,settings,actor,project_id,qc_id,open,rationale)
+ web_c3_approve(con,settings,actor,project_id,web_c3_final_leaf(con,project_id,version_id),TRUE,rationale)
+ web_c3_final_state(con,settings,actor,project_id,version_id)
+}
+web_c3_network_lineage <- function(con,settings,actor,project_id,version_id,n) {
+ c<-web_nma_context(con,settings,actor,project_id,version_id,current=TRUE);p<-c$packet
+ web_assert(identical(p$stage,"APPROVED")&&identical(p$result$status,"PASS")&&identical(p$nma_id,n$nma_id)&&
+   identical(web_c2_hash(p$plan),web_c2_hash(n$plan))&&identical(web_c2_hash(p$result_review),web_c2_hash(n$result_review)),
+   "Network analysis differs from the exact approved source.")
+ hashes<-p$result$output_hashes
+ report<-c("nma_report_text.md","nma_report_checks.json","nma_supplement.xlsx")
+ arts<-web_query(con,"SELECT logical_name,checksum FROM artifacts WHERE project_id=?p AND job_id=?j AND status='AVAILABLE'",
+   p=project_id,j=n$report_job_id)
+ for(name in names(n$files)) {
+  f<-n$files[[name]]
+  if(name %in% report) {
+   a<-arts[arts$logical_name==name,,drop=FALSE]
+   web_assert(nrow(a)==1L&&identical(a$checksum[[1]],f$sha256),"Network report file differs from its approved report job.")
+  } else {
+   rel<-paste0("results/network_meta_analysis/",if(grepl("[.]csv$",name))"tables/" else "figures/",name)
+   web_assert(!is.null(hashes[[rel]])&&identical(hashes[[rel]],f$sha256),"Network table or figure differs from the approved result.")
+  }
+ }
+ web_assert(all(report %in% names(n$files)),"Network report files are missing from the manuscript source.")
+ list(version=version_id,nma_id=n$nma_id,report_job=n$report_job_id,plan_sha256=web_c2_hash(n$plan),
+   files=lapply(n$files,function(f)f$sha256))
 }

@@ -3321,7 +3321,8 @@ web_c2_9cd_prepare <- function(root,engine,out,x) {
     path<-file.path(stage,"results/manuscript/tables",spec$file)
     tab<-web_c2_9cd_read_tab(path)
     if(!is.null(tab))result$tables[[length(result$tables)+1L]]<-list(
-      title=spec$name,data=tab,origin="Canonical R/34 from same-version staged inputs")
+      title=spec$name,data=tab,origin="Canonical R/34 from same-version staged inputs",
+      note=web_c2_9cd_unverified_note(x))
   }
   if(!any(vapply(result$tables,function(t)startsWith(t$title,"Table 1."),logical(1)))) {
     tab<-web_c2_9cd_study_table(x)
@@ -3341,6 +3342,20 @@ web_c2_9cd_prepare <- function(root,engine,out,x) {
     list(title="Figure 2. Study-level outcome evidence coverage (not pooled effects)",
       path=fig2,origin="Frozen Human-verified outcome inventory")
   result
+}
+# Tables 1-3 come from the extracted study and group characteristics. When
+# some of those records are AI extractions that nobody verified against the
+# report, the table says so instead of presenting them as checked data.
+web_c2_9cd_unverified_note <- function(x) {
+  t<-x$source$evidence$tables
+  rows<-c(t$AI_study_characteristics,t$AI_group_characteristics)
+  if(!length(rows))return("")
+  state<-toupper(vapply(rows,function(r)web_c2_9b_one(r$.verification),character(1)))
+  open<-sum(state=="UNVERIFIED")
+  if(!open)return("")
+  if(open==length(rows))
+    "These characteristics were extracted from the study reports with AI assistance and have not been individually verified against the source documents." else
+    "Some of these characteristics were extracted from the study reports with AI assistance and have not yet been verified against the source documents."
 }
 # T1: the executed search, read from same-version canonical records only.
 web_c2_9cd_search_record <- function(root,manifest,paths) {

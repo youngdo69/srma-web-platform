@@ -1541,6 +1541,66 @@ group_rows_for_role <- function(study_rows, role) {
 }
 
 
+# Every extracted arm of one study, in arm order, with its baseline values.
+# Used for the per-arm Table 2 when a study has more than two arms.
+study_arms <- function(study_rows) {
+
+  if (is.null(study_rows) || nrow(study_rows) == 0L) {
+    return(list())
+  }
+
+  name_col <- first_existing_col(
+    study_rows,
+    c("group_name", "arm_name", "group_label", "arm_label")
+  )
+  index_col <- first_existing_col(
+    study_rows,
+    c("group_index", "arm_index", "group_id", "arm_id")
+  )
+
+  if (is.na(name_col) && is.na(index_col)) {
+    return(list())
+  }
+
+  arm_name <- if (is.na(name_col)) {
+    rep(NA_character_, nrow(study_rows))
+  } else {
+    clean_value(study_rows[[name_col]])
+  }
+  arm_key <- if (is.na(index_col)) {
+    arm_name
+  } else {
+    clean_value(study_rows[[index_col]])
+  }
+  arm_key[is.na(arm_key)] <- arm_name[is.na(arm_key)]
+
+  keep <- !is.na(arm_key)
+
+  if (!any(keep)) {
+    return(list())
+  }
+
+  keys <- unique(arm_key[keep])
+  numeric_keys <- suppressWarnings(as.numeric(keys))
+  if (!anyNA(numeric_keys)) {
+    keys <- keys[order(numeric_keys)]
+  }
+
+  lapply(keys, function(k) {
+    rows <- study_rows[keep & arm_key == k, , drop = FALSE]
+    if (".source_rank" %in% names(rows)) {
+      rows <- rows[order(rows$.source_rank), , drop = FALSE]
+    }
+    names_k <- arm_name[keep & arm_key == k]
+    names_k <- names_k[!is.na(names_k)]
+    c(
+      list(arm = if (length(names_k)) names_k[[1]] else paste("Arm", k)),
+      resolve_group_baseline(rows)
+    )
+  })
+}
+
+
 plain_number <- function(x) {
 
   x <- clean_value(x)
@@ -2294,7 +2354,8 @@ resolved_rows <- lapply(
       .source_group_baseline_present =
         group_source_has_baseline_values(intervention_group) ||
         group_source_has_baseline_values(comparator_group),
-      .source_intervention_present = !is.na(source_intervention)
+      .source_intervention_present = !is.na(source_intervention),
+      .arms = list(study_arms(study_rows))
     )
   }
 )
@@ -2402,6 +2463,37 @@ table2_required_cols <- c(
   "Intervention N",
   "Comparator N"
 )
+table2_row_study <- resolved$.study_key
+
+# A study with more than two arms (for example a three-arm trial in a network
+# meta-analysis) cannot be shown as intervention versus comparator columns:
+# Table 2 then has one row per study arm, named as extracted.
+table2_arm_counts <- vapply(resolved$.arms, length, integer(1))
+
+if (any(table2_arm_counts > 2L)) {
+  table2_long <- lapply(seq_len(nrow(resolved)), function(i) {
+    arms <- resolved$.arms[[i]]
+    if (!length(arms)) {
+      arms <- list(list(arm = NA_character_, n = NA_character_, age = NA_character_,
+        female = NA_character_, diabetes = NA_character_, hypertension = NA_character_,
+        renal = NA_character_, lvef_hf = NA_character_))
+    }
+    tibble::tibble(
+      `Study` = to_nr(resolved$study_label[[i]]),
+      `Arm` = to_nr(vapply(arms, function(a) safe_chr(a$arm, NA_character_), character(1))),
+      `N` = to_nr(vapply(arms, function(a) safe_chr(a$n, NA_character_), character(1))),
+      `Age` = to_nr(vapply(arms, function(a) safe_chr(a$age, NA_character_), character(1))),
+      `Female (%)` = to_nr(vapply(arms, function(a) safe_chr(a$female, NA_character_), character(1))),
+      `Diabetes (%)` = to_nr(vapply(arms, function(a) safe_chr(a$diabetes, NA_character_), character(1))),
+      `Hypertension (%)` = to_nr(vapply(arms, function(a) safe_chr(a$hypertension, NA_character_), character(1))),
+      `CKD / renal function` = to_nr(vapply(arms, function(a) safe_chr(a$renal, NA_character_), character(1))),
+      `LVEF / HF` = to_nr(vapply(arms, function(a) safe_chr(a$lvef_hf, NA_character_), character(1)))
+    )
+  })
+  table2_row_study <- rep(resolved$.study_key, vapply(table2_long, nrow, integer(1)))
+  table2 <- dplyr::bind_rows(table2_long)
+  table2_required_cols <- c("Study", "Arm", "N")
+}
 
 table2_informative_cols <- names(table2)[
   vapply(
@@ -2547,7 +2639,7 @@ for (i in seq_len(nrow(resolved))) {
     isTRUE(resolved$.source_group_baseline_present[[i]]) &&
     all(
       unlist(
-        table2[i, setdiff(names(table2), "Study"), drop = FALSE],
+        table2[table2_row_study == key_i, setdiff(names(table2), c("Study", "Arm")), drop = FALSE],
         use.names = FALSE
       ) == "NR"
     )
@@ -2819,7 +2911,7 @@ openxlsx::addWorksheet(
 openxlsx::writeData(
   wb,
   "Resolved_Data_Audit",
-  resolved
+  resolved[, setdiff(names(resolved), ".arms"), drop = FALSE]
 )
 
 openxlsx::addWorksheet(
