@@ -125,20 +125,31 @@ slugify <- function(x) {
 
 normalize_key <- function(x) slugify(x)
 
-# Folder name for one analysis group. Same length cap as R/26-R/28
-# (Windows MAX_PATH, 260 characters): a long label keeps a readable prefix
-# plus a stable hash of the full slug, so distinct groups stay distinct.
-group_dir_component <- function(x) {
+# Folder name for one analysis group (Windows MAX_PATH, 260 characters).
+# A long label keeps a readable prefix plus a stable hash of the full slug,
+# so distinct groups stay distinct. At most 48 characters, as in R/26-R/28,
+# and shorter when the output folder itself is deep (max_len); a very small
+# budget leaves the hash alone.
+group_dir_component <- function(x, max_len = 48L) {
   x <- slugify(x)
-  long <- !is.na(x) & nchar(x) > 48L
+  max_len <- max(8L, as.integer(max_len))
+  long <- !is.na(x) & nchar(x) > max_len
   if (any(long)) {
-    x[long] <- paste0(
-      sub("[_.-]+$", "", substr(x[long], 1L, 39L)),
-      "_",
-      substr(vapply(x[long], digest::digest, character(1), algo = "md5", serialize = FALSE), 1L, 8L)
-    )
+    hash <- substr(vapply(x[long], digest::digest, character(1), algo = "md5", serialize = FALSE), 1L, 8L)
+    x[long] <- if (max_len >= 17L) {
+      paste0(sub("[_.-]+$", "", substr(x[long], 1L, max_len - 9L)), "_", hash)
+    } else {
+      hash
+    }
   }
   x
+}
+
+# Room left for the group folder name under output_root, so that the longest
+# file R/28B writes there still fits in 259 characters.
+group_dir_budget <- function(root, longest_file = "study_effects_for_exploratory_diagnostics.csv") {
+  root <- normalizePath(root, winslash = "/", mustWork = FALSE)
+  as.integer(min(48L, 259L - nchar(root) - 2L - nchar(longest_file)))
 }
 
 normalize_name <- function(x) {
@@ -1441,7 +1452,7 @@ workbook_payload <- list()
 for (i in seq_len(nrow(execution_summary))) {
   analysis_group <- execution_summary$analysis_group[[i]]
   group_key <- execution_summary$group_key[[i]]
-  group_dir <- file.path(output_root, group_dir_component(analysis_group))
+  group_dir <- file.path(output_root, group_dir_component(analysis_group, group_dir_budget(output_root)))
   dir.create(group_dir, recursive = TRUE, showWarnings = FALSE)
 
   cat("------------------------------------------------------------\n",
