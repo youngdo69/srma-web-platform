@@ -184,10 +184,20 @@ web_certainty_latest <- function(con, project_id, evidence_version) {
 }
 
 # ----------------------------------------------------------- Web service --
+# The protocol and certainty belong to the evidence version (the approved
+# study data). After the analysis the selected version is usually an analysis
+# version (plan or approved results); use the evidence version it analysed,
+# so the researcher never has to go back and pick an older version.
+web_pc_evidence_version <- function(con, project_id, version_id) {
+  a <- web_query(con, "SELECT evidence_version_id FROM analysis_versions WHERE project_id=?p AND version_id=?v",
+    p = project_id, v = version_id)
+  if (nrow(a) && !is.na(a$evidence_version_id[1]) && nzchar(a$evidence_version_id[1])) a$evidence_version_id[1] else version_id
+}
 # Approved analyses of an evidence version: latest approval per set (group +
 # role), with the inputs a reviewer needs to rate certainty.
 web_pc_view <- function(con, settings, actor, project_id, version_id) {
   web_authorize(con, actor, project_id)
+  version_id <- web_pc_evidence_version(con, project_id, version_id)
   eff <- web_protocol_effective(con, settings, actor, project_id, version_id)
   a <- web_query(con, paste("SELECT a.version_id FROM analysis_versions a JOIN project_versions v ON v.id=a.version_id",
     "WHERE a.project_id=?p AND a.evidence_version_id=?e AND a.stage='APPROVED' ORDER BY v.version"),
@@ -199,10 +209,11 @@ web_pc_view <- function(con, settings, actor, project_id, version_id) {
       timepoint = x$plan$timepoint, design = x$plan$design, studies = s$studies,
       effect_measure = s$effect_measure, pooled_effect = s$pooled_effect, lower_ci = s$lower_ci,
       upper_ci = s$upper_ci, i2 = s$i2, report_ids = x$plan$report_ids,
+      effect_unit = as.character(s$effect_unit %||% ""),
       # GRADE for an overall prevalence or incidence estimate (Iorio et al., BMJ
       # 2015) starts from High with suitable observational studies; for
       # comparative effects only randomized trials start from High.
-      start = if (identical(as.character(s$effect_measure), "PROP") ||
+      start = if (as.character(s$effect_measure) %in% c("PROP", "MEAN", "IR") ||
         grepl("RCT|random", x$plan$design, ignore.case = TRUE)) "High" else "Low")
   })
   key <- vapply(rows, function(r) paste(r$group, r$role, sep = "\r"), character(1))
@@ -213,6 +224,7 @@ web_pc_view <- function(con, settings, actor, project_id, version_id) {
 
 web_pc_amend <- function(con, settings, actor, project_id, version_id, values) {
   v <- function(k) web_pc_one(values[[k]])
+  version_id <- web_pc_evidence_version(con, project_id, version_id)
   view <- web_pc_view(con, settings, actor, project_id, version_id)
   alpha <- suppressWarnings(as.numeric(v("alpha")))
   web_assert(length(alpha) == 1L && is.finite(alpha) && alpha > 0 && alpha < 1,
@@ -242,6 +254,7 @@ web_pc_amend <- function(con, settings, actor, project_id, version_id, values) {
 web_pc_certainty_save <- function(con, settings, actor, project_id, version_id, entries_json, rationale) {
   entries <- tryCatch(jsonlite::fromJSON(as.character(entries_json), simplifyVector = FALSE), error = function(e) NULL)
   web_assert(is.list(entries) && length(entries) > 0L, "No certainty ratings were submitted.", "VALIDATION_FAILED")
+  version_id <- web_pc_evidence_version(con, project_id, version_id)
   view <- web_pc_view(con, settings, actor, project_id, version_id)
   known <- stats::setNames(view$analyses, vapply(view$analyses, `[[`, character(1), "analysis_version"))
   entries <- lapply(entries, function(e) {

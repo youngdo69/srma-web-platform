@@ -63,6 +63,8 @@ outcome_data:
     - dichotomous
     - continuous
     - proportion
+    - single_mean
+    - incidence_rate
     - time_to_event
     - reported_effect
     - other
@@ -82,6 +84,7 @@ outcome_data:
     - comparator_mean
     - comparator_sd
     - comparator_n
+    - intervention_person_time
     - unit
     - effect_measure
     - effect_estimate

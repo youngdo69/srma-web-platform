@@ -228,11 +228,19 @@ format_num <- function(x, digits = 3) {
     )
   }
 
-  formatC(
-    value,
-    format = "fg",
-    digits = digits,
-    flag = "#"
+  # "#" keeps trailing zeros ("5.00") but leaves "307." and padding when
+  # rounding reaches the units digit; drop both.
+  sub(
+    "[.]$",
+    "",
+    trimws(
+      formatC(
+        value,
+        format = "fg",
+        digits = digits,
+        flag = "#"
+      )
+    )
   )
 }
 

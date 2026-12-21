@@ -75,7 +75,7 @@ web_proxy_subject <- function(settings, request) {
   web_assert(isTRUE(settings$trusted_auth_proxy), "Organization sign-in is not configured.", "UNAUTHENTICATED")
   value <- request[[settings$auth_header]] %||% ""
   value <- trimws(as.character(value)[1])
-  web_assert(nzchar(value) && nchar(value, type = "bytes") <= 256L && !grepl("[\\r\\n]", value), "Organization sign-in was not provided by the trusted proxy.", "UNAUTHENTICATED")
+  web_assert(nzchar(value) && nchar(value, type = "bytes") <= 256L && !grepl("[\r\n]", value), "Organization sign-in was not provided by the trusted proxy.", "UNAUTHENTICATED")
   value
 }
 web_proxy_sign_in <- function(con, settings, request, ttl = 3600) {
@@ -88,7 +88,7 @@ web_proxy_sign_in <- function(con, settings, request, ttl = 3600) {
   token
 }
 web_provision_proxy_user <- function(con, subject, display_name, workspace_id, workspace_name = "Systematic Reviews") {
-  web_assert(is.character(subject) && length(subject) == 1L && nzchar(trimws(subject)) && !grepl("[\\r\\n]", subject), "Provide a valid organization subject.")
+  web_assert(is.character(subject) && length(subject) == 1L && nzchar(trimws(subject)) && !grepl("[\r\n]", subject), "Provide a valid organization subject.")
   web_assert(is.character(display_name) && length(display_name) == 1L && nzchar(trimws(display_name)), "Provide a display name.")
   web_assert(is.character(workspace_id) && length(workspace_id) == 1L && nzchar(trimws(workspace_id)), "Provide a workspace identifier.")
   existing <- web_query(con, "SELECT user_id FROM external_identities WHERE provider='trusted-proxy' AND subject=?s", s = subject)

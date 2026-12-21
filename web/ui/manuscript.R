@@ -674,6 +674,12 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
  manuscript_move_to_evidence<-function() {
    nv<-tryCatch(request("nma_view",args()),error=function(e)NULL)
    ev<-if(is.list(nv))as.character(nv$evidence_version %||b2% "") else ""
+   # A pairwise or one-group analysis version (plan or approved results), the
+   # version selected right after the analysis, moves the same way.
+   if(!(length(ev)==1L && nzchar(ev))) {
+     av<-tryCatch(request("analysis_view",args()),error=function(e)NULL)
+     ev<-if(is.list(av))as.character(av$evidence_version %||b2% "") else ""
+   }
    if(length(ev)==1L && nzchar(ev) && !identical(ev,as.character(input$version))) {
      shiny::updateSelectInput(session,"version",selected=ev)
      return(TRUE)

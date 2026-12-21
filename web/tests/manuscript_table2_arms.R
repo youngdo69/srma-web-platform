@@ -34,4 +34,12 @@ stopifnot(grepl("have not been individually verified",web_c2_9cd_unverified_note
   identical(web_c2_9cd_unverified_note(list(source=list(evidence=list(tables=list())))),""))
 src<-paste(readLines("web/R/manuscript.R",warn=FALSE),collapse="\n")
 stopifnot(grepl("note=web_c2_9cd_unverified_note(x))",src,fixed=TRUE))
+# One group per study (prevalence, mean, incidence rate): Table 2 shows that
+# group's N and baseline values, not all-NR intervention/comparator columns.
+src<-paste(readLines("R/34_generate_manuscript_tables.R",warn=FALSE),collapse="\n")
+stopifnot(grepl("all(table2_arm_counts <= 1L) && any(table2_arm_counts == 1L)",src,fixed=TRUE),
+  grepl('table2_required_cols <- c("Study", "N")',src,fixed=TRUE))
+one<-study_arms(data.frame(group_index="1",group_name="Single cohort",group_role="Single cohort",sample_size="492",
+  male_n="228",female_n="264",stringsAsFactors=FALSE))
+stopifnot(length(one)==1L,identical(one[[1]]$n,"492"),grepl("^264/492",one[[1]]$female))
 cat("PASS: Tables 1-3 carry a note for unverified AI-extracted characteristics\n")

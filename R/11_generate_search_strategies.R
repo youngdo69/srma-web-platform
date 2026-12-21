@@ -110,6 +110,14 @@ is_single_word <- function(x) {
   !grepl("\\s", trimws(x))
 }
 
+# A term may stay unquoted only when it is a plain word (letters, digits,
+# hyphens, optional trailing truncation). Anything else, such as "25(OH)D",
+# is quoted: unquoted parentheses are read by PubMed and CENTRAL as query
+# grouping and silently turn an OR block into an AND of fragments.
+is_plain_search_word <- function(x) {
+  grepl("^[[:alnum:]-]+[*]?$", trimws(x))
+}
+
 combine_or_block <- function(terms) {
   terms <- remove_empty(terms)
 
@@ -125,7 +133,7 @@ combine_or_block <- function(terms) {
 format_pubmed_free_text <- function(term) {
   term <- trimws(term)
 
-  if (is_single_word(term)) {
+  if (is_plain_search_word(term)) {
     paste0(term, "[Title/Abstract]")
   } else {
     paste0(quote_term(term), "[Title/Abstract]")
@@ -190,7 +198,7 @@ format_central_free_text <- function(term) {
 
   if (!nzchar(term)) return("")
 
-  if (is_single_word(term)) {
+  if (is_plain_search_word(term)) {
     term
   } else {
     quote_term(term)

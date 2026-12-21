@@ -65,23 +65,31 @@ g <- web_certainty_latest(con, "p", "e1")
 stopifnot(identical(g$framework, "GRADE"), identical(g$entries[[1]]$certainty, "Very low"), identical(g$status, "APPROVED"))
 stopifnot(fails(DBI::dbExecute(con, "DELETE FROM certainty_assessments")))
 stopifnot(all(c("PROTOCOL_AMENDMENT_APPROVED", "CERTAINTY_ASSESSMENT_APPROVED") %in% unlist(audits)))
+# An analysis version (plan or approved results) is read as the evidence
+# version it analysed; any other version is used as given.
+stopifnot(identical(web_pc_evidence_version(con, "p", "a1"), "e1"),
+  identical(web_pc_evidence_version(con, "p", "a2"), "e1"),
+  identical(web_pc_evidence_version(con, "p", "e1"), "e1"),
+  identical(web_pc_evidence_version(con, "other", "a1"), "a1"))
+pcs <- paste(readLines("web/R/protocol_certainty.R", warn = FALSE), collapse = "\n")
+stopifnot(lengths(regmatches(pcs, gregexpr("version_id <- web_pc_evidence_version(con, project_id, version_id)", pcs, fixed = TRUE))) == 3L)
 DBI::dbDisconnect(con)
 # Single-group reviews (prevalence): no comparator is needed in the plan, and a
 # pooled proportion starts at High certainty (GRADE for prevalence estimates).
 stopifnot(!fails(web_protocol_validate(list(statistical_methods = list(analyses = list(G = list(effect_direction = "SINGLE_GROUP", reference_group = "")))))),
   fails(web_protocol_validate(list(statistical_methods = list(analyses = list(G = list(effect_direction = "INTERVENTION_VS_COMPARATOR", reference_group = "")))))))
 pc_src <- paste(readLines("web/R/protocol_certainty.R", warn = FALSE), collapse = "\n")
-stopifnot(grepl('identical(as.character(s$effect_measure), "PROP")', pc_src, fixed = TRUE),
+stopifnot(grepl('as.character(s$effect_measure) %in% c("PROP", "MEAN", "IR")', pc_src, fixed = TRUE),
   grepl('"SINGLE_GROUP"', paste(readLines("web/ui/protocol_certainty.R", warn = FALSE), collapse = "\n"), fixed = TRUE),
   grepl("pooled proportion %.1f%%", paste(readLines("web/ui/protocol_certainty.R", warn = FALSE), collapse = "\n"), fixed = TRUE))
 ms <- new.env()
 for (e in parse("web/R/manuscript.R", keep.source = FALSE))
   if (is.call(e) && identical(as.character(e[[1]]), "<-") && is.name(e[[2]]) &&
-      as.character(e[[2]]) %in% c("web_c2_9b_one", "web_c2_9b_rob_certainty_methods")) eval(e, ms)
+      as.character(e[[2]]) %in% c("web_c2_9b_one", "web_c2_9b_measure", "web_c2_9b_rob_certainty_methods")) eval(e, ms)
 g_prev <- list(certainty = list(entries = list(list(start = "High", design = "Observational"))))
 g_mix <- list(certainty = list(entries = list(list(start = "High", design = "RCT"), list(start = "Low", design = "Observational"))))
 t_prev <- ms$web_c2_9b_rob_certainty_methods(g_prev)
 t_mix <- ms$web_c2_9b_rob_certainty_methods(g_mix)
 stopifnot(grepl("pooled prevalence estimates from observational studies started at high certainty", t_prev, fixed = TRUE),
-  !grepl("prevalence", t_mix), grepl("non-randomized studies at low certainty, and was downgraded", t_mix, fixed = TRUE))
+  !grepl("prevalence", t_mix), grepl("non-randomized studies at low certainty, and was assessed for downgrading", t_mix, fixed = TRUE))
 cat("protocol_certainty: PASS\n")

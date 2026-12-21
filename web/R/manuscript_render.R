@@ -85,6 +85,25 @@ web_c2_prop_result_line <- function(row) {
     " with ",as.integer(v("q_df"))," degrees of freedom"))
   paste0(row$analysis_group,": ",paste(parts,collapse="; "))
 }
+# A pooled single-group mean or incidence rate with its unit; a rate's
+# tau-squared is on the log scale it was fitted on.
+web_c2_single_result_line <- function(row,a) {
+  v<-function(k){z<-suppressWarnings(as.numeric(row[[k]]));if(length(z)!=1L)NA_real_ else z}
+  m<-web_c2_9b_measure(a);u<-web_c2_9b_unit(a)
+  parts<-character()
+  if(!is.na(v("studies")))parts<-c(parts,paste0("k=",as.integer(v("studies"))))
+  e<-web_c2_9b_single_est(a,dash=" to ")
+  parts<-c(parts,paste0("pooled ",e[["label"]]," ",e[["value"]]))
+  if(!is.na(v("prediction_lower")) && !is.na(v("prediction_upper")))parts<-c(parts,
+    paste0("95% prediction interval ",web_c2_num2(v("prediction_lower"))," to ",
+      if(identical(m,"MEAN"))web_c2_with_unit(web_c2_num2(v("prediction_upper")),u) else web_c2_num2(v("prediction_upper"))))
+  if(!is.na(v("i2")))parts<-c(parts,paste0("I",intToUtf8(178L),"=",formatC(v("i2"),format="f",digits=1L),"%"))
+  if(!is.na(v("tau2")))parts<-c(parts,paste0(intToUtf8(964L),intToUtf8(178L),"=",formatC(v("tau2"),format="f",digits=3L),
+    if(identical(m,"IR"))" (log scale)" else ""))
+  if(!is.na(v("q")) && !is.na(v("q_df")))parts<-c(parts,paste0("Cochran's Q=",formatC(v("q"),format="f",digits=2L),
+    " with ",as.integer(v("q_df"))," degrees of freedom"))
+  paste0(row$analysis_group,": ",paste(parts,collapse="; "))
+}
 web_c2_system_blocks <- function(x,engine) {
   if(identical(x$source$route,"NARRATIVE")) {
     web_assert(identical(x$source$narrative$finalization_scope,
@@ -114,7 +133,8 @@ web_c2_system_blocks <- function(x,engine) {
   a<-x$source$analyses[[v]];row<-as.data.frame(Filter(function(v)length(v)==1,a$result$summary),stringsAsFactors=FALSE)
   # Human-approved role/outcome label replaces only an internal engine group identifier.
   row$analysis_group<-paste(a$plan$role,a$plan$outcome,a$plan$timepoint)
-  line<-if(web_c2_9b_is_prop(a))web_c2_prop_result_line(row) else paste(e$build_meta_result_sentences(row),collapse="\n")
+  line<-if(web_c2_9b_is_prop(a))web_c2_prop_result_line(row) else
+    if(web_c2_9b_is_single(a))web_c2_single_result_line(row,a) else paste(e$build_meta_result_sentences(row),collapse="\n")
   line<-gsub("^[-] ","",line);warnings<-unlist(a$result$warnings);technical<-grepl("conversion failure|mbcsToSbcs|font|glyph",warnings,ignore.case=TRUE);display<-c(warnings[!technical],if(any(technical))"Figure-label rendering warnings were recorded; inspect the selected figures before publication.");results<-c(results,line,paste(display,collapse=" "))
   methods<-c(methods,paste(a$plan$role,a$plan$outcome,a$plan$timepoint,":",paste(unlist(a$plan$methods),collapse="; "),paste0(". Executed with ",a$result$R,".")))
  }

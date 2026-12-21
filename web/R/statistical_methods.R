@@ -14,9 +14,17 @@ web_stat_design_phrase <- function(design) {
   if(!nzchar(d))"studies" else paste0("studies of ",d," design")
 }
 # A timepoint label that already starts with "at" is not given a second one.
+# An outcome or population name inside a sentence: lower-case an ordinary
+# first word ("Incident tuberculosis" -> "incident tuberculosis") and keep
+# acronyms and mixed-case terms (HIV, HbA1c) as written.
+web_stat_lcfirst <- function(s) {
+  s <- as.character(s)
+  if (length(s) == 1L && !is.na(s) && grepl("^[A-Z][a-z]*([^A-Za-z0-9]|$)", s))
+    paste0(tolower(substr(s, 1L, 1L)), substr(s, 2L, nchar(s))) else s
+}
 web_stat_timepoint_phrase <- function(timepoint) {
   t<-web_stat_text(timepoint)
-  if(grepl("^at[[:space:]]",t,ignore.case=TRUE))paste0("at",substring(t,3L)) else paste0("at ",t)
+  if(grepl("^at[[:space:]]",t,ignore.case=TRUE))paste0("at",substring(t,3L)) else paste0("at ",web_stat_lcfirst(t))
 }
 web_stat_hash <- function(x)grepl("^[0-9a-f]{64}$",web_stat_text(x))
 
@@ -170,17 +178,20 @@ web_stat_report <- function(x,evidence,profiles,protocol,verified_analyses=chara
       software=r$R,metafor=r$packages$metafor)
     study<-r$study_effects
     types<-unique(vapply(study,function(row)web_stat_text(row$meta_input_type),character(1)))
-    # A single-group proportion has no comparison, so no effect direction or
-    # reference group is asked for or reported.
+    # A single-group proportion, mean or incidence rate has no comparison, so
+    # no effect direction or reference group is asked for or reported.
     proportion<-identical(types,"raw_proportion") && identical(z$effect_measure,"PROP")
-    if(proportion)fields[c("effect_direction","reference_group")]<-NULL
+    single_mean<-identical(types,"raw_single_mean") && identical(z$effect_measure,"MEAN")
+    rate<-identical(types,"raw_incidence_rate") && identical(z$effect_measure,"IR")
+    single<-proportion || single_mean || rate
+    if(single)fields[c("effect_direction","reference_group")]<-NULL
     required(fields,id)
     direction_ok<-length(types)>0L && all(types %in% c("raw_dichotomous","raw_continuous")) &&
       identical(config$effect_direction,"INTERVENTION_VS_COMPARATOR")
     if(identical(types,"reported_effect"))direction_ok<-length(study)>0L && all(vapply(study,function(row)
       nzchar(web_stat_text(row$effect_direction)) && identical(row$effect_direction,config$effect_direction) &&
       nzchar(web_stat_text(row$reference_group)) && identical(row$reference_group,config$reference_group),logical(1)))
-    if(proportion)direction_ok<-TRUE
+    if(single)direction_ok<-TRUE
     if(!direction_ok)gap(id,"effect_direction_execution")
     if(!identical(z$effect_measure,p$effect_measure) || !identical(z$model_name,p$methods$model) ||
        !identical(z$tau2_method,p$methods$estimator) || !identical(z$inference_test,p$methods$inference))
@@ -190,11 +201,17 @@ web_stat_report <- function(x,evidence,profiles,protocol,verified_analyses=chara
     if(direction_ok && all(vapply(fields,function(v)nzchar(web_stat_text(v)),logical(1)))) {
       direction<-if(identical(config$effect_direction,"INTERVENTION_VS_COMPARATOR"))"intervention versus comparator" else
         config$effect_direction
-      add(id,"design_effect",if(proportion) paste0("For ",p$outcome," (",p$definition,") ",web_stat_timepoint_phrase(p$timepoint),
-        ", ",web_stat_design_phrase(p$design)," in ",p$population," contributed the number of participants with the outcome",
+      lead<-paste0("For ",web_stat_lcfirst(p$outcome)," (",p$definition,") ",web_stat_timepoint_phrase(p$timepoint),
+        ", ",web_stat_design_phrase(p$design)," in ",web_stat_lcfirst(p$population)," contributed ")
+      add(id,"design_effect",if(single_mean) paste0(lead,"the mean, standard deviation and number of participants",
+        " of the group. Means were pooled on their original scale.")
+        else if(rate) paste0(lead,"the number of events and the person-time at risk. Incidence rates were pooled on the log scale",
+        " and back-transformed to rates per person-time.")
+        else if(proportion) paste0("For ",web_stat_lcfirst(p$outcome)," (",p$definition,") ",web_stat_timepoint_phrase(p$timepoint),
+        ", ",web_stat_design_phrase(p$design)," in ",web_stat_lcfirst(p$population)," contributed the number of participants with the outcome",
         " and the number assessed. Proportions were pooled on the logit scale and back-transformed to percentages.")
-        else paste0("For ",p$outcome," (",p$definition,") ",web_stat_timepoint_phrase(p$timepoint),
-        ", ",web_stat_design_phrase(p$design)," in ",p$population," contributed ",tolower(p$estimate_basis),
+        else paste0("For ",web_stat_lcfirst(p$outcome)," (",p$definition,") ",web_stat_timepoint_phrase(p$timepoint),
+        ", ",web_stat_design_phrase(p$design)," in ",web_stat_lcfirst(p$population)," contributed ",tolower(p$estimate_basis),
         " estimates as ",z$effect_measure,". The effect direction was ",direction,
         " with ",config$reference_group," as the reference group."),proof)
       add(id,"model_ci",paste0(z$model_name," models estimated between-study variance using ",z$tau2_method,
@@ -226,6 +243,15 @@ web_stat_report <- function(x,evidence,profiles,protocol,verified_analyses=chara
     if("raw_dichotomous" %in% types) {
       if(!identical(p$methods$binary_correction,web_c1_methods()$binary_correction))gap(id,"sparse_data_policy") else
         add(id,"sparse_data","For arm-level binary data, 0.5 was added to the cells of tables containing a zero cell. Double-zero studies were retained at the effect-size preparation step.",proof)
+    }
+    if(rate) {
+      if(!identical(p$methods$binary_correction,web_c1_methods()$binary_correction))gap(id,"sparse_data_policy") else
+        add(id,"sparse_data",{
+          ev<-vapply(study,function(row)suppressWarnings(as.numeric(web_stat_text(row[["intervention_events"]]))),numeric(1))
+          if(length(ev) && all(is.finite(ev)) && !any(ev==0))
+            "No study had zero events, so no continuity correction was applied." else
+            "For studies with no events, 0.5 was added to the event count before the log transformation."
+        },proof)
     }
     if(proportion) {
       if(!identical(p$methods$binary_correction,web_c1_methods()$binary_correction))gap(id,"sparse_data_policy") else

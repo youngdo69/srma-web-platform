@@ -1,3 +1,59 @@
+# MEAN / IR — Single-group mean and incidence-rate meta-analysis — 2026-12-22
+
+**Scope.** Branch `feature/single-group-mean-rate` (from origin/main bf57543)
+adds two single-group measures next to PROP, reusing its infrastructure:
+- `MEAN`: one group's mean, SD and N (data type `single_mean`), pooled on the
+  raw scale (metafor MN), REML with Knapp-Hartung; unit carried with results.
+- `IR`: events per person-time of one group (data type `incidence_rate`, new
+  field `intervention_person_time`, unit such as person-years), pooled on the
+  log scale (metafor IRLN; 0.5 added only to zero-event studies), reported
+  per 100/1,000/10,000/100,000 units (smallest multiplier giving a crude rate
+  of at least 1). Studies with different units are not pooled.
+- No P value or comparator wording; GRADE starts High; Hoy 2012 tool applied
+  to each study's estimate; Egger not applicable for rates.
+
+**Done (commits 92283bb, f4d75a5, 1995ad2).** Engine (R/25-R/28B, R/36,
+publication forest), Web evidence/analysis/GRADE screens with Korean strings,
+manuscript text/tables and statistical methods. Tests: single_group_engine
+(exact agreement with metafor), single_group_web, manuscript_single_group.
+
+**Pilots (web UI, paid AI, AI final check R/40 skipped by PM decision,
+2026-12-22).**
+- IR (port 3843, `local-data/ir-pilot`): TB incidence after ART start in
+  Ethiopia. PubMed 381 -> 53 to full text (6 open-access PDFs) -> 4 included
+  (Temesgen 2019, Beshir 2019, Endalamaw 2018, Assefa 2014; Ahmed 2018 and
+  Alene 2013 excluded: follow-up from HIV-care enrolment, not ART start).
+  Beshir and Assefa person-time DERIVED from the reported rate. Pooled 3.13
+  per 100 person-years (1.38-7.08), PI 0.53-18.43, I2 90%; matches metafor
+  exactly. GRADE very low. Benchmark 4.76 (k=11) is not comparable: it
+  includes pre-ART time, and its table swaps Assefa's and Alene's counts.
+- MEAN (port 3844, `local-data/mean-pilot`): serum 25(OH)D in Vietnam.
+  PubMed 37 -> 8 to full text (5 PDFs) -> 2 included: Chuc 2019 (ng/mL
+  converted x2.496, DERIVED) and Poh 2016 SEANUTS Vietnam (SD = SE x sqrt(n)
+  from survey-weighted SE, DERIVED; BJN 2013 is a duplicate report). Young
+  2023 (medians only) and Laillou 2013 (geometric means only) excluded.
+  Pooled 68.75 nmol/L (95% CI -89.25 to 226.75; k=2, Knapp-Hartung df 1),
+  I2 99%; matches metafor exactly. GRADE very low. Benchmark (Dunlop 2025,
+  k=6, 57.13) used studies without open full text.
+- Toolkit fixes from the pilots (generic, tested, re-pinned): line-break
+  regexes ("[\\r\\n]" matched r/n); PubMed/CENTRAL free-text terms quoted
+  unless plain words (25(OH)D broke an OR block: 21 instead of 37 records);
+  derived-value message names the row; protocol/manuscript pages read an
+  analysis version as its evidence version; GRADE hint; acronym-safe
+  lower-casing in manuscript sentences and titles; no spelled-out numbers in
+  AI prose; one-arm Table 2 for single cohorts; Step 3 allows MEAN/PROP
+  for AI-mislabelled continuous/binary results and names rows verified
+  before Step 3; Meta-analysis page preselects the newest finished run;
+  3-digit formatter no longer prints "307.".
+- Follow-ups (not fixed): Table 1/2 still use unverified AI
+  characteristics (with a note) and list AI subgroup rows as arms; AI RoB
+  D5 judged inconsistently across IR studies; with k=2 the Knapp-Hartung
+  CI and PI of a mean can fall below zero (reported, not changed);
+  pre-existing test failures b2_e2e, b1_pipeline, b1_ui (also fail on the
+  branch base). Recorded token use (partial): IR 437k in / 193k out, MEAN
+  125k in / 59k out; screening USD 0.08 / 0.007; see the OpenAI Usage page
+  for the full cost.
+
 # PROP — Single-group proportion (prevalence) meta-analysis toolkit — 2026-12-21
 
 **Scope.** Branch `feature/proportion` (from origin/main 5cc1bc5) adds a third
@@ -2626,7 +2682,7 @@ Expected functions:
 
 ## Last Updated
 
-2026-12-21
+2026-12-22
 
 ## Updated By
 
