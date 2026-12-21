@@ -41,7 +41,7 @@
     "R/25A_generate_research_scope_advisory.R":  "7306f3158214d66acf9b2350431dd670de772a0ed5c06fb69e9d18bbb62429fe",
     "R/25B_prepare_targeted_human_verification.R":  "ff1a8df2382ac4c337bac320acfea8996e57a5cf20ef0cb5d42eefda094f2d3f",
     "R/25_run_multimodal_data_extraction.R":  "765884f94e90367b0f88bbfe1ea44b28eb74aeb9c9e1ac2c9beac9cab2d13d7e",
-    "R/26_finalize_human_verified_extraction.R":  "2747c7be601faa78ef7867cbcdcaedd74f93f4886950afd67139379738bfdccd",
+    "R/26_finalize_human_verified_extraction.R":  "726113831ccae3010b11f16761b7870062b1173e2702413cc8c97d222cf16d72",
     "R/27_run_universal_meta_analysis.R":  "6f00573dedaccfa3caa0840b8b298618d30c56ed37d49f11a47a02a0923c51fb",
     "R/27N_run_network_meta_analysis.R":  "57f14246adc8c3bab70498bd492145c798160b7ccdff17e94d5fcdf6b97d4fee",
     "R/28B_generate_universal_exploratory_diagnostics.R":  "710932089d2558319098b5ac23605d5e2f41d2cd6a1e39604a49323611695436",

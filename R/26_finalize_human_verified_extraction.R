@@ -348,7 +348,7 @@ infer_design_class <- function(x) {
 
     stringr::str_detect(
       y,
-      "observational|retrospective|prospective cohort|cohort|case.control|case-control|propensity|registry"
+      "observational|retrospective|prospective cohort|cohort|case.control|case-control|propensity|registry|cross.?sectional|\\bsurvey\\b"
     ) ~ "Observational",
 
     is.na(y) ~ NA_character_,
