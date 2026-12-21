@@ -23,8 +23,8 @@ web_c3_server <- function(input,output,session,request,safe,notice,refresh) {
   v<-tryCatch(request("view",list(project_id=input$project))$versions,error=function(e)NULL)
   name<-function(id){n<-srma_version_name(v,id);if(nzchar(n))n else "Saved version"}
   shiny::tagList(srma_summary_list(list("Manuscript"=name(x$proof$manuscript_version),"Study data"=name(x$proof$evidence_version),
-   "Analyses checked"=length(x$proof$analyses))),
-   srma_json_details(list(manuscript=x$proof$manuscript_version,evidence=x$proof$evidence_version,analyses=names(x$proof$analyses),source=x$proof$source_sha256,reference=x$proof$reference_sha256,docx=x$proof$docx$docx_sha256)))})
+   "Analyses checked"=length(x$proof$analyses)+length(x$proof$networks))),
+   srma_json_details(list(manuscript=x$proof$manuscript_version,evidence=x$proof$evidence_version,analyses=names(x$proof$analyses),networks=names(x$proof$networks),source=x$proof$source_sha256,reference=x$proof$reference_sha256,docx=x$proof$docx$docx_sha256)))})
  output$qc_checks<-shiny::renderTable({x<-packet();shiny::req(x$result);data.frame(Check=names(x$result$checks),Result=unlist(x$result$checks))})
  output$qc_findings<-shiny::renderTable({x<-packet();shiny::req(x$result);web_b2_table(lapply(x$result$findings,function(f){d<-x$resolutions[[f$id]];c(f,list(resolution=d$decision %||b2% "Unresolved",reviewer=d$reviewer %||b2% "",reviewed_at=d$at %||b2% ""))}))})
  output$qc_external<-shiny::renderText({x<-packet();shiny::req(x);paste(unlist(x$external),collapse="\n")})

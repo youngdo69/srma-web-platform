@@ -63,3 +63,24 @@ stopifnot(grepl('qc_final_approve=c("project_id","version_id","qc_id","confirmed
 ui<-paste(readLines("web/qc/runtime.R",warn=FALSE),collapse="\n")
 stopifnot(grepl('uiOutput("srma_qc_final")',ui,fixed=TRUE),grepl('request("qc_final_approve"',ui,fixed=TRUE))
 cat("PASS: researcher final approval is wired into Final QC step 2\n")
+
+# Network lineage: a frozen network must match its approved result and report job.
+local({
+  plan<-list(reference_treatment="Placebo");review<-list(actor="pm")
+  packet<-list(stage="APPROVED",nma_id="n1",plan=plan,result_review=review,
+    result=list(status="PASS",output_hashes=list("results/network_meta_analysis/tables/nma_studies.csv"="a1",
+      "results/network_meta_analysis/figures/nma_network_graph.png"="b2")))
+  assign("web_nma_context",function(...)list(packet=packet),envir=globalenv())
+  assign("web_query",function(...)data.frame(logical_name=c("nma_report_text.md","nma_report_checks.json","nma_supplement.xlsx"),
+    checksum=c("t","c","x"),stringsAsFactors=FALSE),envir=globalenv())
+  n<-list(nma_id="n1",plan=plan,result_review=review,report_job_id="j",
+    files=list(nma_studies.csv=list(sha256="a1"),nma_network_graph.png=list(sha256="b2"),
+      nma_report_text.md=list(sha256="t"),nma_report_checks.json=list(sha256="c"),nma_supplement.xlsx=list(sha256="x")))
+  r<-web_c3_network_lineage(NULL,list(),"pm","p","v1",n)
+  stopifnot(identical(r$version,"v1"),length(r$files)==5L)
+  bad<-n;bad$files$nma_studies.csv$sha256<-"zz";stopifnot(fails(web_c3_network_lineage(NULL,list(),"pm","p","v1",bad)))
+  bad<-n;bad$files$nma_report_text.md$sha256<-"zz";stopifnot(fails(web_c3_network_lineage(NULL,list(),"pm","p","v1",bad)))
+  bad<-n;bad$plan$reference_treatment<-"Other";stopifnot(fails(web_c3_network_lineage(NULL,list(),"pm","p","v1",bad)))
+  bad<-n;bad$files$nma_supplement.xlsx<-NULL;stopifnot(fails(web_c3_network_lineage(NULL,list(),"pm","p","v1",bad)))
+})
+cat("PASS: the final check re-verifies network results against their approved source\n")

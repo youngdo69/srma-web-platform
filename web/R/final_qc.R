@@ -67,6 +67,9 @@ web_c3_collect_inputs <- function(con,settings,actor,project_id,version_id,x,roo
   web_assert(nrow(j)==1&&j$state=="COMPLETE"&&j$version_id==ac$packet$source_plan_version,"Analysis job/plan lineage failed.")
   proof$analyses[[v]]<-list(job=j$id,version=j$version_id,engine=j$engine_id,attempt=web_parse(j$result_json)$provenance$attempt,plan_sha256=ac$packet$result$plan_sha256)
  }
+ # Network meta-analyses: the frozen network must still be the approved
+ # result, and every frozen table, figure and report file must match it.
+ for(v in names(x$source$networks))proof$networks[[v]]<-web_c3_network_lineage(con,settings,actor,project_id,v,x$source$networks[[v]])
  all<-c(x$source$artifacts,list(DOCX=list(id=x$docx$artifact_id,sha256=x$docx$docx_sha256,path="config/generated/final_qc_assets/manuscript.docx",type="docx")))
  for(a in all) {
   job<-if(a$type=="docx")x$docx$job_id else proof$analyses[[a$analysis_version]]$job
@@ -234,4 +237,27 @@ web_c3_final_approve <- function(con,settings,actor,project_id,version_id,qc_id,
   web_c3_resolve(con,settings,actor,project_id,web_c3_final_leaf(con,project_id,version_id),i$id,"CONFIRMED",rationale)
  web_c3_approve(con,settings,actor,project_id,web_c3_final_leaf(con,project_id,version_id),TRUE,rationale)
  web_c3_final_state(con,settings,actor,project_id,version_id)
+}
+web_c3_network_lineage <- function(con,settings,actor,project_id,version_id,n) {
+ c<-web_nma_context(con,settings,actor,project_id,version_id,current=TRUE);p<-c$packet
+ web_assert(identical(p$stage,"APPROVED")&&identical(p$result$status,"PASS")&&identical(p$nma_id,n$nma_id)&&
+   identical(web_c2_hash(p$plan),web_c2_hash(n$plan))&&identical(web_c2_hash(p$result_review),web_c2_hash(n$result_review)),
+   "Network analysis differs from the exact approved source.")
+ hashes<-p$result$output_hashes
+ report<-c("nma_report_text.md","nma_report_checks.json","nma_supplement.xlsx")
+ arts<-web_query(con,"SELECT logical_name,checksum FROM artifacts WHERE project_id=?p AND job_id=?j AND status='AVAILABLE'",
+   p=project_id,j=n$report_job_id)
+ for(name in names(n$files)) {
+  f<-n$files[[name]]
+  if(name %in% report) {
+   a<-arts[arts$logical_name==name,,drop=FALSE]
+   web_assert(nrow(a)==1L&&identical(a$checksum[[1]],f$sha256),"Network report file differs from its approved report job.")
+  } else {
+   rel<-paste0("results/network_meta_analysis/",if(grepl("[.]csv$",name))"tables/" else "figures/",name)
+   web_assert(!is.null(hashes[[rel]])&&identical(hashes[[rel]],f$sha256),"Network table or figure differs from the approved result.")
+  }
+ }
+ web_assert(all(report %in% names(n$files)),"Network report files are missing from the manuscript source.")
+ list(version=version_id,nma_id=n$nma_id,report_job=n$report_job_id,plan_sha256=web_c2_hash(n$plan),
+   files=lapply(n$files,function(f)f$sha256))
 }
