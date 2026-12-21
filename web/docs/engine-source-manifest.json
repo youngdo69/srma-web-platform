@@ -57,7 +57,7 @@
     "R/37_finalize_risk_of_bias_and_generate_figures.R":  "eea95b0e5e2ea000c7ea5ba1f45e86c5534fb24541b8df3fe713df9b1e55b4e2",
     "R/38_prepare_manuscript_evidence_package.R":  "4d94123e9f772ceacf2bdbf71d1824e9f20eb3ae8872fd62c0ec533de9878904",
     "R/39_generate_manuscript_draft_with_verified_literature.R":  "15b25c7e194215ec89e1c13788230a6a83ca844e9d2acd3650d18625b5f2bd31",
-    "R/40_validate_manuscript_numerics_citations_consistency.R":  "304cc3ed67daadca93c717ce78de24bf61ebbdcf64bc254813b4c9419b14372f",
+    "R/40_validate_manuscript_numerics_citations_consistency.R":  "08254a2b157f20068e12221e8c5d29a34a3c7c6640f522ec6c8663432960f9ae",
     "R/41_generate_journal_neutral_author_editable_docx.R":  "11e43ea885f6e25560963ad54a7c0e597873b33087fbe2557e21700ac593b3ef",
     "R/TASK018_database_input_gate_hardening.R":  "16c255b85bf7f4076c90d01bd52ea6469dce2ea8d705d8dc1035acd46c6f7329",
     "R/bootstrap/00_setup_project.R":  "3ee02c274b959ec7ba7e96f4fcaf5eb830a8bd3461b499dd6f75ebd04f623b81",

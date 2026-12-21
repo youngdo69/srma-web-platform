@@ -69,6 +69,20 @@ web_c2_expand <- function(text,x) {
  }
  text
 }
+# A pooled single-group proportion on the percent scale (R/40 registers the
+# same values x 100); tau-squared stays on the logit scale it was fitted on.
+web_c2_prop_result_line <- function(row) {
+  v<-function(k){z<-suppressWarnings(as.numeric(row[[k]]));if(length(z)!=1L)NA_real_ else z}
+  parts<-character()
+  if(!is.na(v("studies")))parts<-c(parts,paste0("k=",as.integer(v("studies"))))
+  parts<-c(parts,paste0("pooled proportion ",web_c2_pct(v("pooled_effect")),"% (95% CI ",
+    web_c2_pct(v("lower_ci"))," to ",web_c2_pct(v("upper_ci")),"%)"))
+  if(!is.na(v("prediction_lower")) && !is.na(v("prediction_upper")))parts<-c(parts,
+    paste0("95% prediction interval ",web_c2_pct(v("prediction_lower"))," to ",web_c2_pct(v("prediction_upper")),"%"))
+  if(!is.na(v("i2")))parts<-c(parts,paste0("I",intToUtf8(178L),"=",formatC(v("i2"),format="f",digits=1L),"%"))
+  if(!is.na(v("tau2")))parts<-c(parts,paste0(intToUtf8(964L),intToUtf8(178L),"=",formatC(v("tau2"),format="f",digits=3L)," (logit scale)"))
+  paste0(row$analysis_group,": ",paste(parts,collapse="; "))
+}
 web_c2_system_blocks <- function(x,engine) {
   if(identical(x$source$route,"NARRATIVE")) {
     web_assert(identical(x$source$narrative$finalization_scope,
@@ -98,7 +112,7 @@ web_c2_system_blocks <- function(x,engine) {
   a<-x$source$analyses[[v]];row<-as.data.frame(Filter(function(v)length(v)==1,a$result$summary),stringsAsFactors=FALSE)
   # Human-approved role/outcome label replaces only an internal engine group identifier.
   row$analysis_group<-paste(a$plan$role,a$plan$outcome,a$plan$timepoint)
-  line<-paste(e$build_meta_result_sentences(row),collapse="\n")
+  line<-if(web_c2_9b_is_prop(a))web_c2_prop_result_line(row) else paste(e$build_meta_result_sentences(row),collapse="\n")
   line<-gsub("^[-] ","",line);warnings<-unlist(a$result$warnings);technical<-grepl("conversion failure|mbcsToSbcs|font|glyph",warnings,ignore.case=TRUE);display<-c(warnings[!technical],if(any(technical))"Figure-label rendering warnings were recorded; inspect the selected figures before publication.");results<-c(results,line,paste(display,collapse=" "))
   methods<-c(methods,paste(a$plan$role,a$plan$outcome,a$plan$timepoint,":",paste(unlist(a$plan$methods),collapse="; "),paste0(". Executed with ",a$result$R,".")))
  }

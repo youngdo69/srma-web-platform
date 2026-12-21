@@ -4,6 +4,20 @@ web_stat_text <- function(x) {
   trimws(as.character(x))
 }
 
+# "RCT" -> "randomized trials", "Observational" -> "observational studies";
+# any other design label is kept as written ("studies of <label> design").
+web_stat_design_phrase <- function(design) {
+  d<-web_stat_text(design)
+  key<-gsub("[^a-z]","",tolower(d))
+  if(key %in% c("rct","randomized","randomised","randomizedcontrolledtrial","randomisedcontrolledtrial"))return("randomized trials")
+  if(key %in% c("observational","observationalstudy","observationalstudies"))return("observational studies")
+  if(!nzchar(d))"studies" else paste0("studies of ",d," design")
+}
+# A timepoint label that already starts with "at" is not given a second one.
+web_stat_timepoint_phrase <- function(timepoint) {
+  t<-web_stat_text(timepoint)
+  if(grepl("^at[[:space:]]",t,ignore.case=TRUE))paste0("at",substring(t,3L)) else paste0("at ",t)
+}
 web_stat_hash <- function(x)grepl("^[0-9a-f]{64}$",web_stat_text(x))
 
 web_stat_registry_report <- function(con,settings,actor,project_id,x,evidence,profiles,protocol,ids) {
@@ -174,11 +188,11 @@ web_stat_report <- function(x,evidence,profiles,protocol,verified_analyses=chara
     if(direction_ok && all(vapply(fields,function(v)nzchar(web_stat_text(v)),logical(1)))) {
       direction<-if(identical(config$effect_direction,"INTERVENTION_VS_COMPARATOR"))"intervention versus comparator" else
         config$effect_direction
-      add(id,"design_effect",if(proportion) paste0("For ",p$outcome," (",p$definition,") at ",p$timepoint,
-        ", studies of ",p$design," in ",p$population," contributed the number of participants with the outcome",
+      add(id,"design_effect",if(proportion) paste0("For ",p$outcome," (",p$definition,") ",web_stat_timepoint_phrase(p$timepoint),
+        ", ",web_stat_design_phrase(p$design)," in ",p$population," contributed the number of participants with the outcome",
         " and the number assessed. Proportions were pooled on the logit scale and back-transformed to percentages.")
-        else paste0("For ",p$outcome," (",p$definition,") at ",p$timepoint,
-        ", studies of ",p$design," in ",p$population," contributed ",tolower(p$estimate_basis),
+        else paste0("For ",p$outcome," (",p$definition,") ",web_stat_timepoint_phrase(p$timepoint),
+        ", ",web_stat_design_phrase(p$design)," in ",p$population," contributed ",tolower(p$estimate_basis),
         " estimates as ",z$effect_measure,". The effect direction was ",direction,
         " with ",config$reference_group," as the reference group."),proof)
       add(id,"model_ci",paste0(z$model_name," models estimated between-study variance using ",z$tau2_method,

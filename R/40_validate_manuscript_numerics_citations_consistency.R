@@ -2038,6 +2038,52 @@ for (summary_path in r27_summary_files) {
         ]] <- new_fact
       }
     }
+
+    # A pooled single-group proportion (PROP) is reported as a percentage, so
+    # its pooled value, confidence and prediction limits are also registered
+    # on the percent scale (value x 100). No statistic is recalculated.
+    measure_col <- first_existing_col(
+      row,
+      c("effect_measure", "summary_measure", "measure")
+    )
+    if (
+      !is.na(measure_col) &&
+        identical(toupper(safe_chr(row[[measure_col]], "")), "PROP")
+    ) {
+      percent_map <- list(
+        pooled_effect_percent = c("pooled_effect", "pooled_estimate", "estimate"),
+        pooled_lower_ci_percent = c("pooled_lower_ci", "lower_ci", "lower"),
+        pooled_upper_ci_percent = c("pooled_upper_ci", "upper_ci", "upper"),
+        prediction_lower_percent = c("prediction_lower", "pi_lower"),
+        prediction_upper_percent = c("prediction_upper", "pi_upper")
+      )
+      for (metric in names(percent_map)) {
+        col <- first_existing_col(
+          row,
+          percent_map[[metric]]
+        )
+        if (is.na(col)) {
+          next
+        }
+        value <- safe_num(row[[col]][[1]])[[1]]
+        if (is.na(value)) {
+          next
+        }
+        new_fact <- add_fact(
+          source = normalize_slash(summary_path),
+          analysis_group = group_name,
+          metric = metric,
+          value = 100 * value,
+          unit = "%",
+          source_text = paste0(col, "=", safe_chr(row[[col]], ""), " (x100)")
+        )
+        if (!is.null(new_fact)) {
+          fact_rows[[
+            length(fact_rows) + 1L
+          ]] <- new_fact
+        }
+      }
+    }
   }
 }
 
