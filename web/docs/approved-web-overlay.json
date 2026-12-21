@@ -17,7 +17,7 @@
     "web/R/narrative_batch_review.R": "1ba7586f7d6c142bf249d4b49e40fc460cbc169fea6f8e467f3048a351efdf84",
     "web/ui/narrative_batch_review.R": "47c545bd3f78d5007d4e2a08d239d67d934e41a217bf2a81237eaac3fa835a64",
     "web/R/narrative_pdf_numbers.R": "4dcce8c5946759cf7bf9181d616a89e2e02177e9242d1c26e22071d5d1857d6e",
-    "web/R/manuscript.R": "699c4d40b8080d74990621035430fec9ef359a1c6e0b0e5cdd1b22dd8e72f0b8",
+    "web/R/manuscript.R": "a474152104ad4d20affee860b914b9489148524abdc7a11d1769e96acda94b63",
     "web/R/manuscript_render.R": "924d570e962b207e70a6705672b1d7356def67196dd8fbff3df0671feed2d1f1",
     "web/R/manuscript_revision.R": "e517e2d04ef8e6dc7ecde7361f0b635232bcc144723bc159bf19046b69be9327",
     "web/R/statistical_methods.R": "8700d40fd850aaad2d6ce9a8c31854d2270ccb2f4f856c96c381fc80f532d5cf",

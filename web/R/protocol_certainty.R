@@ -38,7 +38,9 @@ web_protocol_validate <- function(protocol) {
     web_assert(is.list(sm), "Invalid statistical-methods plan.", "VALIDATION_FAILED")
     for (g in names(sm$analyses %||b2% list())) {
       a <- sm$analyses[[g]]
-      web_assert(is.list(a) && nzchar(web_pc_one(a$effect_direction)) && nzchar(web_pc_one(a$reference_group)),
+      # A single-group review (e.g. prevalence) has no comparator to name.
+      single <- is.list(a) && identical(web_pc_one(a$effect_direction), "SINGLE_GROUP")
+      web_assert(is.list(a) && nzchar(web_pc_one(a$effect_direction)) && (single || nzchar(web_pc_one(a$reference_group))),
         paste0("Analysis plan '", g, "' needs effect_direction and reference_group."), "VALIDATION_FAILED")
     }
     if (!is.null(sm$narrative)) {
@@ -197,7 +199,11 @@ web_pc_view <- function(con, settings, actor, project_id, version_id) {
       timepoint = x$plan$timepoint, design = x$plan$design, studies = s$studies,
       effect_measure = s$effect_measure, pooled_effect = s$pooled_effect, lower_ci = s$lower_ci,
       upper_ci = s$upper_ci, i2 = s$i2, report_ids = x$plan$report_ids,
-      start = if (grepl("RCT|random", x$plan$design, ignore.case = TRUE)) "High" else "Low")
+      # GRADE for an overall prevalence or incidence estimate (Iorio et al., BMJ
+      # 2015) starts from High with suitable observational studies; for
+      # comparative effects only randomized trials start from High.
+      start = if (identical(as.character(s$effect_measure), "PROP") ||
+        grepl("RCT|random", x$plan$design, ignore.case = TRUE)) "High" else "Low")
   })
   key <- vapply(rows, function(r) paste(r$group, r$role, sep = "\r"), character(1))
   rows <- rows[!duplicated(key, fromLast = TRUE)]
@@ -211,10 +217,13 @@ web_pc_amend <- function(con, settings, actor, project_id, version_id, values) {
   alpha <- suppressWarnings(as.numeric(v("alpha")))
   web_assert(length(alpha) == 1L && is.finite(alpha) && alpha > 0 && alpha < 1,
     "Give a significance level between 0 and 1.", "VALIDATION_FAILED")
-  web_assert(v("effect_direction") %in% c("INTERVENTION_VS_COMPARATOR") &&
+  web_assert(v("effect_direction") %in% c("INTERVENTION_VS_COMPARATOR", "SINGLE_GROUP") &&
     v("missing_data") %in% c("AVAILABLE_VERIFIED_INPUTS"), "Choose the listed analysis options.", "VALIDATION_FAILED")
   significance <- list(alpha = alpha, sidedness = "TWO_SIDED")
-  plan <- list(effect_direction = v("effect_direction"), reference_group = v("reference_group"),
+  web_assert(identical(v("effect_direction"), "SINGLE_GROUP") || nzchar(v("reference_group")),
+    "Name the reference (comparator) group.", "VALIDATION_FAILED")
+  plan <- list(effect_direction = v("effect_direction"),
+    reference_group = if (identical(v("effect_direction"), "SINGLE_GROUP")) "" else v("reference_group"),
     missing_data = v("missing_data"), significance = significance)
   analyses <- list(default = plan)
   for (r in view$analyses) analyses[[r$group]] <- plan

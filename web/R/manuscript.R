@@ -1869,7 +1869,15 @@ web_c2_9b_rob_certainty_methods <- function(source) {
     else "Risk-of-bias tools, judgments and adjudication are described only when their source-verified records are available; author verification remains required."
   g <- source$certainty
   if(!is.list(g) || !length(g$entries)) return(rob)
-  paste(rob,"Certainty of evidence was rated with GRADE for each approved pooled analysis: evidence from randomized trials started at high and evidence from non-randomized studies at low certainty, and was downgraded for risk of bias, inconsistency, indirectness, imprecision and publication bias, with a recorded reason for each downgrade.")
+  # A pooled single-group proportion (prevalence) from observational studies
+  # starts at high certainty (GRADE for overall prevalence/incidence estimates).
+  prev <- vapply(g$entries,function(e)identical(web_c2_9b_one(e$start),"High") &&
+    !grepl("RCT|random",web_c2_9b_one(e$design),ignore.case=TRUE),logical(1))
+  starts <- if(all(prev)) "pooled prevalence estimates from observational studies started at high certainty, as GRADE guidance for overall prevalence and incidence estimates recommends,"
+    else if(any(prev)) "evidence from randomized trials and pooled prevalence estimates started at high and other evidence from non-randomized studies at low certainty,"
+    else "evidence from randomized trials started at high and evidence from non-randomized studies at low certainty,"
+  paste(rob,paste0("Certainty of evidence was rated with GRADE for each approved pooled analysis: ",starts,
+    " and was downgraded for risk of bias, inconsistency, indirectness, imprecision and publication bias, with a recorded reason for each downgrade."))
 }
 web_c2_9b_certainty_results <- function(source) {
   g <- source$certainty
