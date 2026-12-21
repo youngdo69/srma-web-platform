@@ -38,6 +38,23 @@ row$analysis_group<-"PRIMARY Any complication At examination"
 stopifnot(identical(web_c2_prop_result_line(row),paste0("PRIMARY Any complication At examination: k=9; pooled proportion 26.4% (95% CI 19.2 to 35.1%); ",
   "95% prediction interval 9.1 to 56.2%; I",intToUtf8(178L),"=95.3%; ",intToUtf8(964L),intToUtf8(178L),"=0.273 (logit scale)")))
 stopifnot(identical(web_c2_pct(NA),"NR"))
+row$q<-185.45;row$q_df<-8L
+stopifnot(endsWith(web_c2_prop_result_line(row),"; Cochran's Q=185.45 with 8 degrees of freedom"))
+
+# Included studies outside every pooled analysis are stated.
+stopifnot(identical(web_c2_9b_pooled_coverage(x,"12"),
+  " Of the 12 included studies, 1 contributed to at least one pooled analysis; the remaining included studies did not contribute to a pooled analysis."),
+  identical(web_c2_9b_pooled_coverage(x,1L),""),identical(web_c2_9b_pooled_coverage(x,NULL),""))
+# A retrospective amendment adds the statistical and certainty sections; it does not re-date the protocol.
+am<-web_c2_9b_amendment_text(list(protocol_amendment=list(id="a1",approved_at="2026-12-21T09:32:31Z",retrospective=TRUE,reason="Sections missing.")))
+stopifnot(identical(am,paste0("The statistical-methods and certainty-of-evidence sections of the protocol were added by an amendment documented ",
+  "retrospectively, after the analyses had been completed, and approved on 2026-12-21 (reason: Sections missing).")))
+# Pairwise Results name the approved overall risk-of-bias judgements.
+y<-x;y$source$evidence$tables<-list(Overall_Review=list(list(screening_id="S1",author_final_overall_judgement="Moderate"),
+  list(screening_id="S2",author_final_overall_judgement="High")),
+  AI_study_characteristics=list(list(screening_id="S1",authors="Abebe K; Bekele T",pmid="123"),list(screening_id="S2",authors="Chala D",pmid="")))
+rob<-web_c2_9b_network_rob(y,"The overall risk-of-bias judgement was ")
+stopifnot(grepl("The overall risk-of-bias judgement was moderate for Abebe et al. [[PMID:123]]; high for Chala et al. The judgements",rob,fixed=TRUE))
 
 # Comparative manuscripts are unchanged.
 z<-x;z$source$analyses$a1$plan$effect_measure<-"RR";z$source$analyses$a1$result$summary$effect_measure<-"RR"

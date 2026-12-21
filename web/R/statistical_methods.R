@@ -53,6 +53,8 @@ web_stat_draft_source <- function(con,settings,actor,project_id,x,evidence,versi
   eff<-web_protocol_effective(con,settings,actor,project_id,id)
   if(identical(eff$origin,"AMENDMENT")) {
     config$protocol<-eff$protocol
+    # Reported in Methods: a retrospective amendment did not prespecify settings.
+    config$protocol$.retrospective_amendment<-isTRUE(eff$amendment$retrospective)
     gate<-list(version=id,approval_version=id,sha256=sha,approval_ids=list(eff$amendment$id))
   } else if(is.null(gate) || !is.list(config$protocol) || !length(config$protocol) ||
      !identical(config,web_edit_configuration(con,settings,actor,project_id,gate$approval_version)))
@@ -206,7 +208,9 @@ web_stat_report <- function(x,evidence,profiles,protocol,verified_analyses=chara
     alpha<-if(is.list(significance))significance$alpha
     if(!is.numeric(alpha) || length(alpha)!=1L || !is.finite(alpha) || alpha<=0 || alpha>=1 ||
        !identical(significance$sidedness,"TWO_SIDED"))gap(id,"significance") else
-      add(id,"significance",paste0("The protocol prespecified a two-sided significance level of ",alpha,"."),proof)
+      add(id,"significance",if(isTRUE(protocol$.retrospective_amendment))
+        paste0("The protocol amendment, documented retrospectively, specified a two-sided significance level of ",alpha,".") else
+        paste0("The protocol prespecified a two-sided significance level of ",alpha,"."),proof)
     if(all(vapply(list(z$tau2,z$i2,z$q,z$q_df,z$q_p_value),number,logical(1))))
       add(id,"heterogeneity","Heterogeneity was assessed using Cochran's Q, I², and τ².",proof)
     read_field<-function(k)vapply(study,function(row)if(number(row[[k]]))as.numeric(row[[k]]) else NA_real_,numeric(1))

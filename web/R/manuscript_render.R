@@ -81,6 +81,8 @@ web_c2_prop_result_line <- function(row) {
     paste0("95% prediction interval ",web_c2_pct(v("prediction_lower"))," to ",web_c2_pct(v("prediction_upper")),"%"))
   if(!is.na(v("i2")))parts<-c(parts,paste0("I",intToUtf8(178L),"=",formatC(v("i2"),format="f",digits=1L),"%"))
   if(!is.na(v("tau2")))parts<-c(parts,paste0(intToUtf8(964L),intToUtf8(178L),"=",formatC(v("tau2"),format="f",digits=3L)," (logit scale)"))
+  if(!is.na(v("q")) && !is.na(v("q_df")))parts<-c(parts,paste0("Cochran's Q=",formatC(v("q"),format="f",digits=2L),
+    " with ",as.integer(v("q_df"))," degrees of freedom"))
   paste0(row$analysis_group,": ",paste(parts,collapse="; "))
 }
 web_c2_system_blocks <- function(x,engine) {

@@ -1989,7 +1989,12 @@ for (summary_path in r27_summary_files) {
       heterogeneity_p = c(
         "heterogeneity_p",
         "q_p",
+        "q_p_value",
         "QEp"
+      ),
+      heterogeneity_df = c(
+        "heterogeneity_df",
+        "q_df"
       )
     )
 

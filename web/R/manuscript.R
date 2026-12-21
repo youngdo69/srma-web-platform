@@ -1877,7 +1877,7 @@ web_c2_9b_rob_certainty_methods <- function(source) {
     else if(any(prev)) "evidence from randomized trials and pooled prevalence estimates started at high and other evidence from non-randomized studies at low certainty,"
     else "evidence from randomized trials started at high and evidence from non-randomized studies at low certainty,"
   paste(rob,paste0("Certainty of evidence was rated with GRADE for each approved pooled analysis: ",starts,
-    " and was downgraded for risk of bias, inconsistency, indirectness, imprecision and publication bias, with a recorded reason for each downgrade."))
+    " and was assessed for downgrading in five domains (risk of bias, inconsistency, indirectness, imprecision and publication bias), with a recorded reason for each downgrade."))
 }
 web_c2_9b_certainty_results <- function(source) {
   g <- source$certainty
@@ -1894,8 +1894,10 @@ web_c2_9b_amendment_text <- function(source) {
   a <- source$protocol_amendment
   if(!is.list(a) || !nzchar(web_c2_9b_one(a$id))) return("")
   when <- substr(web_c2_9b_one(a$approved_at),1L,10L)
-  paste0("The protocol, including the statistical-methods and certainty-of-evidence plans, was ",
-    if(isTRUE(a$retrospective)) "documented retrospectively, after the analyses had been completed, " else "amended ",
+  # The amendment sets the statistical-methods and certainty sections of an
+  # already approved review protocol; it does not replace that approval.
+  paste0("The statistical-methods and certainty-of-evidence sections of the protocol were ",
+    if(isTRUE(a$retrospective)) "added by an amendment documented retrospectively, after the analyses had been completed, " else "set by a protocol amendment ",
     "and approved on ",when," (reason: ",sub("[.]+$","",web_c2_9b_one(a$reason)),").")
 }
 web_c2_9b_registration_text <- function(source,abstract=FALSE) {
@@ -1925,6 +1927,16 @@ web_c2_9b_single_group <- function(x) {
 web_c2_pct <- function(v) {
   v<-suppressWarnings(as.numeric(v))
   if(length(v)!=1L || is.na(v))"NR" else formatC(100*v,format="f",digits=1L)
+}
+# Included studies that no pooled analysis used are stated, not left implicit.
+web_c2_9b_pooled_coverage <- function(x,included) {
+  included<-suppressWarnings(as.integer(web_c2_9b_one(included)))
+  ids<-unique(unlist(lapply(x$source$analyses,function(a)vapply(a$result$study_effects %||b2% list(),
+    function(r)web_c2_9b_one(r$study_id),character(1))),use.names=FALSE))
+  pooled<-length(ids[nzchar(ids)])
+  if(length(included)!=1L || is.na(included) || pooled<1L || pooled>=included)return("")
+  paste0(" Of the ",included," included studies, ",pooled," contributed to at least one pooled analysis;",
+    " the remaining included studies did not contribute to a pooled analysis.")
 }
 web_c2_9b_quant_abstract <- function(x) {
   an <- x$source$analyses
@@ -2173,7 +2185,7 @@ web_c2_9b_methods <- function(x,narrative=TRUE,original="",extraction_plan=NULL,
   p<-web_c2_9b_plain(q$population %||b2% q$P);i<-web_c2_9b_plain(q$intervention %||b2% q$I)
   comp<-web_c2_9b_plain(q$comparator %||b2% q$comparison %||b2% q$C)
   eligible<-if(web_c2_9b_single_group(x) && nzchar(p))paste0("Eligible studies enrolled ",web_c2_lcfirst(p),
-      " and reported the number of participants with the outcome of interest and the number assessed. ")
+      " and reported the outcome of interest. ")
     else if(all(nzchar(c(p,i,comp))))paste0("Eligible studies enrolled ",web_c2_lcfirst(p),
       " and compared ",web_c2_lcfirst(i)," with ",web_c2_lcfirst(comp),". ")
     else "Eligibility followed the approved review question. "
@@ -2341,7 +2353,7 @@ web_c2_9e_reference_token <- function(pmid) {
 # PRISMA 2020 item 18 for a network-only manuscript (no pooled-analysis block
 # carries it): the approved overall risk-of-bias judgement of each included
 # study, by author and citation. No numbers, so nothing to trace.
-web_c2_9b_network_rob <- function(x) {
+web_c2_9b_network_rob <- function(x,subject="The overall risk-of-bias judgement of the result used in the network was ") {
   tabs<-x$source$evidence$tables
   ov<-Filter(function(r)nzchar(web_c2_9b_one(r$author_final_overall_judgement)),tabs$Overall_Review %||b2% list())
   if(!length(ov))return("")
@@ -2361,8 +2373,8 @@ web_c2_9b_network_rob <- function(x) {
   parts<-vapply(levels,function(j)paste0(tolower(j)," for ",join(sort(who[judg==j]))),character(1))
   # The tool (for example "RoB 2 (2019)") is named in Methods; it carries numbers.
   paste0("### Risk of bias in included studies\n",
-    "The overall risk-of-bias judgement of the result used in the network was ",
-    paste(unname(parts),collapse="; "),". The judgements and their rationales were approved by the review team.")
+    subject,
+    sub("[.]$","",paste(unname(parts),collapse="; ")),". The judgements and their rationales were approved by the review team.")
 }
 # legacy=TRUE rebuilds the wording used before 2026-12 (T1), so manuscripts
 # archived earlier can still be compared with their frozen source.
@@ -2370,7 +2382,11 @@ web_c2_9b_results <- function(x,original="",legacy=FALSE) {
   if(!identical(web_c2_9b_one(x$source$route),"NARRATIVE")) {
     if(!nzchar(trimws(original)))return(if(length(x$source$networks) && !length(x$source$analyses)) web_c2_9b_network_rob(x) else
       "### Quantitative synthesis\nThe approved quantitative result block is not bound to this plan.")
-    return(paste0("### Approved quantitative syntheses\n",original,web_c2_9b_certainty_results(x$source)))
+    # Pairwise reviews report the approved study-level overall judgements too
+    # (a network manuscript reports them with the network results).
+    rob<-if(!length(x$source$networks))web_c2_9b_network_rob(x,"The overall risk-of-bias judgement was ") else ""
+    return(paste0("### Approved quantitative syntheses\n",original,web_c2_9b_certainty_results(x$source),
+      if(nzchar(rob))paste0("\n\n",rob) else ""))
   }
   rows<-web_c2_9b_verified_rows(x)
   n_studies<-web_c2_9b_study_count(x)
@@ -2687,6 +2703,8 @@ web_c2_auto_draft <- function(x, engine, out, job_id="", scientific_library="", 
   }
   if(!is.null(publication_assets))
     results<-web_c2_9cd_results(results,publication_assets)
+  if(!narrative && !is.null(publication_assets))
+    results<-paste0(results,web_c2_9b_pooled_coverage(x,publication_assets$studies_included))
   if(!narrative && !is.null(publication_assets)) {
     # Every study in the approved Table 1 must be present in the verified
     # bibliography. The IDs are anchored to author/year, never guessed.
@@ -3833,9 +3851,10 @@ web_c2_9cd_quant_assets <- function(assets,x,root,engine,out) {
       pi<-if(is.null(s$prediction_lower) || is.null(s$prediction_upper))"NR" else
         paste0(web_c2_pct(s$prediction_lower)," to ",web_c2_pct(s$prediction_upper))
       data.frame(Statistic=c("Studies","Pooled proportion (%)","Lower 95% CI (%)","Upper 95% CI (%)",
-        "95% prediction interval (%)","I-squared (%)","Tau-squared (logit scale)"),
+        "95% prediction interval (%)","I-squared (%)","Tau-squared (logit scale)","Cochran's Q (degrees of freedom)"),
         Value=c(studies,web_c2_pct(s$pooled_effect),web_c2_pct(s$lower_ci),web_c2_pct(s$upper_ci),
-          pi,val("i2"),val("tau2")),stringsAsFactors=FALSE)
+          pi,val("i2"),val("tau2"),if(is.null(s$q) || is.null(s$q_df))"NR" else paste0(val("q")," (",val("q_df"),")")),
+        stringsAsFactors=FALSE)
     } else {
       wanted<-c("pooled_effect","lower_ci","upper_ci","p_value","i2","tau2")
       data.frame(Statistic=c("Studies","Pooled effect","Lower 95% CI","Upper 95% CI",
