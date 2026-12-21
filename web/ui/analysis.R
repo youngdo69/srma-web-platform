@@ -72,6 +72,10 @@ web_c1_server <- function(input,output,session,request,safe,notice,refresh) {
     "0.5 is added to the event count of studies with no events"
    value[["transformation"]]<-"incidence rates are pooled on the log scale and back-transformed to rates per person-time"
   }
+  if(identical(as.character(measure),"COR")) {
+   value[["binary_correction"]]<-"not applicable (correlations)"
+   value[["transformation"]]<-"correlation coefficients are pooled as Fisher's z and back-transformed to r"
+  }
   label<-ifelse(names(value) %in% names(plain),plain[names(value)],names(value))
   paste(label,value,sep=": ",collapse="\n")})
  shiny::observeEvent(input$analysis_save,{
@@ -131,6 +135,15 @@ web_c1_server <- function(input,output,session,request,safe,notice,refresh) {
    for(k in intersect(names(lab),keys))labels[[k]]<-paste0(lab[[k]],unit)
    labels[["effect_measure"]]<-if(identical(sm,"MEAN"))"Effect measure (single-group mean)" else
     "Effect measure (single-group incidence rate)"
+   keep<-keys!="p_value";keys<-keys[keep];value<-value[keep]
+  }
+  # A correlation: the pooled r with its interval; tau-squared is on the
+  # Fisher's z scale. No P value is shown, as for other single estimates.
+  if(identical(sm,"COR")) {
+   lab<-c(pooled_effect="Pooled correlation (r)",prediction_lower="95% prediction interval, lower",
+    prediction_upper="95% prediction interval, upper",tau2="Tau² (Fisher's z scale)")
+   for(k in intersect(names(lab),keys))labels[[k]]<-lab[[k]]
+   labels[["effect_measure"]]<-"Effect measure (correlation coefficient)"
    keep<-keys!="p_value";keys<-keys[keep];value<-value[keep]
   }
   data.frame(Statistic=unname(labels[keys]),Value=unname(value),check.names=FALSE)})

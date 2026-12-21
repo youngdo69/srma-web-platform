@@ -37,7 +37,7 @@ an <- paste(readLines("web/R/analysis.R", warn = FALSE), collapse = "\n")
 stopifnot(grepl('"raw_single_mean","raw_incidence_rate"', an, fixed = TRUE))
 # GRADE starts High for an overall single-group estimate.
 pc <- paste(readLines("web/R/protocol_certainty.R", warn = FALSE), collapse = "\n")
-stopifnot(grepl('%in% c("PROP", "MEAN", "IR")', pc, fixed = TRUE))
+stopifnot(grepl('%in% c("PROP", "MEAN", "IR", "COR")', pc, fixed = TRUE))
 # Korean labels for the new choices and result labels.
 d <- jsonlite::read_json("web/ui/i18n_ko.json")
 stopifnot(!is.null(d$exact[["Mean, one group"]]), !is.null(d$exact[["Pooled incidence rate"]]))

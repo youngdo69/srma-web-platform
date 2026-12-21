@@ -1867,10 +1867,13 @@ web_c2_9b_rob_certainty_methods <- function(source) {
     if(length(tools)==2L)" (randomized and non-randomized studies, respectively, where applicable)" else "",
     # The prevalence tool, used for a pooled mean or incidence rate, is named as applied to it.
     # Name only the measures this review pooled.
-    {used<-intersect(c("MEAN","IR"),vapply(source$analyses %||b2% list(),web_c2_9b_measure,character(1)))
+    {used<-intersect(c("MEAN","IR","COR"),vapply(source$analyses %||b2% list(),web_c2_9b_measure,character(1)))
+     # A correlation is one sample's association, not a group estimate.
+     if(any(grepl("^Hoy",tools,ignore.case=TRUE)) && identical(used,"COR"))
+      ", applied to the correlation estimate of each study" else
      if(any(grepl("^Hoy",tools,ignore.case=TRUE)) && length(used))
       paste0(", applied to the single-group estimate of each study (",
-        paste(c(MEAN="mean",IR="incidence rate")[used],collapse=" or "),")") else ""},
+        paste(c(MEAN="mean",IR="incidence rate",COR="correlation coefficient")[used],collapse=" or "),")") else ""},
     "; domain-level and overall judgements were recorded with rationales and approved by the review team.")
     else "Risk-of-bias tools, judgments and adjudication are described only when their source-verified records are available; author verification remains required."
   g <- source$certainty
@@ -1880,7 +1883,7 @@ web_c2_9b_rob_certainty_methods <- function(source) {
   prev <- vapply(g$entries,function(e)identical(web_c2_9b_one(e$start),"High") &&
     !grepl("RCT|random",web_c2_9b_one(e$design),ignore.case=TRUE),logical(1))
   ms <- unique(vapply(source$analyses %||b2% list(),web_c2_9b_measure,character(1)))
-  what <- if(any(ms %in% c("MEAN","IR"))) "pooled single-group estimates" else "pooled prevalence estimates"
+  what <- if(any(ms %in% c("MEAN","IR","COR"))) "pooled single-group estimates" else "pooled prevalence estimates"
   starts <- if(all(prev)) paste0(what," from observational studies started at high certainty, as GRADE guidance for overall prevalence and incidence estimates recommends,")
     else if(any(prev)) paste0("evidence from randomized trials and ",what," started at high and other evidence from non-randomized studies at low certainty,")
     else "evidence from randomized trials started at high and evidence from non-randomized studies at low certainty,"
@@ -1928,11 +1931,12 @@ web_c2_9b_registration_text <- function(source,abstract=FALSE) {
 # value is reported as a percentage, without a P value or effect direction.
 web_c2_9b_is_prop <- function(a)
   identical(toupper(web_c2_9b_one(a$result$summary$effect_measure %||b2% a$plan$effect_measure)),"PROP")
-# Single-group measures: proportion (PROP), mean (MEAN) and incidence rate
-# (IR). None has a comparator, a P value or an effect direction.
+# Single-group measures: proportion (PROP), mean (MEAN), incidence rate (IR)
+# and correlation coefficient (COR, two measurements in one sample). None has
+# a comparator, a P value or an effect direction.
 web_c2_9b_measure <- function(a)
   toupper(web_c2_9b_one(a$result$summary$effect_measure %||b2% a$plan$effect_measure))
-web_c2_9b_is_single <- function(a) web_c2_9b_measure(a) %in% c("PROP","MEAN","IR")
+web_c2_9b_is_single <- function(a) web_c2_9b_measure(a) %in% c("PROP","MEAN","IR","COR")
 web_c2_9b_single_group <- function(x) {
   an<-x$source$analyses
   is.list(an) && length(an)>0L && all(vapply(an,web_c2_9b_is_single,logical(1)))
@@ -1957,6 +1961,9 @@ web_c2_9b_single_est <- function(a,dash=intToUtf8(8211L)) {
     web_c2_pct(s$lower_ci),dash,web_c2_pct(s$upper_ci),"%)")))
   if(identical(m,"MEAN"))return(c(label="mean",value=paste0(web_c2_with_unit(web_c2_num2(s$pooled_effect),u),
     " (95% CI ",web_c2_num2(s$lower_ci),dash,web_c2_with_unit(web_c2_num2(s$upper_ci),u),")")))
+  # A correlation may be negative, so its interval is written with "to".
+  if(identical(m,"COR"))return(c(label="correlation coefficient",value=paste0(web_c2_num2(s$pooled_effect),
+    " (95% CI ",web_c2_num2(s$lower_ci)," to ",web_c2_num2(s$upper_ci),")")))
   c(label="incidence rate",value=paste0(web_c2_with_unit(web_c2_num2(s$pooled_effect),u),
     " (95% CI ",web_c2_num2(s$lower_ci),dash,web_c2_num2(s$upper_ci),")"))
 }
@@ -2127,8 +2134,10 @@ web_c2_9b_quant_methods_sentence <- function(x) {
   detail<-c(if(length(tau))paste0(web_c2_join(tau)," estimator"),
     if(length(ci))paste0(web_c2_join(ci)," confidence intervals"))
   single<-c(PROP="Proportions were pooled on the logit scale",MEAN="Means were pooled on their original scale",
-    IR="Incidence rates were pooled on the log scale")
-  back<-c(PROP=" and back-transformed to percentages.",MEAN=".",IR=" and back-transformed to rates per person-time.")
+    IR="Incidence rates were pooled on the log scale",
+    COR="Correlation coefficients were transformed to Fisher's z and pooled")
+  back<-c(PROP=" and back-transformed to percentages.",MEAN=".",IR=" and back-transformed to rates per person-time.",
+    COR=" and back-transformed to r.")
   if(length(m)==1L && m %in% names(single))return(paste0(single[[m]]," using ",
     web_c2_lcfirst(web_c2_join(model))," models",
     if(length(detail))paste0(" (",paste(detail,collapse="; "),")") else "",back[[m]]))
@@ -2157,7 +2166,13 @@ web_c2_9b_quant_conclusion <- function(x) {
   if(web_c2_9b_is_single(a)) {
     if(anyNA(c(est,lo,hi)) || !nzchar(out))return(web_c2_author_field("conclusion"))
     e<-web_c2_9b_single_est(a)
-    link<-c(PROP=" with ",MEAN=" ",IR=" of ")[[m]]
+    link<-c(PROP=" with ",MEAN=" ",IR=" of ",COR=" for ")[[m]]
+    # "Correlation between A and B" reads as "correlation coefficient between A and B".
+    if(identical(m,"COR")) {
+      out<-sub("^(the )?((pearson|spearman)('s)? )?(correlation|association)( coefficient)?( \\(r\\))? (between|of) ",
+        "between ",out,ignore.case=TRUE,perl=TRUE)
+      if(grepl("^between ",out))link<-" "
+    }
     return(paste0("Conclusions: In the primary analysis, the pooled ",e[["label"]],link,web_c2_lcfirst(out)," was ",
       e[["value"]],cert,"."))
   }
@@ -2182,10 +2197,14 @@ web_c2_9b_rationale <- function(x) {
     o<-web_c2_9b_one(question$outcomes %||b2% question$outcome %||b2% question$O)
     if(web_c2_9b_single_group(x) && all(nzchar(c(p,o)))) {
       o<-sub("[.]+$","",web_c2_lcfirst(o))
-      measured<-grepl("^(the[[:space:]]+)?(proportion|prevalence|incidence|frequency|rate|percentage|mean|average)\\b",o,ignore.case=TRUE,perl=TRUE)
+      measured<-grepl("^(the[[:space:]]+)?(proportion|prevalence|incidence|frequency|rate|percentage|mean|average|correlation|association)\\b",o,ignore.case=TRUE,perl=TRUE)
       ms<-unique(vapply(x$source$analyses,web_c2_9b_measure,character(1)))
+      # An outcome that already names the coefficient ("Pearson correlation
+      # coefficient between A and B") takes no extra noun.
+      if(identical(ms,"COR") && grepl("correlat|associat",o,ignore.case=TRUE))measured<-TRUE
       noun<-if(identical(ms,"MEAN"))"the mean " else if(identical(ms,"IR"))"the incidence rate of " else
-        if(identical(ms,"PROP"))"the proportion with " else "the "
+        if(identical(ms,"PROP"))"the proportion with " else
+        if(identical(ms,"COR"))"the correlation of " else "the "
       return(paste0("Among ",web_c2_lcfirst(p),", the review estimated ",
         if(grepl("^the[[:space:]]",o,ignore.case=TRUE))"" else if(measured)"the " else noun,o,"."))
     }
@@ -3890,14 +3909,15 @@ web_c2_9cd_quant_assets <- function(assets,x,root,engine,out) {
     k<-suppressWarnings(as.integer(web_c2_9b_one(s$studies)))
     studies<-if(length(k)!=1L || is.na(k))"NR" else as.character(k)
     val<-function(key){v<-s[[key]];if(is.null(v))"NR" else fmt$format_num(v)}
-    tab<-if(web_c2_9b_measure(a) %in% c("MEAN","IR")) {
+    tab<-if(web_c2_9b_measure(a) %in% c("MEAN","IR","COR")) {
       u<-web_c2_9b_unit(a);lab<-if(nzchar(u))paste0(" (",u,")") else ""
-      what<-if(identical(web_c2_9b_measure(a),"MEAN"))"Pooled mean" else "Pooled incidence rate"
+      what<-switch(web_c2_9b_measure(a),MEAN="Pooled mean",IR="Pooled incidence rate",COR="Pooled correlation coefficient (r)")
       pi<-if(is.null(s$prediction_lower) || is.null(s$prediction_upper))"NR" else
         paste0(web_c2_num2(s$prediction_lower)," to ",web_c2_num2(s$prediction_upper))
       data.frame(Statistic=c("Studies",paste0(what,lab),"Lower 95% CI","Upper 95% CI",
         "95% prediction interval","I-squared (%)",
-        if(identical(web_c2_9b_measure(a),"IR"))"Tau-squared (log scale)" else "Tau-squared",
+        if(identical(web_c2_9b_measure(a),"IR"))"Tau-squared (log scale)" else
+          if(identical(web_c2_9b_measure(a),"COR"))"Tau-squared (Fisher's z scale)" else "Tau-squared",
         "Cochran's Q (degrees of freedom)"),
         Value=c(studies,web_c2_num2(s$pooled_effect),web_c2_num2(s$lower_ci),web_c2_num2(s$upper_ci),
           pi,val("i2"),val("tau2"),{q<-suppressWarnings(as.numeric(web_c2_9b_one(s$q)));df<-suppressWarnings(as.integer(web_c2_9b_one(s$q_df)))

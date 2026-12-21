@@ -275,6 +275,7 @@ srma_qc_adaptive_outcome_catalog <- function() list(
   PROPORTION=list(aliases=c("proportion","raw proportion","single group proportion"),measures="PROP"),
   SINGLE_MEAN=list(aliases=c("single mean","raw single mean","single group mean"),measures="MEAN"),
   INCIDENCE_RATE=list(aliases=c("incidence rate","raw incidence rate","event rate"),measures="IR"),
+  CORRELATION=list(aliases=c("correlation","raw correlation","correlation coefficient"),measures="COR"),
   TIME_TO_EVENT=list(aliases=c("time to event","survival"),measures="HR"),
   REPORTED_EFFECT=list(aliases=c("reported effect"),measures=c("RR","OR","RD","HR","MD","SMD")))
 

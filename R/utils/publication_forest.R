@@ -253,6 +253,26 @@ srma_forest_study_columns <- function(data, measure) {
     }
   }
 
+  # Correlation: the coefficient and number of participants of each study.
+  if (nrow(data) > 0L && identical(measure, "COR") && all(type == "raw_correlation")) {
+    columns <- data.frame(
+      fp_r = srma_forest_numeric(data, c("final_effect_estimate", "effect_estimate")),
+      fp_n = srma_forest_numeric(data, c(
+        "final_intervention_n", "intervention_n", "final_intervention_total", "intervention_total"
+      ))
+    )
+    if (all(is.finite(as.matrix(columns)))) {
+      return(list(
+        data = columns[, "fp_n", drop = FALSE],
+        n.e = NULL,
+        n.c = NULL,
+        leftcols = c("studlab", "fp_n"),
+        leftlabs = c("Study", "Total"),
+        attach = NULL
+      ))
+    }
+  }
+
   if (nrow(data) > 0L && all(type == "raw_dichotomous")) {
     columns <- data.frame(
       fp_ev_e = srma_forest_numeric(data, c("final_intervention_events", "intervention_events")),
@@ -300,7 +320,7 @@ srma_forest_study_columns <- function(data, measure) {
   # Reported effects, mixed inputs or incomplete arm data: the analysed
   # (log) effect and its standard error.
   te_label <- if (ratio) paste0("log", measure) else if (identical(measure, "PROP")) "logit" else
-    if (identical(measure, "IR")) "log rate" else measure
+    if (identical(measure, "IR")) "log rate" else if (identical(measure, "COR")) "Fisher's z" else measure
   list(
     data = NULL,
     n.e = NULL,
@@ -336,11 +356,12 @@ srma_publication_forest <- function(
   effect_unit = ""
 ) {
   if (!requireNamespace("meta", quietly = TRUE)) return(FALSE)
-  if (!measure %in% c("RR", "OR", "HR", "RD", "MD", "SMD", "PROP", "MEAN", "IR")) return(FALSE)
+  if (!measure %in% c("RR", "OR", "HR", "RD", "MD", "SMD", "PROP", "MEAN", "IR", "COR")) return(FALSE)
   proportion <- identical(measure, "PROP")
-  # One group's proportion, mean or incidence rate: no comparator, no null
-  # line and no common-effect row.
-  single <- measure %in% c("PROP", "MEAN", "IR")
+  # One group's proportion, mean, incidence rate or correlation: no
+  # comparator and no common-effect row.
+  single <- measure %in% c("PROP", "MEAN", "IR", "COR")
+  correlation <- identical(measure, "COR")
   effect_unit <- trimws(as.character(if (is.null(effect_unit)) "" else effect_unit))
   if (length(effect_unit) != 1L || is.na(effect_unit)) effect_unit <- ""
 
@@ -357,8 +378,9 @@ srma_publication_forest <- function(
       n.c = cols$n.c,
       data = meta_data,
       # PLOGIT / IRLN: meta back-transforms the logit or log rate for
-      # display; MRAW is a single-group mean on its own scale.
-      sm = switch(measure, PROP = "PLOGIT", MEAN = "MRAW", IR = "IRLN", measure),
+      # display; MRAW is a single-group mean on its own scale; ZCOR
+      # back-transforms Fisher's z to r.
+      sm = switch(measure, PROP = "PLOGIT", MEAN = "MRAW", IR = "IRLN", COR = "ZCOR", measure),
       common = !single,
       random = TRUE,
       method.tau = "REML",
@@ -401,7 +423,8 @@ srma_publication_forest <- function(
       RD = "Risk Difference", MD = "Mean Difference", SMD = "Std. Mean Difference",
       PROP = "Proportion (%)",
       MEAN = trimws(paste0("Mean", if (nzchar(effect_unit)) paste0(" (", effect_unit, ")") else "")),
-      IR = trimws(paste("Incidence rate", effect_unit))
+      IR = trimws(paste("Incidence rate", effect_unit)),
+      COR = "Correlation coefficient (r)"
     )[[measure]]
     label_width <- max(nchar(c(as.character(study_labels), "Random effects model")))
     width_in <- min(16, max(10, 7.2 + 0.075 * label_width + 0.45 * (length(cols$leftcols) - 1L)))
@@ -450,26 +473,32 @@ srma_publication_forest <- function(
           new = FALSE
         )
       } else if (single) {
-        # Single-group mean or incidence rate (already per the reported
-        # number of person-time units). The axis covers every interval on
-        # the reported scale; a rate axis starts at 0.
-        back <- if (identical(measure, "IR")) exp else identity
+        # Single-group mean, incidence rate (already per the reported
+        # number of person-time units) or correlation. The axis covers
+        # every interval on the reported scale; a rate axis starts at 0 and
+        # a correlation axis includes r = 0 and stays within -1 to 1.
+        back <- if (identical(measure, "IR")) exp else if (correlation) tanh else identity
         shown <- back(c(m$lower, m$upper, m$lower.random, m$upper.random,
           if (isTRUE(prediction)) c(m$lower.predict, m$upper.predict)))
         shown <- shown[is.finite(shown)]
-        ticks <- pretty(c(if (identical(measure, "IR")) 0 else min(shown), max(shown)))
+        ticks <- if (correlation) {
+          tk <- pretty(c(0, shown))
+          tk[tk >= -1 & tk <= 1]
+        } else {
+          pretty(c(if (identical(measure, "IR")) 0 else min(shown), max(shown)))
+        }
         meta::forest(
           m,
           leftcols = cols$leftcols,
           leftlabs = cols$leftlabs,
           rightcols = c("effect", "ci", "w.random"),
-          rightlabs = c(if (identical(measure, "IR")) "Rate" else "Mean", "95%-CI", "Weight"),
+          rightlabs = c(if (identical(measure, "IR")) "Rate" else if (correlation) "r" else "Mean", "95%-CI", "Weight"),
           smlab = "",
           xlab = measure_label,
           xlim = range(ticks),
           at = ticks,
-          ref = NA,
-          addrows.below.overall = 2,
+          ref = if (correlation) 0 else NA,
+          addrows.below.overall = 3,
           text.random = "Random effects model",
           text.predict = "Prediction interval",
           col.square = "#F4A6B4",

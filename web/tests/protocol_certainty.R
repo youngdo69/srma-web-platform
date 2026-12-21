@@ -79,7 +79,7 @@ DBI::dbDisconnect(con)
 stopifnot(!fails(web_protocol_validate(list(statistical_methods = list(analyses = list(G = list(effect_direction = "SINGLE_GROUP", reference_group = "")))))),
   fails(web_protocol_validate(list(statistical_methods = list(analyses = list(G = list(effect_direction = "INTERVENTION_VS_COMPARATOR", reference_group = "")))))))
 pc_src <- paste(readLines("web/R/protocol_certainty.R", warn = FALSE), collapse = "\n")
-stopifnot(grepl('as.character(s$effect_measure) %in% c("PROP", "MEAN", "IR")', pc_src, fixed = TRUE),
+stopifnot(grepl('as.character(s$effect_measure) %in% c("PROP", "MEAN", "IR", "COR")', pc_src, fixed = TRUE),
   grepl('"SINGLE_GROUP"', paste(readLines("web/ui/protocol_certainty.R", warn = FALSE), collapse = "\n"), fixed = TRUE),
   grepl("pooled proportion %.1f%%", paste(readLines("web/ui/protocol_certainty.R", warn = FALSE), collapse = "\n"), fixed = TRUE))
 ms <- new.env()

@@ -33,9 +33,9 @@ web_pc_server <- function(input, output, session, request, safe, notice, refresh
       shiny::textAreaInput("pc_summary", "Protocol summary (objective, PICO, synthesis approach)", rows = 3, width = "100%"),
       shiny::selectInput("pc_effect_direction", "Effect direction",
         c("Intervention versus comparator" = "INTERVENTION_VS_COMPARATOR",
-          "One group, no comparison (e.g. prevalence, mean, incidence rate)" = "SINGLE_GROUP"),
+          "One group, no comparison (e.g. prevalence, mean, incidence rate, correlation)" = "SINGLE_GROUP"),
         selected = if (length(v$analyses) && all(vapply(v$analyses, function(r)
-          as.character(r$effect_measure) %in% c("PROP", "MEAN", "IR"), logical(1)))) "SINGLE_GROUP" else "INTERVENTION_VS_COMPARATOR",
+          as.character(r$effect_measure) %in% c("PROP", "MEAN", "IR", "COR"), logical(1)))) "SINGLE_GROUP" else "INTERVENTION_VS_COMPARATOR",
         width = "100%"),
       shiny::conditionalPanel("input.pc_effect_direction != 'SINGLE_GROUP'",
         shiny::textInput("pc_reference_group", "Reference (comparator) group", width = "100%")),
@@ -78,6 +78,10 @@ web_pc_server <- function(input, output, session, request, safe, notice, refresh
           as.numeric(a$pooled_effect), as.numeric(a$lower_ci), as.numeric(a$upper_ci),
           { u <- as.character(a$effect_unit %||% ""); if (length(u) == 1L && !is.na(u) && nzchar(u)) paste0(" ", u) else "" },
           as.numeric(a$i2), a$studies)
+      else if (identical(as.character(a$effect_measure), "COR"))
+        sprintf("pooled r %.2f (95%% CI %.2f to %.2f), I2 %.0f%%, %s studies",
+          as.numeric(a$pooled_effect), as.numeric(a$lower_ci), as.numeric(a$upper_ci),
+          as.numeric(a$i2), a$studies)
       else sprintf("%s %.2f (95%% CI %.2f-%.2f), I2 %.0f%%, %s studies", a$effect_measure,
         as.numeric(a$pooled_effect), as.numeric(a$lower_ci), as.numeric(a$upper_ci), as.numeric(a$i2), a$studies)
       shiny::div(style = "border:1px solid #e2e8f0;border-radius:7px;padding:10px;margin:8px 0;",
@@ -92,7 +96,7 @@ web_pc_server <- function(input, output, session, request, safe, notice, refresh
     })
     shiny::div(style = "border:1px solid #e2e8f0;border-radius:8px;padding:14px;margin:12px 0;",
       shiny::h4("2. Certainty of evidence (GRADE)"),
-      shiny::p("Start: High for randomized trials and for pooled one-group estimates (prevalence, mean, incidence rate), Low for other observational evidence. The certainty is calculated from the downgrades; give a reason for each downgrade."),
+      shiny::p("Start: High for randomized trials and for pooled one-group estimates (prevalence, mean, incidence rate, correlation), Low for other observational evidence. The certainty is calculated from the downgrades; give a reason for each downgrade."),
       cards,
       shiny::textAreaInput("pc_grade_rationale", "Assessment note (who assessed, sources used)", rows = 2, width = "100%"),
       shiny::actionButton("pc_grade_save", "Approve certainty assessment", class = "btn-primary"))

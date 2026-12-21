@@ -1459,6 +1459,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     if(!nzchar(measure_guess)&&identical(as.character(g$result_kind %||b2% ""),"proportion"))measure_guess<-"PROP"
     if(!nzchar(measure_guess)&&identical(as.character(g$result_kind %||b2% ""),"single_mean"))measure_guess<-"MEAN"
     if(!nzchar(measure_guess)&&identical(as.character(g$result_kind %||b2% ""),"incidence_rate"))measure_guess<-"IR"
+    if(!nzchar(measure_guess)&&identical(as.character(g$result_kind %||b2% ""),"correlation"))measure_guess<-"COR"
     measure_label<-if(nzchar(measure_guess))measure_guess else "Pending numeric verification"
     measure_detail<-if(nzchar(as.character(p$effect_measure %||b2% "")))
       "Previously saved mapping; source and numerical verification remain required." else measure_info$detail
@@ -1492,13 +1493,14 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
             "Standardized mean difference (SMD)"="SMD",
             "Proportion, one group (e.g. prevalence)"="PROP",
             "Mean, one group"="MEAN",
-            "Incidence rate, one group (events per person-time)"="IR"),
+            "Incidence rate, one group (events per person-time)"="IR",
+            "Correlation coefficient (r) between two measurements"="COR"),
           selected=measure_guess),
         shiny::selectInput(paste0("evidence_harm_role_",key),"Analysis role",
           choices=c(Primary="Primary",Secondary="Secondary",Sensitivity="Sensitivity",
             Exploratory="Exploratory","Narrative only"="Narrative only"),
           selected=as.character(p$meta_analysis_role %||b2%
-            if(g$result_kind %in% c("binary","continuous","proportion","single_mean","incidence_rate","time_to_event"))"Exploratory" else "Narrative only")),
+            if(g$result_kind %in% c("binary","continuous","proportion","single_mean","incidence_rate","correlation","time_to_event"))"Exploratory" else "Narrative only")),
         shiny::textInput(paste0("evidence_harm_parent_",key),"Sensitivity parent (optional)",
           value=as.character(p$parent_analysis_group %||b2% "")),
         shiny::tags$small(style="color:#64748b;","Numerical data remain unverified until Human review.")))
@@ -1793,7 +1795,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     }
     # Missing reported measures stay pending until Human Numeric Verification.
     # Never force the reviewer to invent an effect measure or choose Narrative only.
-    if(nzchar(measure)&&!measure %in% c("RR","OR","HR","RD","MD","SMD","PROP","MEAN","IR")){
+    if(nzchar(measure)&&!measure %in% c("RR","OR","HR","RD","MD","SMD","PROP","MEAN","IR","COR")){
       done("error",paste0("Unsupported source effect measure for: ",label))
       return()
     }

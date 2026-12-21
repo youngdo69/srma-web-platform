@@ -65,6 +65,7 @@ outcome_data:
     - proportion
     - single_mean
     - incidence_rate
+    - correlation
     - time_to_event
     - reported_effect
     - other

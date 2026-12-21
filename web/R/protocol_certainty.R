@@ -210,10 +210,11 @@ web_pc_view <- function(con, settings, actor, project_id, version_id) {
       effect_measure = s$effect_measure, pooled_effect = s$pooled_effect, lower_ci = s$lower_ci,
       upper_ci = s$upper_ci, i2 = s$i2, report_ids = x$plan$report_ids,
       effect_unit = as.character(s$effect_unit %||% ""),
-      # GRADE for an overall prevalence or incidence estimate (Iorio et al., BMJ
-      # 2015) starts from High with suitable observational studies; for
-      # comparative effects only randomized trials start from High.
-      start = if (as.character(s$effect_measure) %in% c("PROP", "MEAN", "IR") ||
+      # GRADE for an overall prevalence or incidence estimate, or an
+      # association (Iorio et al., BMJ 2015), starts from High with suitable
+      # observational studies; for comparative effects only randomized trials
+      # start from High.
+      start = if (as.character(s$effect_measure) %in% c("PROP", "MEAN", "IR", "COR") ||
         grepl("RCT|random", x$plan$design, ignore.case = TRUE)) "High" else "Low")
   })
   key <- vapply(rows, function(r) paste(r$group, r$role, sep = "\r"), character(1))

@@ -1,3 +1,51 @@
+# COR — Correlation-coefficient meta-analysis — 2026-12-22
+
+**Scope.** Branch `feature/correlation` (from origin/main b746450) adds the
+correlation coefficient as a one-sample measure next to PROP/MEAN/IR:
+- Data type `correlation`: r in `effect_estimate`, N in `intervention_n`,
+  measure `COR` (no new field). R/26 requires |r| < 1 and N >= 4.
+- Pooled as Fisher's z (metafor ZCOR, variance 1/(N-3)), REML with
+  Knapp-Hartung, back-transformed with tanh; tau-squared on the z scale.
+- No P value or comparator wording (CI reported, written "a to b" because r
+  may be negative); forest plot marks r = 0; GRADE starts High; Hoy 2012 tool
+  applied to each study's estimate (v1; JBI analytical cross-sectional is a
+  possible later refinement); Egger applicable (z SE depends only on N).
+- R/25 extraction rule 7e (prompt v3): never derive r from R2, a regression
+  coefficient, a t or P value. PDF result kind `correlation`.
+
+**Done.** Engine (R/25-R/28B, R/36, publication
+forest; the single-group forest now leaves a row between the axis label and
+the heterogeneity line), Web evidence/analysis/GRADE screens with Korean
+strings, manuscript text/tables and statistical methods. Tests:
+correlation_engine (exact agreement with metafor), correlation_web; related
+suite passes (b2_e2e and b1_ui fail on main as before).
+
+**Pilot (web UI, paid AI, R/40 final check skipped as for MEAN/IR,
+2026-12-22; port 3845, `local-data/cor-pilot`, PDFs in `cor-pilot-pdfs`).**
+Salivary vs serum ferritin correlation; benchmark: 2026 scoping review on
+saliva for nutrition and inflammation (PMC13112399), ferritin k=4, pooled r
+0.47 (0.21-0.67), metafor random effects after Spearman-to-Pearson
+conversion. PubMed 149 records -> 6 to full text (5 open-access PDFs, 1 not
+retrieved) -> 2 included (Alpdemir 2018, Canatan 2012). Excluded: Guo 2018
+(only a curve-fit R2), Franco-Martinez 2021 (Spearman only; plan decision:
+Pearson only), Dyachenko 2025 (no serum ferritin). Haji-Sattari 2019 is not
+in PubMed. One estimate per study: the healthy-control groups (r 0.55, n 40;
+r 0.842, n 34). AI extraction typed the rows as correlation/COR with r and N
+and skipped Spearman groups. Pooled r 0.725 (Knapp-Hartung 95% CI -0.995 to
+0.9999; k=2), I2 84%; matches metafor exactly. Hoy RoB high for both; GRADE
+very low. Screening cost $0.025; recorded tokens 205k in / 83k out.
+- Toolkit fixes from the pilot (generic, tested): plan approval failed with
+  "Canonical human-decision verification failed" when a decision removes and
+  re-adds the same eligibility statement and another decision sets a
+  one-element list (YAML round trip; hd_composed_verification); manuscript
+  review question and Hoy wording for correlations; GRADE hint lists
+  correlation.
+- Follow-ups (not fixed): an r upper limit like 0.9999 prints as 1.00/1.000;
+  Table 2 lists every group of a study, also groups not analysed (as noted
+  for MEAN/IR).
+
+**Next.** Push/PR when the PM asks.
+
 # MEAN / IR — Single-group mean and incidence-rate meta-analysis — 2026-12-22
 
 **Scope.** Branch `feature/single-group-mean-rate` (from origin/main bf57543)

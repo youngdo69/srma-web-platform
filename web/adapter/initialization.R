@@ -126,8 +126,11 @@ web_hd_composed_verification_ok <- function(e, verification, plan, result,
   disk_project <- tryCatch(yaml::read_yaml(project_file), error=function(e) NULL)
   disk_search <- tryCatch(yaml::read_yaml(search_file), error=function(e) NULL)
   if (is.null(disk_project) || is.null(disk_search)) return(FALSE)
-  if (!isTRUE(e$hd_values_equal(disk_project, result$project_config)) ||
-      !isTRUE(e$hd_values_equal(disk_search, result$search_terms))) return(FALSE)
+  # The files on disk went through YAML, which writes a one-element list as a
+  # scalar; compare them with the result after the same round trip.
+  as_written <- function(x) yaml::yaml.load(yaml::as.yaml(x))
+  if (!isTRUE(e$hd_values_equal(disk_project, as_written(result$project_config))) ||
+      !isTRUE(e$hd_values_equal(disk_search, as_written(result$search_terms)))) return(FALSE)
 
   # Replay all selected operations for each failed shared path from the original
   # generated document and require an exact match with the final result.

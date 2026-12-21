@@ -1055,7 +1055,7 @@ web_b2_result_inventory <- function(x) {
 # Historical v1 PDF discoveries lack this field and must remain usable without
 # new AI calls. Human numerical verification remains a separate, mandatory gate.
 web_b2_resolve_effect_measure <- function(g, source_row_id="") {
-  measures<-c("RR","OR","HR","RD","MD","SMD","PROP","MEAN","IR")
+  measures<-c("RR","OR","HR","RD","MD","SMD","PROP","MEAN","IR","COR")
   as_one<-function(v) {
     z<-as.character(v %||b2% "")
     if(length(z)!=1L||is.na(z))return("")
@@ -1119,6 +1119,10 @@ web_b2_resolve_effect_measure <- function(g, source_row_id="") {
       fields=c("intervention_events","intervention_person_time"))))
     return(list(measure="IR",status="ANALYSIS_CANDIDATE",
       detail="Incidence rate from R/25 events/person-time, NOT PDF-reported. Verify the events, person-time and its unit before analysis."))
+  if(identical(kind,"correlation")&&any(vapply(raw_rows,has_fields,logical(1),
+      fields=c("effect_estimate","intervention_n"))))
+    return(list(measure="COR",status="ANALYSIS_CANDIDATE",
+      detail="Correlation coefficient from R/25 r and N, NOT PDF-reported. Verify r, the number of participants and the two variables before analysis."))
   if(identical(kind,"continuous")&&any(vapply(raw_rows,has_fields,logical(1),
       fields=c("intervention_mean","intervention_sd","intervention_n","comparator_mean","comparator_sd","comparator_n"))))
     return(list(measure="MD",status="ANALYSIS_CANDIDATE",
@@ -1208,7 +1212,7 @@ web_b2_save_human_harmonization <- function(con,settings,actor,project_id,versio
     "Harmonization must cover every Human-selected result exactly once.","VALIDATION_FAILED")
   mappings<-mappings[match(names(groups),mids)]
   allowed_roles<-c("Primary","Secondary","Sensitivity","Exploratory","Narrative only")
-  measures<-c("RR","OR","HR","RD","MD","SMD","PROP","MEAN","IR")
+  measures<-c("RR","OR","HR","RD","MD","SMD","PROP","MEAN","IR","COR")
   group_study_keys<-character()
   used_source_ids<-character()
   catalog<-web_b2_final_study_catalog(x)
@@ -1261,10 +1265,17 @@ web_b2_save_human_harmonization <- function(con,settings,actor,project_id,versio
       web_assert(identical(a$effect_measure,"IR"),"An incidence rate needs the incidence-rate measure.","USER_ACTION_REQUIRED")
     if(identical(a$effect_measure,"IR")&&nzchar(kind))
       web_assert(identical(kind,"incidence_rate"),"The incidence-rate measure is only for events per person-time.","USER_ACTION_REQUIRED")
+    # A correlation between two measurements has exactly one measure: r.
+    if(nzchar(a$effect_measure)&&identical(kind,"correlation"))
+      web_assert(identical(a$effect_measure,"COR"),"A correlation needs the correlation-coefficient measure.","USER_ACTION_REQUIRED")
+    if(identical(a$effect_measure,"COR")&&nzchar(kind))
+      web_assert(identical(kind,"correlation"),"The correlation-coefficient measure is only for a correlation between two measurements.","USER_ACTION_REQUIRED")
     dt<-tolower(as.character(src$data_type %||b2% ""))
     if(identical(dt,"proportion")&&nzchar(a$effect_measure))
       web_assert(identical(a$effect_measure,"PROP"),"Single-group counts require the proportion measure.","USER_ACTION_REQUIRED")
-    single_dt<-dt %in% c("single_mean","incidence_rate")
+    single_dt<-dt %in% c("single_mean","incidence_rate","correlation")
+    if(identical(dt,"correlation")&&nzchar(a$effect_measure))
+      web_assert(identical(a$effect_measure,"COR"),"A correlation needs the correlation-coefficient measure.","USER_ACTION_REQUIRED")
     if(identical(dt,"single_mean")&&nzchar(a$effect_measure))
       web_assert(identical(a$effect_measure,"MEAN"),"A single-group mean needs the mean measure.","USER_ACTION_REQUIRED")
     if(identical(dt,"incidence_rate")&&nzchar(a$effect_measure))
@@ -1396,6 +1407,7 @@ web_b2_save_human_harmonization <- function(con,settings,actor,project_id,versio
     if(identical(a$effect_measure,"PROP"))row$data_type<-"proportion"
     if(identical(a$effect_measure,"MEAN"))row$data_type<-"single_mean"
     if(identical(a$effect_measure,"IR"))row$data_type<-"incidence_rate"
+    if(identical(a$effect_measure,"COR"))row$data_type<-"correlation"
     row$original_ai_source_row_id<-a$source_row_id
     source_report<-Filter(function(r)identical(as.character(r$screening_id %||b2% ""),g$screening_id),authors)
     web_assert(length(source_report)==1L,"Result source report identity is not unique.","USER_ACTION_REQUIRED")
@@ -1533,7 +1545,7 @@ web_b2_synthesis_catalog <- function(x) {
     z<-out[[i]]$strata[[j]]
     z$quantitative_candidate<-length(z$study_ids)>=2L &&
       length(z$definitions)==1L && nzchar(z$effect_measure) &&
-      z$effect_measure %in% c("RR","OR","HR","RD","MD","SMD","PROP","MEAN","IR") &&
+      z$effect_measure %in% c("RR","OR","HR","RD","MD","SMD","PROP","MEAN","IR","COR") &&
       !identical(z$role,"Narrative only") &&
       !tolower(z$timepoint) %in% c("not reported","unknown","unreported","not stated")
     out[[i]]$strata[[j]]<-z
@@ -1642,6 +1654,12 @@ web_b2_verified_numerical_summary <- function(r) {
     pt<-get("intervention_person_time")
     if(nzchar(a[[1L]])&&nzchar(pt))
       return(trimws(paste0(a[[1L]]," events / ",pt," ",get("unit"))))
+  }
+  # Correlation: one coefficient and the number of participants.
+  if(identical(measure,"COR")) {
+    n<-get("intervention_n")
+    if(nzchar(effect)&&nzchar(n))
+      return(paste0("r = ",effect," (n=",n,")"))
   }
   if(all(nzchar(a)))
     return(paste0("Intervention ",a[[1L]],"/",a[[2L]],
