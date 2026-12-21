@@ -62,6 +62,16 @@ web_c1_server <- function(input,output,session,request,safe,notice,refresh) {
     "0.5 is added to the event and non-event counts when no participant or every participant has the outcome"
    value[["transformation"]]<-"proportions are pooled on the logit scale and back-transformed to percentages"
   }
+  # A single-group mean or incidence rate, likewise.
+  if(identical(as.character(measure),"MEAN")) {
+   value[["binary_correction"]]<-"not applicable (means)"
+   value[["transformation"]]<-"means are pooled on their original scale"
+  }
+  if(identical(as.character(measure),"IR")) {
+   if(identical(m$binary_correction,"0.5 only0; drop00 FALSE"))value[["binary_correction"]]<-
+    "0.5 is added to the event count of studies with no events"
+   value[["transformation"]]<-"incidence rates are pooled on the log scale and back-transformed to rates per person-time"
+  }
   label<-ifelse(names(value) %in% names(plain),plain[names(value)],names(value))
   paste(label,value,sep=": ",collapse="\n")})
  shiny::observeEvent(input$analysis_save,{
@@ -104,6 +114,19 @@ web_c1_server <- function(input,output,session,request,safe,notice,refresh) {
     if(length(v)==1L && is.finite(v)) {labels[[k]]<-pct[[k]];value[[k]]<-sprintf("%.1f",100*v)}
    }
    labels[["effect_measure"]]<-"Effect measure (single-group proportion)"
+   keep<-keys!="p_value";keys<-keys[keep];value<-value[keep]
+  }
+  # A single-group mean or incidence rate: name the unit and drop the P value.
+  sm<-as.character(x$result$summary$effect_measure)
+  if(identical(sm,"MEAN")||identical(sm,"IR")) {
+   unit<-as.character(x$result$summary$effect_unit %||b2% "")
+   unit<-if(length(unit)==1L && !is.na(unit) && nzchar(unit))paste0(" (",unit,")") else ""
+   what<-if(identical(sm,"MEAN"))"Pooled mean" else "Pooled incidence rate"
+   lab<-c(pooled_effect=what,lower_ci="95% CI, lower",upper_ci="95% CI, upper",
+    prediction_lower="95% prediction interval, lower",prediction_upper="95% prediction interval, upper")
+   for(k in intersect(names(lab),keys))labels[[k]]<-paste0(lab[[k]],unit)
+   labels[["effect_measure"]]<-if(identical(sm,"MEAN"))"Effect measure (single-group mean)" else
+    "Effect measure (single-group incidence rate)"
    keep<-keys!="p_value";keys<-keys[keep];value<-value[keep]
   }
   data.frame(Statistic=unname(labels[keys]),Value=unname(value),check.names=FALSE)})

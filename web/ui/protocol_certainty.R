@@ -33,9 +33,9 @@ web_pc_server <- function(input, output, session, request, safe, notice, refresh
       shiny::textAreaInput("pc_summary", "Protocol summary (objective, PICO, synthesis approach)", rows = 3, width = "100%"),
       shiny::selectInput("pc_effect_direction", "Effect direction",
         c("Intervention versus comparator" = "INTERVENTION_VS_COMPARATOR",
-          "One group, no comparison (e.g. prevalence)" = "SINGLE_GROUP"),
+          "One group, no comparison (e.g. prevalence, mean, incidence rate)" = "SINGLE_GROUP"),
         selected = if (length(v$analyses) && all(vapply(v$analyses, function(r)
-          identical(as.character(r$effect_measure), "PROP"), logical(1)))) "SINGLE_GROUP" else "INTERVENTION_VS_COMPARATOR",
+          as.character(r$effect_measure) %in% c("PROP", "MEAN", "IR"), logical(1)))) "SINGLE_GROUP" else "INTERVENTION_VS_COMPARATOR",
         width = "100%"),
       shiny::conditionalPanel("input.pc_effect_direction != 'SINGLE_GROUP'",
         shiny::textInput("pc_reference_group", "Reference (comparator) group", width = "100%")),
@@ -71,6 +71,12 @@ web_pc_server <- function(input, output, session, request, safe, notice, refresh
       est <- if (identical(as.character(a$effect_measure), "PROP"))
         sprintf("pooled proportion %.1f%% (95%% CI %.1f-%.1f%%), I2 %.0f%%, %s studies",
           100 * as.numeric(a$pooled_effect), 100 * as.numeric(a$lower_ci), 100 * as.numeric(a$upper_ci),
+          as.numeric(a$i2), a$studies)
+      else if (as.character(a$effect_measure) %in% c("MEAN", "IR"))
+        sprintf("pooled %s %.2f (95%% CI %.2f-%.2f)%s, I2 %.0f%%, %s studies",
+          if (identical(as.character(a$effect_measure), "MEAN")) "mean" else "incidence rate",
+          as.numeric(a$pooled_effect), as.numeric(a$lower_ci), as.numeric(a$upper_ci),
+          { u <- as.character(a$effect_unit %||% ""); if (length(u) == 1L && !is.na(u) && nzchar(u)) paste0(" ", u) else "" },
           as.numeric(a$i2), a$studies)
       else sprintf("%s %.2f (95%% CI %.2f-%.2f), I2 %.0f%%, %s studies", a$effect_measure,
         as.numeric(a$pooled_effect), as.numeric(a$lower_ci), as.numeric(a$upper_ci), as.numeric(a$i2), a$studies)

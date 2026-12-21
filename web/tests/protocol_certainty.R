@@ -71,7 +71,7 @@ DBI::dbDisconnect(con)
 stopifnot(!fails(web_protocol_validate(list(statistical_methods = list(analyses = list(G = list(effect_direction = "SINGLE_GROUP", reference_group = "")))))),
   fails(web_protocol_validate(list(statistical_methods = list(analyses = list(G = list(effect_direction = "INTERVENTION_VS_COMPARATOR", reference_group = "")))))))
 pc_src <- paste(readLines("web/R/protocol_certainty.R", warn = FALSE), collapse = "\n")
-stopifnot(grepl('identical(as.character(s$effect_measure), "PROP")', pc_src, fixed = TRUE),
+stopifnot(grepl('as.character(s$effect_measure) %in% c("PROP", "MEAN", "IR")', pc_src, fixed = TRUE),
   grepl('"SINGLE_GROUP"', paste(readLines("web/ui/protocol_certainty.R", warn = FALSE), collapse = "\n"), fixed = TRUE),
   grepl("pooled proportion %.1f%%", paste(readLines("web/ui/protocol_certainty.R", warn = FALSE), collapse = "\n"), fixed = TRUE))
 ms <- new.env()
@@ -83,5 +83,5 @@ g_mix <- list(certainty = list(entries = list(list(start = "High", design = "RCT
 t_prev <- ms$web_c2_9b_rob_certainty_methods(g_prev)
 t_mix <- ms$web_c2_9b_rob_certainty_methods(g_mix)
 stopifnot(grepl("pooled prevalence estimates from observational studies started at high certainty", t_prev, fixed = TRUE),
-  !grepl("prevalence", t_mix), grepl("non-randomized studies at low certainty, and was downgraded", t_mix, fixed = TRUE))
+  !grepl("prevalence", t_mix), grepl("non-randomized studies at low certainty, and was assessed for downgrading", t_mix, fixed = TRUE))
 cat("protocol_certainty: PASS\n")

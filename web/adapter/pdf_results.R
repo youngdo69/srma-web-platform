@@ -4,7 +4,7 @@
 
 # One list for the AI response schema and for validating its rows, so a kind
 # offered to the model is never rejected afterwards.
-web_pdf_result_kinds <- function() c("binary","continuous","proportion","time_to_event","ordinal","count","other")
+web_pdf_result_kinds <- function() c("binary","continuous","proportion","single_mean","incidence_rate","time_to_event","ordinal","count","other")
 
 web_b2_pdf_discover <- function(engine, root, x) {
   needed <- c("yaml", "jsonlite", "httr2", "curl", "digest", "readr")
@@ -28,7 +28,7 @@ web_b2_pdf_discover <- function(engine, root, x) {
   web_assert(grepl("^https://",base_url),"OpenAI API endpoint must be HTTPS.","USER_ACTION_REQUIRED")
   timeout <- suppressWarnings(as.integer(cfg$processing$timeout_seconds %||b2% 240L))
   if(is.na(timeout)||timeout<30L)timeout<-240L
-  prompt_version <- "web_pdf_result_inventory_v3_proportion"
+  prompt_version <- "web_pdf_result_inventory_v4_single_group"
   limit <- suppressWarnings(as.integer(Sys.getenv("SRMA_PDF_DISCOVERY_BATCH_SIZE","3")))
   if(is.na(limit)||limit<1L||limit>10L)limit<-4L
 
@@ -122,7 +122,8 @@ web_b2_pdf_discover <- function(engine, root, x) {
         "Never invent an endpoint or infer a follow-up timepoint from another outcome; leave timepoint empty if not stated. ",
         "Give a concise source location (e.g. Table 2, p. 6) and short EVIDENCE PARAPHRASE for each. ",
         "Use result_kind 'proportion' for the number of participants with an outcome among ONE group, without comparing groups (for example a prevalence, cumulative incidence or complication rate reported as n/N or %); use 'binary' when the result compares two or more groups. ",
-        "For each outcome, record its reported_effect_measure (RR, OR, HR, RD, MD or SMD) ONLY when explicitly stated for that outcome in the PDF; a single-group proportion has no reported_effect_measure (leave it empty). ",
+        "Use result_kind 'single_mean' for the mean of a measurement in ONE group without comparing groups (for example mean HbA1c of a cohort), and 'incidence_rate' for events per person-time in ONE group (for example 12 per 1,000 person-years); use 'continuous' when means of two or more groups are compared. ",
+        "For each outcome, record its reported_effect_measure (RR, OR, HR, RD, MD or SMD) ONLY when explicitly stated for that outcome in the PDF; a single-group proportion, mean or incidence rate has no reported_effect_measure (leave it empty). ",
         "Record effect_measure_location (table/figure/page) supporting the exact reported measure. ",
         "If absent, ambiguous or multiple incomparable measures, set both strings to empty; do not choose RR or MD as a paper-reported fact. ",
         "Do not extract numerical treatment effects or calculate missing numbers in this stage. ",

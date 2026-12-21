@@ -95,9 +95,9 @@ web_c1_plan <- function(con,settings,actor,project_id,version_id,spec) {
   values<-switch(k,outcome=d$outcome_name,timepoint=web_c1_analysis_timepoints(d),design=d$design_class)
   web_assert(length(values)>0&&all(!is.na(values)&nzchar(values))&&length(unique(values))==1&&identical(unique(values),spec[[k]]),paste("Resolve inconsistent",k,"in the evidence before analysis."),"USER_ACTION_REQUIRED")
  }
- measures<-unique(d$final_effect_measure);web_assert(length(measures)==1&&measures %in% c("RR","OR","HR","RD","MD","SMD","PROP")&&identical(measures,m$effect_measure),"Effect measures need Human reconciliation.")
+ measures<-unique(d$final_effect_measure);web_assert(length(measures)==1&&measures %in% c("RR","OR","HR","RD","MD","SMD","PROP","MEAN","IR")&&identical(measures,m$effect_measure),"Effect measures need Human reconciliation.")
  web_assert(spec$estimate_basis %in% c("RAW","ADJUSTED","UNADJUSTED"),"Choose raw counts/measurements or the reported estimate adjustment status explicitly.")
- if(spec$estimate_basis=="RAW")web_assert(all(d$meta_input_type %in% c("raw_dichotomous","raw_continuous","raw_proportion")),"The estimate policy conflicts with reported-effect rows.")
+ if(spec$estimate_basis=="RAW")web_assert(all(d$meta_input_type %in% c("raw_dichotomous","raw_continuous","raw_proportion","raw_single_mean","raw_incidence_rate")),"The estimate policy conflicts with reported-effect rows.")
  else {
   web_assert(all(d$meta_input_type=="reported_effect"),"The estimate policy conflicts with raw-data rows.")
   # B2 per-row source evidence must explicitly identify adjustment, rather than inferred numeric policy.

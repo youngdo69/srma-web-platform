@@ -1055,7 +1055,7 @@ web_b2_result_inventory <- function(x) {
 # Historical v1 PDF discoveries lack this field and must remain usable without
 # new AI calls. Human numerical verification remains a separate, mandatory gate.
 web_b2_resolve_effect_measure <- function(g, source_row_id="") {
-  measures<-c("RR","OR","HR","RD","MD","SMD","PROP")
+  measures<-c("RR","OR","HR","RD","MD","SMD","PROP","MEAN","IR")
   as_one<-function(v) {
     z<-as.character(v %||b2% "")
     if(length(z)!=1L||is.na(z))return("")
@@ -1111,6 +1111,14 @@ web_b2_resolve_effect_measure <- function(g, source_row_id="") {
       fields=c("intervention_events","intervention_total"))))
     return(list(measure="PROP",status="ANALYSIS_CANDIDATE",
       detail="Single-group proportion from R/25 events/total, NOT PDF-reported. Verify the count and denominator before analysis."))
+  if(identical(kind,"single_mean")&&any(vapply(raw_rows,has_fields,logical(1),
+      fields=c("intervention_mean","intervention_sd","intervention_n"))))
+    return(list(measure="MEAN",status="ANALYSIS_CANDIDATE",
+      detail="Single-group mean from R/25 mean/SD/N, NOT PDF-reported. Verify the values and the unit before analysis."))
+  if(identical(kind,"incidence_rate")&&any(vapply(raw_rows,has_fields,logical(1),
+      fields=c("intervention_events","intervention_person_time"))))
+    return(list(measure="IR",status="ANALYSIS_CANDIDATE",
+      detail="Incidence rate from R/25 events/person-time, NOT PDF-reported. Verify the events, person-time and its unit before analysis."))
   if(identical(kind,"continuous")&&any(vapply(raw_rows,has_fields,logical(1),
       fields=c("intervention_mean","intervention_sd","intervention_n","comparator_mean","comparator_sd","comparator_n"))))
     return(list(measure="MD",status="ANALYSIS_CANDIDATE",
@@ -1193,7 +1201,7 @@ web_b2_save_human_harmonization <- function(con,settings,actor,project_id,versio
     "Harmonization must cover every Human-selected result exactly once.","VALIDATION_FAILED")
   mappings<-mappings[match(names(groups),mids)]
   allowed_roles<-c("Primary","Secondary","Sensitivity","Exploratory","Narrative only")
-  measures<-c("RR","OR","HR","RD","MD","SMD","PROP")
+  measures<-c("RR","OR","HR","RD","MD","SMD","PROP","MEAN","IR")
   group_study_keys<-character()
   used_source_ids<-character()
   catalog<-web_b2_final_study_catalog(x)
@@ -1234,12 +1242,26 @@ web_b2_save_human_harmonization <- function(con,settings,actor,project_id,versio
       web_assert(identical(a$effect_measure,"PROP"),"A single-group result needs the proportion measure.","USER_ACTION_REQUIRED")
     if(identical(a$effect_measure,"PROP")&&nzchar(kind))
       web_assert(identical(kind,"proportion"),"The proportion measure is only for single-group results.","USER_ACTION_REQUIRED")
+    # A single-group mean or an incidence rate likewise has exactly one measure.
+    if(nzchar(a$effect_measure)&&identical(kind,"single_mean"))
+      web_assert(identical(a$effect_measure,"MEAN"),"A single-group mean needs the mean measure.","USER_ACTION_REQUIRED")
+    if(identical(a$effect_measure,"MEAN")&&nzchar(kind))
+      web_assert(identical(kind,"single_mean"),"The mean measure is only for single-group means.","USER_ACTION_REQUIRED")
+    if(nzchar(a$effect_measure)&&identical(kind,"incidence_rate"))
+      web_assert(identical(a$effect_measure,"IR"),"An incidence rate needs the incidence-rate measure.","USER_ACTION_REQUIRED")
+    if(identical(a$effect_measure,"IR")&&nzchar(kind))
+      web_assert(identical(kind,"incidence_rate"),"The incidence-rate measure is only for events per person-time.","USER_ACTION_REQUIRED")
     dt<-tolower(as.character(src$data_type %||b2% ""))
     if(identical(dt,"proportion")&&nzchar(a$effect_measure))
       web_assert(identical(a$effect_measure,"PROP"),"Single-group counts require the proportion measure.","USER_ACTION_REQUIRED")
-    if(grepl("dichotom|binary|event",dt)&&nzchar(a$effect_measure))
+    single_dt<-dt %in% c("single_mean","incidence_rate")
+    if(identical(dt,"single_mean")&&nzchar(a$effect_measure))
+      web_assert(identical(a$effect_measure,"MEAN"),"A single-group mean needs the mean measure.","USER_ACTION_REQUIRED")
+    if(identical(dt,"incidence_rate")&&nzchar(a$effect_measure))
+      web_assert(identical(a$effect_measure,"IR"),"An incidence rate needs the incidence-rate measure.","USER_ACTION_REQUIRED")
+    if(!single_dt&&grepl("dichotom|binary|event",dt)&&nzchar(a$effect_measure))
       web_assert(a$effect_measure %in% c("RR","OR","RD"),"Binary raw inputs require RR/OR/RD.","USER_ACTION_REQUIRED")
-    if(grepl("continuous|mean",dt)&&nzchar(a$effect_measure))
+    if(!single_dt&&grepl("continuous|mean",dt)&&nzchar(a$effect_measure))
       web_assert(a$effect_measure %in% c("MD","SMD"),"Continuous raw inputs require MD/SMD.","USER_ACTION_REQUIRED")
     # Without a supported source-reported measure, a time-to-event result
     # remains unverified and excluded from pooling until Human numeric review.
@@ -1360,6 +1382,8 @@ web_b2_save_human_harmonization <- function(con,settings,actor,project_id,versio
     # The Human chose the single-group proportion: the row is one group's
     # events/total (R/26 rejects it if comparator values are present).
     if(identical(a$effect_measure,"PROP"))row$data_type<-"proportion"
+    if(identical(a$effect_measure,"MEAN"))row$data_type<-"single_mean"
+    if(identical(a$effect_measure,"IR"))row$data_type<-"incidence_rate"
     row$original_ai_source_row_id<-a$source_row_id
     source_report<-Filter(function(r)identical(as.character(r$screening_id %||b2% ""),g$screening_id),authors)
     web_assert(length(source_report)==1L,"Result source report identity is not unique.","USER_ACTION_REQUIRED")
@@ -1497,7 +1521,7 @@ web_b2_synthesis_catalog <- function(x) {
     z<-out[[i]]$strata[[j]]
     z$quantitative_candidate<-length(z$study_ids)>=2L &&
       length(z$definitions)==1L && nzchar(z$effect_measure) &&
-      z$effect_measure %in% c("RR","OR","HR","RD","MD","SMD","PROP") &&
+      z$effect_measure %in% c("RR","OR","HR","RD","MD","SMD","PROP","MEAN","IR") &&
       !identical(z$role,"Narrative only") &&
       !tolower(z$timepoint) %in% c("not reported","unknown","unreported","not stated")
     out[[i]]$strata[[j]]<-z
@@ -1596,6 +1620,17 @@ web_b2_verified_numerical_summary <- function(r) {
   # Single-group proportion: one group's events/total, no comparator.
   if(identical(measure,"PROP")&&all(nzchar(a[1:2]))&&!any(nzchar(a[3:4])))
     return(paste0(a[[1L]],"/",a[[2L]]))
+  # Single-group mean and incidence rate: one group, no comparator.
+  if(identical(measure,"MEAN")) {
+    one<-vapply(c("intervention_mean","intervention_sd","intervention_n","unit"),get,character(1))
+    if(all(nzchar(one[1:3])))
+      return(trimws(paste0("Mean ",one[[1L]]," (SD ",one[[2L]],", n=",one[[3L]],") ",one[[4L]])))
+  }
+  if(identical(measure,"IR")) {
+    pt<-get("intervention_person_time")
+    if(nzchar(a[[1L]])&&nzchar(pt))
+      return(trimws(paste0(a[[1L]]," events / ",pt," ",get("unit"))))
+  }
   if(all(nzchar(a)))
     return(paste0("Intervention ",a[[1L]],"/",a[[2L]],
       "; comparator ",a[[3L]],"/",a[[4L]]))
@@ -2023,7 +2058,7 @@ web_b2_edit <- function(con,settings,actor,project_id,version_id,table,row_id,va
      "human_verified_comparator_total","human_verified_intervention_mean",
      "human_verified_intervention_sd","human_verified_intervention_n",
      "human_verified_comparator_mean","human_verified_comparator_sd",
-     "human_verified_comparator_n","human_verified_unit",
+     "human_verified_comparator_n","human_verified_intervention_person_time","human_verified_unit",
      "human_verified_effect_measure","human_verified_effect_estimate",
      "human_verified_lower_ci","human_verified_upper_ci",
      "human_verified_adjusted","human_verified_adjustment_variables",
