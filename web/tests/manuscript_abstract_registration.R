@@ -11,7 +11,7 @@ an <- list(
   a2=list(plan=list(role="SECONDARY",outcome="Atrial fibrillation (RCTs)",timepoint="30 days",effect_measure="RR"),
           result=list(summary=list(studies=2,effect_measure="RR",pooled_effect=1.055,lower_ci=0.803,upper_ci=1.387,p_value=0.24,i2=0))))
 t <- web_c2_9b_quant_abstract(list(source=list(analyses=an)))
-stopifnot(grepl("For postoperative AKI (RCTs) (Up to 7 days; 4 studies), the pooled RR was 0.60 (95% CI 0.30", t, fixed = TRUE),
+stopifnot(grepl("For postoperative AKI (RCTs) (up to 7 days; 4 studies), the pooled RR was 0.60 (95% CI 0.30", t, fixed = TRUE),
           grepl("Secondary analyses: Atrial fibrillation (RCTs) (2 studies): RR 1.05", t, fixed = TRUE) || grepl("RR 1.06", t, fixed = TRUE),
           grepl("I² 0% (fewer than three studies).", t, fixed = TRUE), !grepl("###", t, fixed = TRUE))
 s0 <- list(registration_record=list(status="Not registered", reason="Internal methods evaluation."))

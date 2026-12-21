@@ -20,9 +20,9 @@ rx<-list(source=list(route="QUANTITATIVE",research_question=rq,
 stopifnot(web_c2_9b_single_group(mx),web_c2_9b_single_group(rx))
 
 # Abstract: the pooled value with its unit, no P value.
-stopifnot(identical(web_c2_9b_quant_abstract(mx),paste0("For HbA1c (During follow-up; 6 studies), the pooled mean was 7.97% (95% CI 7.38",
+stopifnot(identical(web_c2_9b_quant_abstract(mx),paste0("For HbA1c (during follow-up; 6 studies), the pooled mean was 7.97% (95% CI 7.38",
   dash,"8.57%); I",intToUtf8(178L)," 96%.")),
-  identical(web_c2_9b_quant_abstract(rx),paste0("For stroke (During follow-up; 6 studies), the pooled incidence rate was 6.93 per 1,000 person-years (95% CI 5.38",
+  identical(web_c2_9b_quant_abstract(rx),paste0("For stroke (during follow-up; 6 studies), the pooled incidence rate was 6.93 per 1,000 person-years (95% CI 5.38",
   dash,"8.92); I",intToUtf8(178L)," 96%.")))
 # Conclusion.
 stopifnot(identical(web_c2_9b_quant_conclusion(mx),paste0("Conclusions: In the primary analysis, the pooled mean HbA1c was 7.97% (95% CI 7.38",

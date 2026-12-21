@@ -24,7 +24,7 @@ web_stat_lcfirst <- function(s) {
 }
 web_stat_timepoint_phrase <- function(timepoint) {
   t<-web_stat_text(timepoint)
-  if(grepl("^at[[:space:]]",t,ignore.case=TRUE))paste0("at",substring(t,3L)) else paste0("at ",t)
+  if(grepl("^at[[:space:]]",t,ignore.case=TRUE))paste0("at",substring(t,3L)) else paste0("at ",web_stat_lcfirst(t))
 }
 web_stat_hash <- function(x)grepl("^[0-9a-f]{64}$",web_stat_text(x))
 

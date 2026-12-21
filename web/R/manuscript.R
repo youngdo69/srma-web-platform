@@ -1986,7 +1986,7 @@ web_c2_9b_quant_abstract <- function(x) {
     het <- paste0("I",intToUtf8(178L)," ",num(s$i2,0L),"%")
     # Parenthetical, so the caution cannot be read as applying to the next analysis.
     few <- if(!is.na(k) && k<3L) " (fewer than three studies)" else ""
-    if(full) paste0("For ",web_c2_lcfirst(out)," (",tp,"; ",k," studies), the pooled ",lead,if(prop)"" else paste0("; P=",pv(s$p_value)),"; ",het,few,".")
+    if(full) paste0("For ",web_c2_lcfirst(out)," (",web_c2_lcfirst(tp),"; ",k," studies), the pooled ",lead,if(prop)"" else paste0("; P=",pv(s$p_value)),"; ",het,few,".")
     else paste0(out," (",k," studies): ",est,", ",het,few)
   }
   roles <- vapply(an,function(a)toupper(web_c2_9b_one(a$plan$role)),character(1))
