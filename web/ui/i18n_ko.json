@@ -3072,6 +3072,10 @@
 },
 "patterns": [
 [
+"These outcome rows were verified before the common outcomes were saved: (.+)\\. In Step 5 set \"human include in planned analysis\" to No for them, save the common outcomes again, then verify the new rows\\.",
+"공통 결과를 저장하기 전에 검증된 결과 행이 있습니다: $1. 5단계에서 이 행들의 \"human include in planned analysis\"를 No로 바꾸고, 공통 결과를 다시 저장한 뒤 새로 생긴 행을 검증하세요."
+],
+[
 "Enter the raw value as reported and the transformation rule for the (DERIVED|CALCULATED|IMPUTED) value of (.+)\\.",
 "$2의 $1 값에 보고된 원래 값과 변환 규칙을 입력하세요."
 ],

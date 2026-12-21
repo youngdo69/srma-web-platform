@@ -1294,7 +1294,9 @@ web_b2_save_human_harmonization <- function(con,settings,actor,project_id,versio
     identical(as.character(r$human_include_in_planned_analysis %||b2% ""),"Yes")&&
     as.character(r$verification_status %||b2% "") %in% c("Verified","Corrected"),base_rows)
   web_assert(!length(old_approved),
-    "Pre-existing Human-verified analysis rows need reconciliation before new harmonization can replace them.",
+    paste0("These outcome rows were verified before the common outcomes were saved: ",
+      paste(vapply(old_approved,web_b2_row_label,character(1)),collapse="; "),
+      ". In Step 5 set \"human include in planned analysis\" to No for them, save the common outcomes again, then verify the new rows."),
     "USER_ACTION_REQUIRED")
   for(j in seq_along(base_rows)) {
     r<-base_rows[[j]]
