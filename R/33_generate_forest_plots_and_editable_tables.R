@@ -172,7 +172,9 @@ format_number <- function(x, digits = 3) {
   if (abs(value) < 0.001 || abs(value) >= 10000) {
     return(formatC(value, format = "e", digits = max(2L, digits - 1L)))
   }
-  formatC(value, format = "fg", digits = digits, flag = "#")
+  # "#" keeps trailing zeros ("5.00") but leaves "307." and padding when
+  # rounding reaches the units digit; drop both.
+  sub("[.]$", "", trimws(formatC(value, format = "fg", digits = digits, flag = "#")))
 }
 
 resolve_path <- function(x, root) {

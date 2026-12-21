@@ -193,7 +193,9 @@ resolve_path <- function(x, root) {
 format_num <- function(x, digits = 3) {
   x <- safe_num(x)
   if (length(x) == 0L || is.na(x[[1]])) return("")
-  formatC(x[[1]], format = "fg", digits = digits, flag = "#")
+  # "#" keeps trailing zeros ("5.00") but leaves "307." and padding when
+  # rounding reaches the units digit; drop both.
+  sub("[.]$", "", trimws(formatC(x[[1]], format = "fg", digits = digits, flag = "#")))
 }
 
 pick_numeric_scalar <- function(data, candidates, default = NA_real_) {
