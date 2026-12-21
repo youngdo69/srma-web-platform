@@ -17,8 +17,11 @@ web_r40_network_numbers <- function(text) {
   z <- gsub("\u2212", "-", text, fixed = TRUE)
   as.numeric(unlist(regmatches(z, gregexpr(web_r40_network_number_pattern(), z, perl = TRUE))))
 }
-# Citation brackets and table/figure labels are references, not claims.
-web_r40_network_claim_text <- function(text) {
+# Citation brackets and table/figure labels are references, not claims. The
+# approved outcome names of the networks ("Response at 6 to 8 weeks") are names
+# too: their time-window numbers are not results.
+web_r40_network_claim_text <- function(text, names = character()) {
+  for (n in names[nzchar(names)]) text <- gsub(n, "", text, fixed = TRUE)
   text <- gsub("<!--[\\s\\S]*?-->", "", text, perl = TRUE)
   text <- gsub("\\[[0-9]+(?:\\s*[-\u2013,]\\s*[0-9]+)*\\]", "", text, perl = TRUE)
   # A reporting-guideline edition and item ("PRISMA 2020 item 24a") is a
@@ -26,6 +29,34 @@ web_r40_network_claim_text <- function(text) {
   text <- gsub("\\b(PRISMA|CONSORT|STROBE)([- ]NMA)?( (19|20)[0-9]{2})?( (checklist )?items? [0-9]+[a-z]?((\\s*(,|and|to|\u2013|-)\\s*[0-9]+[a-z]?)*))?",
     "\\1", text, perl = TRUE)
   gsub("(Supplementary )?(Tables?|Figures?) (N[0-9]+-)?S?[0-9]+((\\s*(,|and|to|\u2013|-)\\s*S?[0-9]+)*)", "", text, perl = TRUE)
+}
+
+# An AI quote must be copied word for word from its source (whitespace and
+# escaped punctuation aside). A quote taken from inside a sentence may start
+# with a capital letter: only that first letter's case is allowed to differ.
+web_r40_network_quote_in <- function(text, source) {
+  if (!is.character(text) || length(text) != 1L || is.na(text) || nchar(trimws(text)) < 12L) return(FALSE)
+  flat <- function(z) gsub("\\s+", " ", gsub("\\\\([[:punct:]])", "\\1", z))
+  q <- flat(trimws(text)); s <- flat(source)
+  first <- substr(q, 1L, 1L)
+  other <- paste0(if (identical(first, toupper(first))) tolower(first) else toupper(first), substring(q, 2L))
+  grepl(q, s, fixed = TRUE) || grepl(other, s, fixed = TRUE)
+}
+
+# An evidence quote may join several whole fact lines (the facts are a list of
+# lines): every line must be copied word for word from the source.
+web_r40_network_quote_lines <- function(text, source) {
+  if (!is.character(text) || length(text) != 1L || is.na(text)) return(FALSE)
+  parts <- trimws(unlist(strsplit(gsub("\\\\n", "\n", text), "\n", fixed = TRUE)))
+  parts <- parts[nzchar(parts)]
+  length(parts) > 0L && all(vapply(parts, web_r40_network_quote_in, logical(1), source = source))
+}
+
+# The outcome names of the approved networks, from the headings of the facts.
+web_r40_network_outcome_names <- function(lines) {
+  h <- grep("^### Network meta-analysis: ", lines, value = TRUE)
+  n <- trimws(sub("^### Network meta-analysis: ", "", h))
+  unique(n[nzchar(n)])
 }
 
 # Splits a manuscript Markdown into its level-2 sections (name -> text).
@@ -226,9 +257,11 @@ web_r40_network_run <- function(con, settings, actor, pid, version_id, pre, plan
     web_r40_network_prisma_lines(x), web_r40_network_decision_lines(x))
   evidence <- paste(evidence_lines, collapse = "\n")
   known <- web_r40_network_numbers(evidence_lines)
+  outcome_names <- web_r40_network_outcome_names(facts$lines)
+  claim <- function(s) web_r40_network_claim_text(s, outcome_names)
   # Deterministic checks.
   traced <- web_r40_network_blocks(body)
-  untraced <- unique(Filter(function(s) { v <- web_r40_network_numbers(web_r40_network_claim_text(s))
+  untraced <- unique(Filter(function(s) { v <- web_r40_network_numbers(claim(s))
     length(v) && !all(vapply(v, function(z) any(abs(known - z) < 1e-9), logical(1))) }, web_r40_network_sentences(paste(traced, collapse = " "))))
   numeric_findings <- lapply(head(untraced, 5L), function(s) list(sentence = substr(s, 1L, 400L),
     issue = "A number in the network text is not one of the approved network facts."))
@@ -248,7 +281,7 @@ web_r40_network_run <- function(con, settings, actor, pid, version_id, pre, plan
   scoped <- web_r40_network_sections(body)[c("Abstract", "Results", "Discussion")]
   lines <- setdiff(unlist(strsplit(unlist(scoped, use.names = FALSE), "\n", fixed = TRUE)), traced)
   other <- web_r40_network_line_sentences(lines)
-  other <- other[vapply(other, function(s) length(web_r40_network_numbers(web_r40_network_claim_text(s))) > 0L, logical(1))]
+  other <- other[vapply(other, function(s) length(web_r40_network_numbers(claim(s))) > 0L, logical(1))]
   ids <- sprintf("S%03d", seq_along(other))
   fact_ids <- sprintf("N%03d", seq_along(evidence_lines))
   numbered <- nzchar(trimws(evidence_lines)) & grepl("[0-9]", evidence_lines)
@@ -282,7 +315,7 @@ web_r40_network_run <- function(con, settings, actor, pid, version_id, pre, plan
     s <- other[[match(c$sentence_id, ids)]]; cls <- toupper(c$classification)
     bad <- if (identical(cls, "CURRENT_REVIEW")) {
       f <- as.character(unlist(c$fact_ids)); src <- evidence_lines[match(f, fact_ids)]
-      v <- web_r40_network_numbers(web_r40_network_claim_text(s)); allowed <- web_r40_network_numbers(src[!is.na(src)])
+      v <- web_r40_network_numbers(claim(s)); allowed <- web_r40_network_numbers(src[!is.na(src)])
       !length(f) || anyNA(match(f, fact_ids)) || !all(vapply(v, function(z) any(abs(allowed - z) < 1e-9), logical(1)))
     } else if (identical(cls, "EXTERNAL_LITERATURE")) !grepl("\\[[0-9]+", s) else FALSE
     if (bad) numeric_findings[[length(numeric_findings) + 1L]] <- list(sentence = substr(s, 1L, 400L),
@@ -318,9 +351,7 @@ web_r40_network_run <- function(con, settings, actor, pid, version_id, pre, plan
   if (!identical(r2$state, "COMPLETE")) return(done(list(state = r2$state, canonical = canonical_counts)))
   parsed <- parse(r2$text)
   if (!is.list(parsed)) return(done(list(state = "SEMANTIC_RESPONSE_INVALID", canonical = canonical_counts)))
-  flat <- function(z) gsub("\\s+", " ", gsub("\\\\([[:punct:]])", "\\1", z))
-  quote <- function(text, source) is.character(text) && length(text) == 1L && !is.na(text) &&
-    nchar(trimws(text)) >= 12L && grepl(flat(text), flat(source), fixed = TRUE)
+  quote <- web_r40_network_quote_in
   sha <- function(q) digest::digest(q, algo = "sha256", serialize = FALSE)
   clip <- function(z) { z <- unlist(z, use.names = FALSE); if (is.character(z) && length(z)) substr(paste(z, collapse = " "), 1L, 400L) }
   semantic_checks <- list()
@@ -342,7 +373,7 @@ web_r40_network_run <- function(con, settings, actor, pid, version_id, pre, plan
     }
     passage <- if (identical(id, "METHODS_PROTOCOL")) methods else body
     source <- if (identical(id, "METHODS_PROTOCOL")) paste(protocol, search, sep = "\n") else evidence
-    if (identical(row$result, "PASS") && quote(row$manuscript_quote, passage) && quote(row$evidence_quote, source))
+    if (identical(row$result, "PASS") && quote(row$manuscript_quote, passage) && web_r40_network_quote_lines(row$evidence_quote, source))
       semantic_checks[[id]] <- list(result = "PASS", evidence_document = if (identical(id, "METHODS_PROTOCOL"))
         "approved_protocol_configuration" else "network_facts", manuscript_quote_sha256 = sha(row$manuscript_quote),
         evidence_quote_sha256 = sha(row$evidence_quote))

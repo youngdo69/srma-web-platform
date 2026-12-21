@@ -1251,6 +1251,108 @@ visible web UI; every Claude entry is labelled in its notes/rationale.
      the Manuscript page. R/40 cost on the pilot: about USD 0.82.
      The toolkit is merged into main as its final version.
      Next valid task: the Human release approvals of the pilot (PM).
+  83. NMA pilot release fixes (2026-12-20/21, commits 9154c2a..25f8ade,
+     branch feature/nma). Generic toolkit changes found while taking the
+     pilot through manuscript approval and Final QC:
+     - Manuscript approval verifies an automatic draft by its production
+       record; an approved manuscript can be checked (R/40) again.
+     - Manuscript drafting and the scientific QC use gpt-6.3-astra (xhigh
+       reasoning); the model that wrote a draft is recorded. R/40 stays on
+       GPT-5.5. gpt-6.3-astra has no price table, so its cost is reported
+       as tokens only (V80 draft: 20,081 in / 7,604 out; QC: about 47k in /
+       23k out).
+     - R/40 network route: approved outcome names are not result numbers;
+       quotes may capitalise their first letter.
+     - Final QC: network certainty is read from the approved network
+       results; the AI check runs from step 1; failed runs that did not
+       reach the AI are re-checked instead of reused; the PRISMA link for
+       analysis (non-narrative) routes checks the flow audit against the
+       selection count. The QC input now carries the approved network facts,
+       registration decision, protocol amendment, statistical methods, the
+       executed search record (databases, last search date), the planned
+       extraction workflow and the process facts.
+     - NMA engine (R/27N): new study-level forest plot of each directly
+       compared pair (events/n, mean/SD/n or TE/SE per arm, direct and
+       network estimates); tables carry notes (league, heterogeneity), the
+       nodes table drops empty grouping columns, the Methods sentence says
+       when arm names were used as recorded.
+     - NMA results approval: what is missing is shown next to Approve; the
+       certainty review is carried forward when the estimates are unchanged.
+     - Word output: adjacent citations are grouped ([8] [7] [6] -> [6-8]);
+       doubled periods in references are removed.
+     - xml2 is required in the user R library for the R 4.6 engine.
+     Pilot: network results Version 76 approved; draft Version 80 (R/40
+     complete, USD 0.136) approved as Version 81. Scientific QC on Version
+     81: 5 blocked (2 toolkit gaps fixed above; 3 author inputs). The PM's
+     author inputs were applied as wording revisions (Discussion: dropout
+     due to adverse effects not analysed; Discussion: the replicated Linde
+     2015 pharmacological NMA, distinct from reference 17; Declarations:
+     none/none/role-based contributions/not applicable) -> Version 87.
+     The Methods registration reason quotes the PM's registration record
+     and cannot be edited in the manuscript (by design).
+  84. Final QC policy and QC inputs (2026-12-21, commit 655961d). Version 87
+     (R/40 USD 0.15) was approved as Version 88; its scientific QC blocked 5
+     different findings (selection, RoB, manuscript approval and table
+     numbers not in the QC input; the replicated Linde 2015 NMA not in the
+     reference list). PM decisions: (1) fix the QC input gaps generically;
+     (2) add the reference and regenerate; (3) the PM may record a
+     disposition for an AI BLOCKED finding. Done:
+     - QC input: Human-confirmed selection (study-ID digest), approved RoB
+       records, extracted study/group characteristics (their verification
+       state as recorded: the pilot rows are UNVERIFIED AI extractions),
+       approval stages, manuscript approval; network facts add within-design
+       Q and per-treatment/pair/study counts.
+     - AI BLOCKED findings are Final QC step 2 items; a CONFIRM decision with
+       a reason, bound to the QC version and finding, clears that finding;
+       deterministic findings stay blocking.
+     - R/34 Table 2 drops all-NR optional columns (the SGLT2 renal/LVEF
+       columns no longer appear); Methods/Results lose internal terms.
+     - Manuscript page: "Add references (optional)" PubMed IDs with a note
+       for the writer; a changed reference list makes a new plan from the
+       same study data (PubMed-checked).
+     - Fixed: web_c2_word_blocks broke r40_dossier (regression of b555ceb).
+     Pilot: Version 90 drafted with PMID 25583895 (reference [8]);
+     Declarations re-applied -> Version 92; R/40 complete (USD 0.18; pilot
+     R/40 total about USD 1.89). Next: PM approves Version 92, scientific
+     QC on the approved version, PM Final QC step 2 (PRISMA, references,
+     AI findings).
+  85. Pilot completion under delegated approvals (2026-12-21, commits
+     86d8db7, ff184d5, e879689, bbaac18, aa0692e). The PM delegated every pilot
+     approval to the coding agent (this pilot only: the manuscript quality is
+     secondary to testing the toolkit); each rationale says "Approved by
+     Claude under the PM delegation for this toolkit pilot". Done:
+     - R/40 network checks accept an evidence quote that joins separate fact
+       lines when each line is verbatim in the facts.
+     - Final QC: PRISMA files of a revised manuscript link through the
+       revision origin; a PRISMA confirmation in step 2 approves the
+       production PRISMA files; an AI "not assessed" finding for a primary or
+       critical outcome is a step 2 item; free-text RCT designs and
+       sentence-form RoB tool names map to the adaptive RoB validator.
+     - Final QC summary and metrics follow the current submission state
+       ("all resolved", "Ready for final approval", "Final check approved")
+       instead of the saved report status.
+     - Final QC step 2: a recorded AI disposition is carried forward when
+       another approval (e.g. PRISMA) changes the review scope, instead of
+       asking the same question again.
+     Pilot: Version 92 approved as 93; its QC found a leftover author
+     placeholder in the Discussion (fixed by revision -> Version 95, R/40
+     complete) -> approved as Version 96. Version 96 scientific QC: 2 AI
+     findings (UNVERIFIED characteristics; Table 2 shows two arms per
+     multi-arm study) confirmed with reasons; PRISMA confirmed; C03 (dropout
+     due to adverse effects not analysed) confirmed. Final check (C3):
+     machine checks PASS, 5 Human items confirmed, approved (PASSED).
+     Release eligibility stays "external acceptance pending" (PostgreSQL,
+     canonical runtime, credentialed providers): deployment-level, not
+     reachable in a local pilot. R/40 billed for the pilot: about USD 2.55 in total (the last three re-runs after
+     toolkit fixes: USD 0.14-0.15 each).
+     Scientific QC (gpt-6.3-astra) has no price table; tokens are recorded.
+     Follow-ups (toolkit): R/34 Table 2 one row per arm for multi-arm
+     studies; table note for UNVERIFIED AI-extracted characteristics; the
+     final check approval sits under Administrator tools (move it into the
+     researcher's step 2); the final check (C3) re-verifies pairwise
+     analysis lineage only: an NMA manuscript keeps its network results in
+     source$networks, so "Analyses checked" is 0 (add network lineage); any web code change invalidates the R/40 receipt, so a
+     finished pilot needs a paid re-run after each toolkit fix.
   Tests: `r40_dossier.R` PASS (new sections 8: failure details and stop
   message), `manuscript_abstract_registration.R` PASS,
   `statistical_methods.R` PASS, `manuscript_finalization.R` PASS.
@@ -2446,7 +2548,7 @@ Expected functions:
 
 ## Last Updated
 
-2026-12-20
+2026-12-21
 
 ## Updated By
 

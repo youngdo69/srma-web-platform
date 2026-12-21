@@ -22,7 +22,7 @@ web_nma_numeric_contract <- function(root, tolerance = 1e-12) {
   fail(identical(sort(files), sort(recorded)), "The analysis outputs differ from the recorded list.")
   for (p in recorded) fail(identical(web_sha(file.path(out, p)), s$output_sha256[[p]]),
     "An analysis output changed after the run.")
-  figures <- paste0("figures/", c("nma_network_graph", "nma_forest_vs_reference"))
+  figures <- paste0("figures/", c("nma_network_graph", "nma_forest_vs_reference", "nma_forest_direct"))
   fail(all(c(paste0(figures, ".pdf"), paste0(figures, ".png")) %in% recorded), "A network figure is missing.")
 
   # The CSV tables and the workbook hold the same values.
@@ -127,7 +127,8 @@ web_nma_canonical <- function(request, config, paths, root, input_manifest) {
       "direct_indirect", "league_table_display", "network_structure"), read),
       c("estimates_vs_reference", "treatments_and_ranking", "heterogeneity_consistency", "direct_indirect",
         "league_table_display", "network_structure"))
-    registry$figures <- list(network = file.path(out, "figures/nma_network_graph.png"), forest = file.path(out, "figures/nma_forest_vs_reference.png"))
+    registry$figures <- list(network = file.path(out, "figures/nma_network_graph.png"), forest = file.path(out, "figures/nma_forest_vs_reference.png"),
+      direct = file.path(out, "figures/nma_forest_direct.png"))
   }
   registry$warnings <- as.list(unique(c(unlist(s$warnings), warning_text,
     if (identical(plan$transitivity, "SOME_CONCERNS")) "You recorded some concerns about whether the studies are similar enough. Read indirect comparisons with caution.")))

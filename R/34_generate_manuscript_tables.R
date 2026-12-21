@@ -2393,6 +2393,43 @@ table2 <- resolved |>
     )
   )
 
+# Evidence-adaptive presentation (as Table 3): Study and group sizes are always
+# retained; an optional baseline column is retained only when at least one
+# included study reports it, so topic-specific columns (for example renal
+# function or LVEF) do not appear as all-NR columns in unrelated reviews.
+table2_required_cols <- c(
+  "Study",
+  "Intervention N",
+  "Comparator N"
+)
+
+table2_informative_cols <- names(table2)[
+  vapply(
+    table2,
+    function(x) {
+      any(
+        !is.na(x) &
+          trimws(as.character(x)) != "" &
+          as.character(x) != "NR"
+      )
+    },
+    logical(1)
+  )
+]
+
+table2 <- table2 |>
+  dplyr::select(
+    dplyr::all_of(
+      names(table2)[
+        names(table2) %in%
+          c(
+            table2_required_cols,
+            table2_informative_cols
+          )
+      ]
+    )
+  )
+
 
 # ============================================================
 # 12. Table 3 — Intervention / exposure characteristics

@@ -31,6 +31,21 @@ stopifnot(any(pl == "- Records identified: 1180."), any(pl == "- Studies include
   !length(web_r40_network_numbers(web_r40_network_claim_text("This is reported as a limitation (PRISMA 2020 item 24a)."))),
   !length(web_r40_network_numbers(web_r40_network_claim_text("See PRISMA-NMA checklist items 7 and 13b."))),
   identical(web_r40_network_numbers(web_r40_network_claim_text("PRISMA 2020 item 5: 12 studies.")), 12))
+# The approved outcome name is a name: its time window is not a result, but a
+# result number in the same sentence is still checked.
+# Quotes: word for word, except the case of a mid-sentence quote's first letter.
+src <- "In the network, compared with Placebo: Hypericum OR 2.15 (95% CI 0.69 to 6.72)."
+stopifnot(web_r40_network_quote_in("Compared with Placebo: Hypericum OR 2.15", src),
+  web_r40_network_quote_in("compared with Placebo: Hypericum OR 2.15", src),
+  !web_r40_network_quote_in("Compared With Placebo: Hypericum OR 2.15", src),
+  !web_r40_network_quote_in("compared with placebo: Hypericum OR 2.15", src),
+  !web_r40_network_quote_in("Hypericum OR 2.51", src), !web_r40_network_quote_in("OR 2.15", src))
+nm <- web_r40_network_outcome_names(c("## Network facts", "### Network meta-analysis: Response at approximately 6 to 8 weeks", "- x"))
+stopifnot(identical(nm, "Response at approximately 6 to 8 weeks"),
+  !length(web_r40_network_numbers(web_r40_network_claim_text(
+    "In the network meta-analysis of Response at approximately 6 to 8 weeks, no treatment differed from Placebo.", nm))),
+  identical(web_r40_network_numbers(web_r40_network_claim_text("Response at approximately 6 to 8 weeks: OR 2.15.", nm)), 2.15),
+  identical(web_r40_network_numbers(web_r40_network_claim_text("Response at 6 to 8 weeks: OR 2.15.", nm)), c(6, 8, 2.15)))
 dl <- web_r40_network_decision_lines(list(source = list(registration_record = list(status = "Not registered", reason = "Replication of Smith 2015."),
   protocol_amendment = list(approved_at = "2026-12-20T05:33:00Z", retrospective = TRUE, reason = "Pilot."))))
 stopifnot(any(grepl("Not registered; reason recorded by the review team: Replication of Smith 2015.", dl, fixed = TRUE)),
@@ -106,6 +121,11 @@ stopifnot(isTRUE(plan$supported), identical(plan$binding$ruleset, "r40-submissio
 # (it is deterministic, not semantic, so it needs its own place in the list).
 stopifnot(identical(plan$rules$NMA_PRISMA$applicability, "REQUIRED"), "NMA_PRISMA" %in% web_r40_proof_rule_ids(plan$rules),
   !"NMA_PRISMA" %in% web_r40_proof_rule_ids(plan$rules[setdiff(names(plan$rules), "NMA_PRISMA")]))
+# A network-only automatic draft (no route field) is approved through its production record.
+stopifnot(web_c2_production_draft(list(source = list(networks = list(n = 1)), production = list(qc = list()))),
+  web_c2_production_draft(list(source = list(route = "NARRATIVE"), production = list(qc = list()))),
+  !web_c2_production_draft(list(source = list(), sections = list(Abstract = list()))),
+  !web_c2_production_draft(list(production = list(qc = list()), revision = list(fingerprint = "f"))))
 cat("PASS: rule matrix v3 adds the network rules; pairwise rules do not apply to a network-only review\n")
 
 # ---- 5. The network-only route end to end (mock AI) -----------------------------------
@@ -188,3 +208,12 @@ scoped <- run(NULL, settings, "actor", "p", "v", pre, plan, function() TRUE, mod
 stopifnot(!any(grepl("2020 trials", seen, fixed = TRUE)))
 unlink(root, recursive = TRUE)
 cat("PASS: network-only Web route: deterministic checks, two journalled AI steps, exact-quote rule results, numeric findings\n")
+
+# An evidence quote may join non-adjacent whole fact lines; each line must be verbatim.
+local({
+  src <- "- Model: random effects, OR, reference Placebo.\n- Transitivity judgement: some concerns.\n- Hypericum versus Placebo: OR 2.15 (95% CI 0.69 to 6.72)."
+  stopifnot(web_r40_network_quote_lines("- Model: random effects, OR, reference Placebo.\n- Hypericum versus Placebo: OR 2.15 (95% CI 0.69 to 6.72).", src),
+    !web_r40_network_quote_lines("- Model: random effects, OR, reference Placebo.\n- Hypericum versus Placebo: OR 2.51 (95% CI 0.69 to 6.72).", src),
+    !web_r40_network_quote_lines("", src), !web_r40_network_quote_lines(NA_character_, src))
+})
+cat("PASS: evidence quotes are checked line by line\n")

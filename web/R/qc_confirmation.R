@@ -562,6 +562,9 @@ web_qc_confirmation_context <- function(con,settings,actor,project_id,version_id
     c(i,list(id=web_c2_hash(list(scope,key))))
   })
   dashboard<-web_qc_review_items(items,decision_package,scope)
+  # AI BLOCKED findings: the PM records a disposition for each (policy 2026-12-21).
+  dashboard<-c(dashboard,lapply(srma_qc_ai_blocked_items(q,version_id),function(i)
+    c(i,list(id=web_c2_hash(list(scope,i$ai_finding_key))))))
   certainty<-x$source$protocol$certainty
   if(identical(snap$links$protocol$approval,"APPROVED") && is.list(certainty) &&
      identical(certainty$required,FALSE) && nzchar(web_b2_nr_one(certainty$rationale)))
@@ -618,10 +621,18 @@ web_qc_confirmation_log <- function(settings,context) {
 web_qc_confirmation_view <- function(con,settings,actor,project_id,version_id) {
   context<-web_qc_confirmation_context(con,settings,actor,project_id,version_id)
   history<-web_qc_confirmation_log(settings,context)$events
+  dispositions<-NULL
   for(i in seq_along(context$items)) {
     item<-context$items[[i]]
     events<-Filter(function(x)identical(x$item_id,item$id),history)
     context$items[[i]]$latest<-if(length(events))events[[length(events)]]
+    # An AI finding keeps its key when other approvals change the review scope;
+    # its recorded disposition is carried forward instead of asked again.
+    if(identical(item$family,"ai_blocked") && !length(events)) {
+      if(is.null(dispositions))dispositions<-srma_qc_ai_dispositions(settings,project_id)
+      d<-dispositions[[web_b2_nr_one(item$ai_finding_key)]]
+      if(is.list(d))context$items[[i]]$carried<-d[c("decision","reason","actor","at")]
+    }
     if(item$id %in% context$dashboard_ids)
       context$items[[i]]$working_draft<-web_qc_review_draft(settings,context,item$id,actor)
   }
@@ -966,11 +977,34 @@ web_qc_review_submit <- function(con,settings,actor,project_id,version_id,item_i
       web_qc_review_write(settings,draft_dir,event)
       return(event)
     }
+    ai<-identical(item$family,"ai_blocked")
+    why<-c(reason,comment,text)[nzchar(c(reason,comment,text))][1L]
+    web_assert(!ai || decision!="CONFIRM" || !is.na(why),
+      "Enter why this AI finding is resolved or acceptable.")
     metadata<-list(input=input,intent=intent,prior_event=expected_event,draft_id=expected_draft,
       before=current$review$input %||b2% list(value=item$current %||b2% item$proposal,source=item$canonical_state),
       approval="SUBMITTED_FOR_REVIEW")
-    web_qc_confirmation_save(con,settings,actor,project_id,version_id,item_id,decision,text,context,metadata)
+    event<-web_qc_confirmation_save(con,settings,actor,project_id,version_id,item_id,decision,text,context,metadata)
+    if(ai)srma_qc_ai_disposition_write(settings,project_id,item,event,if(is.na(why))"" else why)
+    # Agreeing with the verified PRISMA flow approves its R/35 files (the
+    # same-version flow diagram and count audit) for release.
+    if(identical(item$family,"prisma") && identical(decision,"CONFIRM"))
+      web_qc_prisma_approve(con,actor,project_id,version_id,item,event)
+    event
   })
+}
+
+web_qc_prisma_approve <- function(con,actor,project_id,version_id,item,event) {
+  arts<-unlist(lapply(item$sources,function(s)s$artifacts),recursive=FALSE)
+  arts<-Filter(function(a)is.list(a) && web_b2_nr_one(a$kind) %in% c("figure1_prisma.png","prisma_flow_audit.csv",
+    "human_final_prisma_reconciliation.json"),arts)
+  if(!length(arts))return(invisible(0L))
+  n<-0L
+  for(a in arts)n<-n+web_exec(con,paste0("UPDATE artifacts SET approval_state='APPROVED' WHERE project_id=?p AND id=?i ",
+    "AND checksum=?c AND status='AVAILABLE' AND approval_state='UNREVIEWED'"),p=project_id,i=a$id,c=a$checksum)
+  web_audit(con,web_authorize(con,actor,project_id),"PRISMA_APPROVED",version_id,actor,
+    list(artifacts=lapply(arts,function(a)a[c("id","kind","checksum")]),review_event=event$id))
+  invisible(n)
 }
 
 web_qc_review_pdf <- function(con,settings,actor,project_id,version_id,report,sha256) {

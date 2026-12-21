@@ -709,12 +709,30 @@ web_nma_approve <- function(con, settings, actor, project_id, version_id, confir
   web_nma_save(con, settings, actor, project_id, version_id, root, x, x$source_job)
 }
 
+# The latest approval of the same network plan on the same evidence: a new run
+# whose estimates are identical carries its certainty ratings forward as the
+# proposed answer (Minimal Human Decisions); the researcher still approves.
+web_nma_prior_review <- function(con, settings, actor, project_id, x) {
+  rows <- web_query(con, paste("SELECT n.version_id FROM nma_versions n JOIN project_versions v ON v.id=n.version_id",
+    "WHERE n.project_id=?p AND n.evidence_version_id=?e AND n.stage='APPROVED' ORDER BY v.version DESC"),
+    p = project_id, e = x$evidence_version)
+  for (id in rows$version_id) {
+    y <- web_nma_context(con, settings, actor, project_id, id)$packet
+    if (!identical(y$nma_id, x$nma_id) || !is.list(y$result_review)) next
+    same <- identical(web_nma_hash(y$result$tables$estimates_vs_reference), web_nma_hash(x$result$tables$estimates_vs_reference))
+    return(list(version_id = id, same_estimates = same, certainty = y$result_review$certainty,
+      rationale = as.character(y$result_review$rationale %||b2% "")))
+  }
+  NULL
+}
 web_nma_view <- function(con, settings, actor, project_id, version_id) {
   c <- web_nma_context(con, settings, actor, project_id, version_id); x <- c$packet
   x$current <- tryCatch({ web_c1_current(con, project_id, x$evidence_version); TRUE }, error = function(e) FALSE)
   x$artifacts <- web_query(con, "SELECT id,logical_name,checksum FROM artifacts WHERE project_id=?p AND job_id=?j AND status='AVAILABLE'",
     p = project_id, j = x$source_job %||b2% "")
   x$geometry <- if (identical(x$result$status, "PASS")) tryCatch(web_nma_result_geometry(c$version$root, x$result), error = function(e) NULL)
+  if (identical(x$stage, "RESULT") && identical(x$result$status, "PASS"))
+    x$prior_review <- tryCatch(web_nma_prior_review(con, settings, actor, project_id, x), error = function(e) NULL)
   # The latest finished report built from this approved version.
   x$report <- NULL
   if (identical(x$stage, "APPROVED")) {
@@ -737,7 +755,8 @@ web_nma_view <- function(con, settings, actor, project_id, version_id) {
 
 web_nma_manuscript_tables <- function() c("estimates_vs_reference", "league_table", "league_table_display",
   "network_structure", "treatments_and_ranking", "heterogeneity_consistency", "direct_indirect", "studies")
-web_nma_manuscript_figures <- function() c(network = "nma_network_graph.png", forest = "nma_forest_vs_reference.png")
+web_nma_manuscript_figures <- function() c(network = "nma_network_graph.png", forest = "nma_forest_vs_reference.png",
+  direct = "nma_forest_direct.png")
 # "Outcome (time point)", without repeating a time point the outcome name already states.
 web_nma_manuscript_what <- function(plan) {
   o <- as.character(plan$outcome); t <- trimws(as.character(plan$timepoint))
@@ -791,7 +810,10 @@ web_nma_manuscript_freeze <- function(con, settings, actor, project_id, evidence
       files[[name]] <<- list(path = dest, sha256 = web_sha(file.path(root, dest)))
     }
     for (t in web_nma_manuscript_tables()) copy(paste0("results/network_meta_analysis/tables/nma_", t, ".csv"), paste0("nma_", t, ".csv"))
-    for (f in web_nma_manuscript_figures()) copy(paste0("results/network_meta_analysis/figures/", f), f)
+    for (f in web_nma_manuscript_figures()) { rel <- paste0("results/network_meta_analysis/figures/", f)
+      # The study-level forest plot is absent in runs approved before it existed.
+      if (f == "nma_forest_direct.png" && is.null(x$result$output_hashes[[rel]])) next
+      copy(rel, f) }
     job <- catalog$report_job_id[catalog$version_id == id]
     arts <- web_query(con, "SELECT id,logical_name,checksum FROM artifacts WHERE project_id=?p AND job_id=?j AND status='AVAILABLE'",
       p = project_id, j = job)
@@ -830,7 +852,8 @@ web_nma_manuscript_read <- function(root, n) {
   web_assert(identical(sub("\n+$", "", text), sub("\n+$", "", stored)), "The network report text differs from its traced parts.",
     "NUMERIC_CONSISTENCY_FAILED")
   list(record = n, tables = tables, checks = checks, packet = list(plan = n$plan, result = n$result, result_review = n$result_review),
-    figure = function(k) path(web_nma_manuscript_figures()[[k]]), supplement = path("nma_supplement.xlsx"))
+    figure = function(k) path(web_nma_manuscript_figures()[[k]]), supplement = path("nma_supplement.xlsx"),
+    has_figure = function(k) !is.null(n$files[[web_nma_manuscript_figures()[[k]]]]))
 }
 
 # Adds each network's tables and figures to the publication assets, numbered
@@ -846,15 +869,18 @@ web_nma_manuscript_assets <- function(assets, x, root, out, engine) {
     d <- env$web_nma_report_display(n$packet, n$tables, blank)
     what <- web_nma_manuscript_what(p)
     t0 <- length(assets$tables); f0 <- length(assets$figures)
-    add_table <- function(k, title, data) { assets$tables[[length(assets$tables) + 1L]] <<- list(
-      title = sprintf("Table %d. %s: %s", t0 + k, title, what), data = data,
+    add_table <- function(k, title, data, note = "") { assets$tables[[length(assets$tables) + 1L]] <<- list(
+      title = sprintf("Table %d. %s: %s", t0 + k, title, what), data = data, note = note,
       origin = "Approved network meta-analysis (R/27N engine tables, checksum matched); no Web recalculation") }
     add_table(1L, "Treatments in the network", d$nodes)
     add_table(2L, paste("Network estimates against", p$reference_treatment, "with evidence type and certainty"), d$estimates)
-    add_table(3L, "League table of all treatment pairs", d$league)
-    add_table(4L, "Heterogeneity and consistency of the network", d$hetero)
+    add_table(3L, "League table of all treatment pairs", d$league, d$notes$league)
+    add_table(4L, "Heterogeneity and consistency of the network", d$hetero, d$notes$hetero)
     add_table(5L, "Treatment ranking by P-score (read with the estimates)", d$ranking)
-    figs <- c(network = "Network of treatments (line thickness: number of studies)", forest = paste("Network estimates against", p$reference_treatment))
+    figs <- c(network = "Network of treatments (line thickness: number of studies)", forest = paste("Network estimates against", p$reference_treatment),
+      direct = paste("Study data and estimates for each directly compared pair, treatment (1) versus treatment (2): study rows,",
+        "then the direct and network estimates of the pair from the network model; studies with more than two arms appear in each of their pairs"))
+    if (!n$has_figure("direct")) figs <- figs[names(figs) != "direct"]
     for (k in seq_along(figs)) {
       dest <- file.path(out, sprintf("network_%d_%s.png", i, names(figs)[k]))
       web_assert(isTRUE(file.copy(n$figure(names(figs)[k]), dest, overwrite = TRUE)), "Could not stage a network figure.", "DOCUMENT_GENERATION_FAILED")
@@ -864,7 +890,8 @@ web_nma_manuscript_assets <- function(assets, x, root, out, engine) {
     supp <- if (length(nets) == 1L) "network_supplement.xlsx" else sprintf("network_supplement_%d.xlsx", i)
     web_assert(isTRUE(file.copy(n$supplement, file.path(out, supp), overwrite = TRUE)), "Could not stage the network supplement.",
       "DOCUMENT_GENERATION_FAILED")
-    labels <- c(stats::setNames(paste("Table", t0 + 1:5), paste("Table", 1:5)), stats::setNames(paste("Figure", f0 + 1:2), paste("Figure", 1:2)),
+    labels <- c(stats::setNames(paste("Table", t0 + 1:5), paste("Table", 1:5)),
+      stats::setNames(paste("Figure", f0 + seq_along(figs)), paste("Figure", seq_along(figs))),
       stats::setNames(if (length(nets) == 1L) paste0("Supplementary Table S", 1:6) else sprintf("Supplementary Table N%d-S%d", i, 1:6),
         paste0("Supplementary Table S", 1:6)))
     assets$nma[[nets[[i]]$version_id]] <- list(labels = as.list(labels), supplement = supp)
@@ -997,12 +1024,24 @@ web_nma_dossier_facts <- function(root, x, engine) {
     for (i in seq_len(nrow(rk))) add("ranking", rk$treatment[i], "p_score", rk$p_score[i],
       sprintf("Ranking: %s P-score %s (rank %s of %s; a P-score is not a probability of being best).", rk$treatment[i], f(rk$p_score[i], "pscore"),
         f(rk$p_score_rank[i], "count"), f(nrow(rk), "count")))
+    # Counts behind the treatment, comparison and study tables.
+    for (i in seq_len(nrow(rk))) add("treatment", rk$treatment[i], "participants", rk$participants_from_arm_data[i],
+      sprintf("Treatment %s: %s studies; participants from arm data %s.", rk$treatment[i], f(rk$studies[i], "count"), f(rk$participants_from_arm_data[i], "count")))
+    ns <- t$network_structure
+    for (i in seq_len(nrow(ns))) add("pair", paste(ns$treatment_1[i], "vs", ns$treatment_2[i]), "participants", ns$participants_from_arm_data[i],
+      sprintf("Directly compared pair %s versus %s: %s studies; participants from arm data %s; studies without arm counts %s.", ns$treatment_1[i], ns$treatment_2[i],
+        f(ns$direct_studies[i], "count"), f(ns$participants_from_arm_data[i], "count"), f(ns$studies_without_arm_counts[i], "count")))
+    st <- t$studies
+    for (i in seq_len(nrow(st))) add("study", st$study_id[i], "used", st$used[i],
+      sprintf("Study %s: treatments %s; data %s; used in the network: %s%s.", st$study_id[i], st$treatments[i], st$data_source[i],
+        if (toupper(as.character(st$used[i])) == "TRUE") "yes" else "no", if (nzchar(as.character(st$reason[i] %||b2% "")) && !is.na(st$reason[i])) paste0(" (", st$reason[i], ")") else ""))
     add("heterogeneity", "network", "tau2", hc$tau2, sprintf("Heterogeneity: tau² %s, tau %s, I² %s (95%% CI %s to %s); total Q %s with %s df, %s.",
       f(hc$tau2, "tau2"), f(hc$tau, "stat"), f(hc$i2, "percent"), f(hc$i2_lower, "percent"), f(hc$i2_upper, "percent"),
       f(hc$q_total, "stat"), f(hc$q_total_df, "count"), f(hc$q_total_p, "p")))
     if (identical(g$class, "CLOSED_LOOPS")) {
-      add("consistency", "network", "design_by_treatment", hc$design_by_treatment_q, sprintf("Inconsistency (design-by-treatment): Q %s with %s df, %s; between designs Q %s with %s df, %s.",
+      add("consistency", "network", "design_by_treatment", hc$design_by_treatment_q, sprintf("Inconsistency (design-by-treatment, random effects): Q %s with %s df, %s; common-effect decomposition: within designs Q %s with %s df, %s; between designs Q %s with %s df, %s.",
         f(hc$design_by_treatment_q, "stat"), f(hc$design_by_treatment_df, "count"), f(hc$design_by_treatment_p, "p"),
+        f(hc$q_within_designs, "stat"), f(hc$q_within_designs_df, "count"), f(hc$q_within_designs_p, "p"),
         f(hc$q_between_designs, "stat"), f(hc$q_between_designs_df, "count"), f(hc$q_between_designs_p, "p")))
       di <- t$direct_indirect; split <- is.finite(suppressWarnings(as.numeric(di$indirect_effect)))
       add("consistency", "network", "split_disagree", D$split_disagree, sprintf("Direct and indirect estimates were compared for %s comparisons and differed (P < 0.05) for %s.",

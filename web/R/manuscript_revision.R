@@ -221,7 +221,8 @@ web_revision_docx <- function(source,dest,parts,text) {
   node_text<-function(p)paste(xml2::xml_text(xml2::xml_find_all(p,".//w:t",ns)),collapse="")
   labels<-vapply(nodes,node_text,character(1))
   start<-which(labels==parts$heading & xml2::xml_name(nodes)=="p")
-  old<-web_revision_paragraphs(parts$section)
+  # Word shows citations grouped (web_c2_word_blocks); compare and write the same way.
+  old<-web_c2_cite_group(web_revision_paragraphs(parts$section))
   web_assert(length(start)==1L && start+length(old)<length(nodes),
     "The Statistical Analysis heading cannot be identified in Word.","ARTIFACT_INTEGRITY_FAILED")
   selected<-start+seq_along(old)
@@ -234,7 +235,7 @@ web_revision_docx <- function(source,dest,parts,text) {
     "The Word paragraphs differ from the archived Statistical Analysis or contain unsupported formatting.",
     "ARTIFACT_INTEGRITY_FAILED")
   outside<-vapply(nodes[-selected],as.character,character(1))
-  new<-web_revision_paragraphs(text)
+  new<-web_c2_cite_group(web_revision_paragraphs(text))
   for(paragraph in new) {
     item<-xml2::xml_add_sibling(nodes[[selected[[1L]]]],nodes[[selected[[1L]]]],.where="before",.copy=TRUE)
     spans<-xml2::xml_find_all(item,"./w:r/w:t",ns)

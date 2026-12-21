@@ -139,7 +139,7 @@ stopifnot(nrow(mc) == 1L, identical(mc$version_id, ok$version_id), isTRUE(mc$rea
 mroot <- tempfile("ms-plan-"); dir.create(mroot)
 reject(web_nma_manuscript_freeze(con, s, actor, v$project_id, v$version_id, "not-a-network", mroot))
 nets <- web_nma_manuscript_freeze(con, s, actor, v$project_id, v$version_id, ok$version_id, mroot)
-stopifnot(identical(names(nets), ok$version_id), length(nets[[1]]$files) == 13L, identical(nets[[1]]$plan$reference_treatment, "Placebo"))
+stopifnot(identical(names(nets), ok$version_id), length(nets[[1]]$files) == 14L, identical(nets[[1]]$plan$reference_treatment, "Placebo"))
 mx <- list(spec = list(title = "Drugs for response"), source = list(route = "QUANTITATIVE", networks = nets, analyses = list()))
 mout <- tempfile("ms-out-"); dir.create(mout)
 base <- list(tables = list(list(title = "Table 1. Study characteristics", data = data.frame(a = 1))),
@@ -147,12 +147,13 @@ base <- list(tables = list(list(title = "Table 1. Study characteristics", data =
 assets <- web_nma_manuscript_assets(base, mx, mroot, mout, s$engine_root)
 tt <- vapply(assets$tables, `[[`, "", "title"); ft <- vapply(assets$figures, `[[`, "", "title")
 stopifnot(length(tt) == 6L, startsWith(tt[2], "Table 2. Treatments in the network"), startsWith(tt[3], "Table 3. Network estimates against Placebo"),
-  startsWith(tt[6], "Table 6. Treatment ranking"), length(ft) == 3L, startsWith(ft[2], "Figure 2. Network of treatments"),
-  all(file.exists(vapply(assets$figures[2:3], `[[`, "", "path"))), file.exists(file.path(mout, "network_supplement.xlsx")),
+  startsWith(tt[6], "Table 6. Treatment ranking"), length(ft) == 4L, startsWith(ft[2], "Figure 2. Network of treatments"),
+  startsWith(ft[4], "Figure 4. Study data and estimates for each directly compared pair"),
+  all(file.exists(vapply(assets$figures[2:4], `[[`, "", "path"))), grepl("Below the diagonal", assets$tables[[4]]$note), file.exists(file.path(mout, "network_supplement.xlsx")),
   "Evidence" %in% names(assets$tables[[3]]$data))
 parts <- web_nma_manuscript_parts(mroot, mx, s$engine_root, assets)
 stopifnot(startsWith(parts$methods, "### Network meta-analysis\n"), startsWith(parts$results, "### Network meta-analysis results\n"),
-  grepl("listed in Table 2", parts$methods, fixed = TRUE), grepl("(Table 3, Figure 3)", parts$results, fixed = TRUE),
+  grepl("listed in Table 2", parts$methods, fixed = TRUE), grepl("(Table 3, Figure 3)", parts$results, fixed = TRUE), grepl("are shown in Figure 4", parts$results, fixed = TRUE),
   !grepl("Table 1[^0-9]", paste(parts$methods, parts$results)), !grepl("(^|\\n)## ", paste(parts$methods, parts$results)),
   length(parts$numbers) > 10L, !isTRUE(parts$pairwise),
   grepl("compared with Placebo: Drug A OR", parts$abstract$results, fixed = TRUE),

@@ -224,8 +224,11 @@ web_c2_source_layout <- function(assets,out) {
   label<-function(title)sub("^((?:Table|Figure) [0-9]+).*", "\\1",title,perl=TRUE)
   tables<-lapply(seq_along(assets$tables),function(i) {
     tab<-assets$tables[[i]]
-    list(id=paste0("table-",i),label=label(tab$title),title=tab$title,origin=tab$origin,
+    out<-list(id=paste0("table-",i),label=label(tab$title),title=tab$title,origin=tab$origin,
       columns=lapply(tab$data,function(col)as.list(as.character(col))))
+    # Optional reading note; omitted when empty so earlier layouts keep their hash.
+    if(nzchar(web_c2_9b_one(tab$note)))out$note<-web_c2_9b_one(tab$note)
+    out
   })
   figures<-lapply(seq_along(assets$figures),function(i) {
     fig<-assets$figures[[i]]
@@ -265,7 +268,7 @@ web_c2_source_assets <- function(layout,files,out) {
   if(!isTRUE(layout$publication))return(NULL)
   tables<-lapply(layout$tables,function(tab) {
     values<-lapply(tab$columns,function(col)vapply(col,function(v)if(is.null(v))NA_character_ else v,character(1)))
-    list(title=tab$title,data=as.data.frame(values,check.names=FALSE),origin=tab$origin)
+    list(title=tab$title,data=as.data.frame(values,check.names=FALSE),origin=tab$origin,note=tab$note)
   })
   figures<-lapply(layout$figures,function(fig) {
     web_assert(grepl("^render-figure-[0-9]+[.]png$",fig$file) && fig$file %in% names(files) &&

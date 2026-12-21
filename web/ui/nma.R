@@ -77,7 +77,8 @@ web_nma_ui <- function() shiny::tabPanel(web_nma_page,
     shiny::uiOutput("nma_certainty"),
     shiny::checkboxInput("nma_result_confirm", "I checked the network, the warnings, the estimates and the consistency results", FALSE),
     shiny::textAreaInput("nma_result_reason", "Reason", rows = 2),
-    shiny::actionButton("nma_approve", "Approve results", class = "btn-primary")))),
+    shiny::actionButton("nma_approve", "Approve results", class = "btn-primary"),
+    shiny::uiOutput("nma_approve_msg")))),
   shiny::conditionalPanel("output.nma_mode == 'APPROVED'",
   srma_step(6, "Prepare the report",
     hint = paste("Writes the Methods and Results text, the tables, the figures and a reporting checklist as a Word file,",
@@ -372,25 +373,48 @@ web_nma_server <- function(input, output, session, request, safe, notice, refres
     if (is.null(safe(request("download", list(project_id = input$project, artifact_id = a$id[hit], destination = f))))) return(NULL)
     shiny::tags$img(src = paste0("data:image/png;base64,", base64enc::base64encode(f)), alt = alt, style = "max-width:100%;height:auto;") }
   output$nma_forest <- shiny::renderUI({ shiny::req(result())
+    direct <- figure("nma_forest_direct.png", "Study data and estimates for each directly compared pair")  # absent in older runs
     shiny::tagList(figure("nma_forest_vs_reference.png", "Forest plot against the reference treatment"),
+      if (!is.null(direct)) srma_details(direct, label = "Study data for each directly compared pair"),
       srma_details(figure("nma_network_graph.png", "Network of treatments"), label = "Network picture from the analysis")) })
   # Certainty of evidence: one rating (and reason below High) per comparison with the reference.
   cert_treatments <- function() { e <- tab("estimates_vs_reference"); if (is.null(e)) character() else e$treatment }
   output$nma_certainty <- shiny::renderUI({ t <- cert_treatments(); shiny::req(length(t)); ref <- packet()$plan$reference_treatment
+    pr <- packet()$prior_review; prior <- if (is.list(pr) && isTRUE(pr$same_estimates)) pr$certainty else list()
+    prior_of <- function(tr, k) { h <- Filter(function(z) identical(as.character(z$treatment), tr), prior)
+      if (length(h)) as.character(h[[1]][[k]] %||b2% "") else "" }
     ev <- web_nma_evidence_label(web_nma_evidence_vs(geometry(), t, ref))
     g <- geometry()
     shiny::tagList(if (is.list(g) && !identical(g$class, "CLOSED_LOOPS")) shiny::p(class = "srma-production-note",
       "This network has no closed loops between different studies, so disagreement between direct and indirect evidence (incoherence) cannot be judged. Say so in the reason, and weigh how similar the studies are (transitivity)."),
+    if (length(prior)) shiny::p(class = "srma-production-note",
+      "The estimates are the same as in your earlier approval of this plan, so its ratings are filled in. Check them and change any that no longer fit."),
     shiny::tags$table(class = "table table-sm",
       shiny::tags$thead(shiny::tags$tr(shiny::tags$th("Comparison"), shiny::tags$th("Evidence"), shiny::tags$th("Certainty"), shiny::tags$th("Reason"))),
       shiny::tags$tbody(lapply(seq_along(t), function(k) shiny::tags$tr(shiny::tags$td(paste(t[k], "vs", ref)), shiny::tags$td(ev[k]),
-        shiny::tags$td(shiny::selectInput(paste0("nma_cert_", k), NULL, c("Choose" = "", web_nma_ui_ratings), width = "100%")),
-        shiny::tags$td(shiny::textInput(paste0("nma_cert_reason_", k), NULL, "", width = "100%"))))))) })
+        shiny::tags$td(shiny::selectInput(paste0("nma_cert_", k), NULL, c("Choose" = "", web_nma_ui_ratings),
+          selected = prior_of(t[k], "rating"), width = "100%")),
+        shiny::tags$td(shiny::textInput(paste0("nma_cert_reason_", k), NULL, prior_of(t[k], "reason"), width = "100%"))))))) })
+  # Carry the earlier ratings forward only when the new run gave the same estimates.
+  shiny::observe({ pr <- packet()$prior_review
+    if (is.list(pr) && isTRUE(pr$same_estimates) && !nzchar(shiny::isolate(input$nma_result_reason %||b2% "")))
+      shiny::updateTextAreaInput(session, "nma_result_reason", value = pr$rationale) })
   certainty <- function() { t <- cert_treatments()
     lapply(seq_along(t), function(k) list(treatment = t[k], rating = input[[paste0("nma_cert_", k)]] %||b2% "",
       reason = input[[paste0("nma_cert_reason_", k)]] %||b2% "")) }
-  shiny::observeEvent(input$nma_approve, saved(safe(request("nma_approve", c(args(), list(confirmed = isTRUE(input$nma_result_confirm),
-    rationale = input$nma_result_reason %||b2% "", certainty = certainty()))))))
+  # What is missing is said next to the button, not only at the top of the page.
+  approve_msg <- shiny::reactiveVal("")
+  output$nma_approve_msg <- shiny::renderUI({ m <- approve_msg(); if (nzchar(m)) shiny::div(class = "srma-inline-status", role = "alert", m) })
+  shiny::observeEvent(input$version, approve_msg(""), ignoreInit = TRUE)
+  shiny::observeEvent(input$nma_approve, {
+    missing <- c(if (!isTRUE(input$nma_result_confirm)) "tick the box above to confirm you checked the results",
+      if (!nzchar(trimws(input$nma_result_reason %||b2% ""))) "enter a reason")
+    if (length(missing)) { approve_msg(paste0("Not approved yet: ", paste(missing, collapse = " and "), "."))
+      notice(approve_msg()); return() }
+    v <- safe(request("nma_approve", c(args(), list(confirmed = TRUE,
+      rationale = input$nma_result_reason %||b2% "", certainty = certainty()))))
+    approve_msg(if (is.null(v)) "Not approved. See the message at the top of the page." else "")
+    saved(v) })
 
   # ---- Step 6: report -----------------------------------------------------
   report_tick <- shiny::reactiveVal(0L)

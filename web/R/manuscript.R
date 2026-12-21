@@ -409,7 +409,7 @@ web_c2_prepare_ai <- function(con,settings,actor,project_id,version_id,section) 
  if(!methods_plan)web_c2_plan_gate(con,project_id,x)
  web_assert(methods_plan || (section %in% web_c2_sections() && x$stage %in% c("DRAFT","HUMAN_EDITED","REVIEW_REQUIRED")),"Select an editable section.")
  web_assert(nzchar(Sys.getenv("OPENAI_API_KEY")),"AI drafting is unavailable; enter Human-authored sections or ask the operator to configure credentials.","PROVIDER_UNAVAILABLE")
- x$generation<-list(section=section,source_sha256=x$source_sha256,model=Sys.getenv("SRMA_MANUSCRIPT_MODEL","gpt-5.6"),provider="OpenAI",template="web-manuscript-section-v1");x$stage<-"DRAFT";x$docx<-NULL
+ x$generation<-list(section=section,source_sha256=x$source_sha256,model=web_c2_ai_config()$model,reasoning_effort=web_c2_ai_config()$effort,provider="OpenAI",template="web-manuscript-section-v1");x$stage<-"DRAFT";x$docx<-NULL
  if(methods_plan)x$generation$return_stage<-"PLAN"
  web_c2_mutate(con,settings,actor,project_id,version_id,c,x)
 }
@@ -499,6 +499,10 @@ web_c2_accept <- function(con,settings,actor,project_id,version_id,job_id) {
  }
  web_c2_save(con,settings,actor,project_id,version_id,root,x,job_id)
 }
+# A draft made by the automatic production job (narrative, pairwise or network
+# route) carries its sections inside the Word file and the production record;
+# approval verifies that record instead of editable section packets.
+web_c2_production_draft <- function(x) is.list(x$production) && !is.list(x$revision)
 web_c2_approve <- function(con,settings,actor,project_id,version_id,confirmed,rationale) {
  c<-web_c2_context(con,settings,actor,project_id,version_id,TRUE,TRUE);x<-c$packet
  web_assert(isTRUE(confirmed)&&nzchar(trimws(web_c2_text(rationale,settings$engine_root))),"Explicitly confirm text, analyses, references, warnings and matching Word document.")
@@ -510,7 +514,7 @@ web_c2_approve <- function(con,settings,actor,project_id,version_id,confirmed,ra
    web_assert(identical(x$docx$revision$fingerprint,x$revision$fingerprint) &&
      identical(derived[["manuscript.md"]]$sha256,x$docx$revision$markdown_sha256),
      "The revised archive cannot be verified.","ARTIFACT_INTEGRITY_FAILED")
- } else if(identical(x$source$route,"NARRATIVE") && is.list(x$production)) {
+ } else if(web_c2_production_draft(x)) {
   # Automatic production drafts contain a completed Word artifact instead of
   # editable section packets. This remains the existing draft author decision.
   j<-web_scoped_job(con,actor,project_id,x$docx$version_id,x$docx$job_id,"generate_final_manuscript")
@@ -1558,6 +1562,65 @@ web_c2_ref_citation_summary <- function(x) {
 # RC28.25.8E: Private, source-bound retry checkpoints.  The worker stores only
 # validated draft text, never credentials or provider request/response logs.
 # Cache is OUTSIDE the scientific engine, workspace and approved Web sources.
+# Manuscript drafting AI (PM decision 2026-12-20): model and reasoning effort are
+# operator settings, sent with every drafting request; what the provider actually
+# used is recorded with the manuscript. The canonical R/39 helper is not changed:
+# this Web caller has the same signature and output.
+web_c2_ai_config <- function() {
+  model<-trimws(Sys.getenv("SRMA_MANUSCRIPT_MODEL",unset="gpt-6.3-astra"))
+  if(!nzchar(model))model<-"gpt-6.3-astra"
+  effort<-tolower(trimws(Sys.getenv("SRMA_MANUSCRIPT_REASONING_EFFORT",unset="xhigh")))
+  if(!nzchar(effort))effort<-"xhigh"
+  web_assert(grepl("^[A-Za-z0-9._-]+$",model),"Invalid manuscript model name.","VALIDATION_FAILED")
+  web_assert(effort %in% c("low","medium","high","xhigh"),
+    "Manuscript reasoning effort must be low, medium, high or xhigh.","VALIDATION_FAILED")
+  list(model=model,effort=effort)
+}
+# Reasoning tokens count against max_output_tokens, so the section budget gets
+# extra room; otherwise a long reasoning pass could leave no text.
+web_c2_ai_headroom <- function(effort) c(low=4000L,medium=12000L,high=32000L,xhigh=64000L)[[effort]]
+web_c2_ai_payload <- function(ai,system_prompt,user_prompt,max_output_tokens) {
+  msg<-function(role,text)list(role=role,content=list(list(type="input_text",text=text)))
+  list(model=ai$model,input=list(msg("system",system_prompt),msg("user",user_prompt)),
+    reasoning=list(effort=ai$effort),
+    max_output_tokens=as.integer(max_output_tokens)+web_c2_ai_headroom(ai$effort))
+}
+web_c2_ai_call_record <- function(label,ai,json) {
+  u<-json$usage
+  num<-function(v)if(is.numeric(v) && length(v)==1L)as.integer(v) else NA_integer_
+  list(label=label,requested_model=ai$model,model=as.character(json$model %||b2% ""),
+    reasoning_effort=ai$effort,status=as.character(json$status %||b2% ""),
+    input_tokens=num(u$input_tokens),output_tokens=num(u$output_tokens),
+    reasoning_tokens=num(u$output_tokens_details$reasoning_tokens))
+}
+web_c2_ai_bind <- function(e,ai) {
+  e$model_name<-ai$model;e$reasoning_effort<-ai$effort
+  log<-new.env(parent=emptyenv());log$calls<-list();e$ai_log<-log
+  e$call_openai<-function(system_prompt,user_prompt,raw_name,max_output_tokens=12000L) {
+    response<-httr2::request("https://api.openai.com/v1/responses") |>
+      httr2::req_headers(Authorization=paste("Bearer",e$openai_api_key),`Content-Type`="application/json") |>
+      httr2::req_body_json(web_c2_ai_payload(ai,system_prompt,user_prompt,max_output_tokens),auto_unbox=TRUE) |>
+      httr2::req_retry(max_tries=3) |> httr2::req_timeout(seconds=900) |> httr2::req_perform()
+    json<-httr2::resp_body_json(response,simplifyVector=FALSE)
+    jsonlite::write_json(json,file.path(e$raw_root,paste0(raw_name,".json")),pretty=TRUE,auto_unbox=TRUE,null="null")
+    record<-web_c2_ai_call_record(raw_name,ai,json)
+    log$calls[[length(log$calls)+1L]]<-record
+    if(identical(record$status,"incomplete"))stop("The AI stopped before finishing the ",raw_name,
+      " section (",as.character(json$incomplete_details$reason %||b2% "limit"),").",call.=FALSE)
+    text<-e$extract_response_text(json)
+    if(!nzchar(trimws(text)))stop("OpenAI response contained no usable output text for: ",raw_name,call.=FALSE)
+    text
+  }
+  e
+}
+web_c2_ai_summary <- function(e) {
+  calls<-if(is.environment(e$ai_log))e$ai_log$calls else list()
+  total<-function(k)sum(vapply(calls,function(r)as.integer(r[[k]] %||b2% NA_integer_),integer(1)),na.rm=TRUE)
+  list(requested_model=e$model_name,reasoning_effort=e$reasoning_effort %||b2% "",
+    models_used=as.list(unique(vapply(calls,function(r)as.character(r$model),character(1)))),
+    calls=calls,input_tokens=total("input_tokens"),output_tokens=total("output_tokens"),
+    reasoning_tokens=total("reasoning_tokens"))
+}
 web_c2_8e_cache_dir <- function(x, engine, model) {
   root <- Sys.getenv("SRMA_WEB_DATA", unset="")
   if(!nzchar(root)) root <- tools::R_user_dir("srma-web", "data")
@@ -1594,16 +1657,20 @@ web_c2_8e_cached_section <- function(cache_dir,label,prompt,context,e,engine,max
      is.character(old$text) && length(old$text)==1L &&
      identical(old$text_sha256,digest::digest(old$text,algo="sha256",serialize=FALSE))) {
     web_c2_text(old$text,engine)
+    if(is.environment(e$ai_log) && is.list(old$ai))
+      e$ai_log$calls[[length(e$ai_log$calls)+1L]]<-c(old$ai,list(cached=TRUE))
     return(old$text)
   }
   draft <- e$call_openai(prompt,context,label,max_output_tokens=as.integer(max_tokens))
+  ai_record <- if(is.environment(e$ai_log) && length(e$ai_log$calls))
+    e$ai_log$calls[[length(e$ai_log$calls)]] else NULL
   draft <- trimws(gsub("^```[[:alnum:]_-]*|```$","",trimws(draft),perl=TRUE))
   web_c2_text(draft,engine)
   web_assert(nzchar(draft),"AI returned an empty manuscript section.",
     "DOCUMENT_GENERATION_FAILED")
   # Save only a complete, validated text response. Atomic new-file creation.
   record <- list(prompt_sha256=prompt_sha,
-    text_sha256=digest::digest(draft,algo="sha256",serialize=FALSE),text=draft)
+    text_sha256=digest::digest(draft,algo="sha256",serialize=FALSE),text=draft,ai=ai_record)
   tmp <- tempfile(".section-",tmpdir=cache_dir,fileext=".json")
   on.exit(unlink(tmp),add=TRUE)
   jsonlite::write_json(record,tmp,auto_unbox=TRUE,null="null",pretty=FALSE)
@@ -2076,7 +2143,7 @@ web_c2_9b_methods <- function(x,narrative=TRUE,original="",extraction_plan=NULL,
     "final inclusion decisions and the reasons for full-text exclusion were recorded. ",
     "Literature added to support the Discussion was not treated as newly included outcome evidence.")
   extraction<-paste0("### Data extraction and synthesis\n",
-    "Study-level results were taken from the saved source-PDF-bound outcome and timepoint inventory and its explicit Human verification/finalization. ",
+    "Study-level results were taken from the outcome and time-point records extracted from each study report and confirmed by the review team. ",
     "The original reported outcome, analysis mapping and source-reported timepoint were preserved separately. ",
     web_c2_extraction_text(source,extraction_plan))
   rob<-if(narrative && isTRUE(source$narrative$unresolved_rob))
@@ -2557,8 +2624,8 @@ web_c2_auto_draft <- function(x, engine, out, job_id="", scientific_library="", 
     "PROVIDER_UNAVAILABLE")
   e <- web_c2_defs(engine,39)
   n <- web_c2_defs(engine,40)
-  e$model_name <- Sys.getenv("SRMA_MANUSCRIPT_MODEL",unset="gpt-5.6")
   e$openai_api_key <- Sys.getenv("OPENAI_API_KEY")
+  e <- web_c2_ai_bind(e,web_c2_ai_config())
   private <- tempfile("srma-automanuscript-raw-")
   dir.create(private,mode="0700")
   on.exit(unlink(private,recursive=TRUE,force=TRUE),add=TRUE)
@@ -2616,7 +2683,7 @@ web_c2_auto_draft <- function(x, engine, out, job_id="", scientific_library="", 
     "Do not include a heading, numbered reference list, code fence, or commentary.",
     "Use ordinary paragraphs. Mark author-required information explicitly if unavailable.")
   if(is.list(nma))base_rules<-paste(base_rules,web_nma_manuscript_rules())
-  cache <- web_c2_8e_cache_dir(x,engine,e$model_name)
+  cache <- web_c2_8e_cache_dir(x,engine,paste0(e$model_name,"@",e$reasoning_effort))
   progress<-function(phase,message,cov=NULL,round=NULL)
     web_c2_8g_progress_write(job_id,phase,message,
       if(is.null(cov))NULL else web_c2_8g_progress_coverage(cov,limits),round)
@@ -2798,7 +2865,7 @@ web_c2_auto_draft <- function(x, engine, out, job_id="", scientific_library="", 
     "Interpretation is limited by the included studies, analysis assumptions, heterogeneity and risk-of-bias judgments. Author review is required before submission."
   conclusions<-if(narrative)
     "The verified study-level results have been summarized narratively. No pooled efficacy or safety claim can be made from this synthesis alone." else
-    "The analysis findings should be interpreted in the context of the approved pooled estimates and their documented limitations."
+    "The pooled estimates should be interpreted together with their certainty of evidence and the limitations described above."
   declarations<-"Funding, conflicts of interest, author contributions and ethics declarations: [AUTHOR REVIEW REQUIRED]."
   # Discussion closes with an integrated limitations paragraph and a distinct
   # concluding paragraph, rather than standalone numbered manuscript sections.
@@ -2847,7 +2914,8 @@ web_c2_auto_draft <- function(x, engine, out, job_id="", scientific_library="", 
     additional_verified_count=length(extra$records),
     expansion_method="BOUNDED_DISCUSSION_FIRST_WITH_OPTIONAL_OLDER_PUBMED",
     publication_9b=publication_qc,
-    numeric_source_preflight=numeric_precheck)
+    numeric_source_preflight=numeric_precheck,
+    ai_generation=web_c2_ai_summary(e))
   list(text=doc_text,citations=numbers,legends=labels,blocks=blocks,qc=qc,
     verification=list(base_library_sha256=x$reference_sha256,
       supplementary=extra,all_records=refs))
@@ -3341,7 +3409,37 @@ web_c2_r38_marker <- function(path) paste0("<!-- ARTIFACT: ",web_c2_r38_artifact
 web_c2_strip_coverage <- function(text) gsub("[ \\t]*<!--\\s*ARTIFACT:\\s*[A-Za-z0-9_-]+\\s*-->","",text,perl=TRUE)
 # Single source of truth for the Word paragraph blocks of a manuscript: the
 # renderer and every Word-vs-Markdown check must parse the same marker-free text.
-web_c2_word_blocks <- function(e,text) e$parse_markdown_blocks(web_c2_strip_coverage(text))
+# Adjacent numbered citations are written as one sorted group with ranges,
+# Vancouver style: "[8] [7] [6]" -> "[6-8]", "[3][1]" -> "[1, 3]",
+# "[2] [4] [5] [6]" -> "[2, 4-6]". Only the Word rendering is grouped; the
+# canonical Markdown keeps one number per bracket, which binds to PMIDs.
+web_c2_cite_group <- function(text) {
+  one<-"\\[[0-9]+(?:[ \t]*[-\u2013,][ \t]*[0-9]+)*\\]"
+  run<-paste0(one,"(?:[ \t]*[,;]?[ \t]*",one,")*")
+  m<-gregexpr(run,text,perl=TRUE)
+  regmatches(text,m)<-lapply(regmatches(text,m),function(hits)vapply(hits,function(h) {
+    parts<-unlist(strsplit(gsub("[][[:space:]]","",unlist(regmatches(h,gregexpr(one,h,perl=TRUE)))),","))
+    n<-sort(unique(unlist(lapply(parts,function(p) {
+      b<-as.integer(strsplit(p,"[-\u2013]")[[1L]])
+      if(length(b)==2L)seq.int(min(b),max(b)) else b
+    }))))
+    starts<-c(TRUE,diff(n)!=1L);groups<-split(n,cumsum(starts))
+    paste0("[",paste(vapply(groups,function(g)
+      if(length(g)>=3L)paste0(g[[1L]],"-",g[[length(g)]]) else paste(g,collapse=", "),""),collapse=", "),"]")
+  },"",USE.NAMES=FALSE))
+  text
+}
+web_c2_word_blocks <- function(e,text) {
+  blocks<-e$parse_markdown_blocks(web_c2_strip_coverage(text))
+  if(!is.list(blocks))return(blocks)
+  lapply(blocks,function(b) {
+    # A title already ending in "." gets a second one from the reference style
+    # ("et al.. Title.. J"): one period is kept; an ellipsis is left alone.
+    if(is.list(b) && !identical(b$type,"heading") && is.character(b$text))
+      b$text<-gsub("(?<![.])[.][.](?![.])",".",web_c2_cite_group(b$text),perl=TRUE)
+    b
+  })
+}
 # The canonical R/27 group directory of an approved analysis (its forest plot).
 web_c2_r38_forest_path <- function(a) {
   s<-grep("^results/meta_analysis/[^/]+/meta_analysis_summary[.]csv$",names(a$result$output_hashes),value=TRUE)
@@ -3396,9 +3494,9 @@ web_c2_9cd_results <- function(results,assets) {
   flow<-web_c2_9cd_prisma_sentence(assets$prisma_counts,assets$studies_included)
   if(!nzchar(flow))flow<-paste0("The selection flow was verified against the same-review canonical records (Figure 1). ",
     assets$studies_included," studies were included.")
-  paste0(results,"\n\n### Source-verified study selection and presentation\n",
+  paste0(results,"\n\n### Study selection and presentation\n",
     flow," Study characteristics and endpoint findings ",
-    "are presented in the corresponding source-bound Tables",
+    "are presented in the corresponding Tables",
     if(length(coverage)==1L)paste0("; ",sub("^(Figure [0-9]+)[.].*$","\\1",coverage),
       " summarizes the number of studies reporting individual endpoints and must not be interpreted as a pooled effect.") else ".")
 }
@@ -3529,6 +3627,8 @@ web_c2_9e_append_endmatter <- function(doc,assets,e) {
       note<-web_c2_9e_abbrev_note(panels[[k]],title,defined)
       if(nzchar(note))doc<-officer::body_add_par(doc,note,style=e$style_map$normal)
     }
+    # A table's own reading note (for example, how to read a league table).
+    if(nzchar(web_c2_9b_one(tab$note)))doc<-officer::body_add_par(doc,web_c2_9b_one(tab$note),style=e$style_map$normal)
   }
   doc<-officer::body_add_break(doc)
   doc<-officer::body_add_par(doc,"Figures",style=e$style_map$heading1)
@@ -3622,6 +3722,7 @@ web_c2_9cd_insert_assets <- function(doc,assets,e) {
   for(tab in assets$tables) {
     doc<-officer::body_add_par(doc,tab$title,style=e$style_map$heading2)
     doc<-flextable::body_add_flextable(doc,web_c2_9cd_word_table(tab$data))
+    if(nzchar(web_c2_9b_one(tab$note)))doc<-officer::body_add_par(doc,web_c2_9b_one(tab$note),style=e$style_map$normal)
     doc<-officer::body_add_par(doc,paste0("Source: ",tab$origin,". NR = not reported or not verified."),
       style=e$style_map$normal)
   }

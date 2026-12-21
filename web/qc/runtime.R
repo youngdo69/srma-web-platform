@@ -307,7 +307,85 @@ srma_qc_child_library_env <- function(script,app_script,app_libs,
   inherited
 }
 
-srma_qc_ai <- function(x,doc_text,policy,project_id,version_number,engine) {
+# Approved network facts of a manuscript that reports network meta-analyses:
+# the same checksum-verified fact lines the numbers check (R/40) reads.
+srma_qc_network_facts <- function(con,settings,pid,vid,x) {
+  if(!length(x$source$networks))return(NULL)
+  tryCatch({
+    v<-web_query(con,"SELECT snapshot_locator FROM project_versions WHERE id=?v AND project_id=?p",v=vid,p=pid)
+    if(nrow(v)!=1L)return(NULL)
+    root<-web_inside(file.path(settings$data_root,v$snapshot_locator[[1L]]),settings$data_root)
+    web_nma_dossier_facts(root,x,settings$engine_root)$lines
+  },error=function(e){message("[SRMA QC network facts] ",conditionMessage(e));NULL})
+}
+# Records the Methods statements are built from, read from the same
+# checksum-verified manuscript version: the executed search record (databases
+# in the pre-deduplication records; date of the latest database export), the
+# planned extraction workflow, and the process facts (extraction verification).
+srma_qc_method_records <- function(con,settings,pid,vid,x) {
+  tryCatch({
+    v<-web_query(con,"SELECT snapshot_locator FROM project_versions WHERE id=?v AND project_id=?p",v=vid,p=pid)
+    if(nrow(v)!=1L)return(NULL)
+    root<-web_inside(file.path(settings$data_root,v$snapshot_locator[[1L]]),settings$data_root)
+    man<-web_c2_9cd_manifest(x)
+    rel<-grep("(^|/)all_database_records_before_deduplication[.]csv$",names(man),value=TRUE)
+    path<-if(length(rel)==1L)web_c2_9cd_verified_rel(root,man,rel) else ""
+    search<-web_c2_9cd_search_record(root,man,list(all_database_records_before_deduplication.csv=path))
+    search$derivation<-paste("Databases: those present in the checksum-verified pre-deduplication records.",
+      "Last searched: month of the latest downloaded_at date in the checksum-verified executed database exports.")
+    cfg<-file.path(root,"config/project_config.yml")
+    plan<-if(file.exists(cfg) && identical(web_sha(cfg),man[["config/project_config.yml"]] %||b2% web_sha(cfg)))
+      tryCatch(yaml::read_yaml(cfg)$data_extraction,error=function(e)NULL)
+    f<-x$source$facts
+    process<-if(is.list(f))lapply(f[grepl("^PROCESS[.]",names(f))],function(z)z$rendered %||b2% z$value)
+    list(executed_search_record=search,planned_extraction_workflow=plan,process_facts=process)
+  },error=function(e){message("[SRMA QC method records] ",conditionMessage(e));NULL})
+}
+# Human review records the Methods, Tables and Declarations rest on, read from
+# the frozen evidence of this manuscript version: the Human-confirmed study
+# selection (with a digest of its study IDs), the approved risk-of-bias
+# judgements and the extracted study and group characteristics of the selected
+# studies, and the approval gates of the review stages and of this manuscript.
+srma_qc_review_records <- function(con,pid,x) {
+  tryCatch({
+    ev<-x$source$evidence; t<-ev$tables
+    sel<-x$source$final_study_selection
+    if(!length(sel))sel<-ev$final_study_selection
+    ids<-sort(unique(as.character(unlist(sel$study_ids,use.names=FALSE))))
+    if(length(ids))sel$study_ids_sha256<-web_c2_hash(as.list(ids))
+    one<-function(v)if(is.null(v) || !length(v) || all(is.na(v)))"" else as.character(v[[1L]])
+    final<-Filter(function(r)one(r$study_id) %in% ids,t$Author_Final_Review %||b2% list())
+    sid<-setNames(vapply(final,function(r)one(r$study_id),""),vapply(final,function(r)one(r$screening_id),""))
+    pick<-function(rows,cols,cut=400L)lapply(Filter(function(r)one(r$screening_id) %in% names(sid),rows %||b2% list()),function(r) {
+      out<-c(list(study_id=unname(sid[[one(r$screening_id)]])),setNames(lapply(cols,function(k)substr(one(r[[k]]),1L,cut)),cols))
+      out[vapply(out,nzchar,logical(1))]
+    })
+    rob<-list(overall=pick(t$Overall_Review,c("rob_tool","target_result","author_final_overall_judgement",
+        "author_final_overall_rationale","author_reviewer","author_reviewed_at")),
+      domains=pick(t$Domain_Review,c("rob_tool","domain_id","domain","author_domain_judgement","provisional_domain_judgement",
+        "author_domain_rationale","author_override"),250L))
+    meta<-c("screening_id","title","authors","journal","doi","pmid","agent_evidence_source","pdf_path","pdf_checksum_md5",
+      "extraction_notes","overall_extraction_notes","baseline_characteristics_notes",".row_id",".source",".model",".provider",".timestamp")
+    keep<-function(rows)if(length(rows))setdiff(unique(unlist(lapply(rows,names))),meta) else character()
+    study_rows<-Filter(function(r)one(r$screening_id) %in% names(sid),t$AI_study_characteristics %||b2% list())
+    group_rows<-Filter(function(r)one(r$screening_id) %in% names(sid),t$AI_group_characteristics %||b2% list())
+    gates<-web_query(con,paste0("SELECT gate_type,status,decided_at FROM gates WHERE project_id=?p AND status='APPROVED' ",
+      "AND gate_type IN ('b2_protocol','b2_screening','b2_inclusion','b2_extraction','b2_rob','nma_plan','nma_results','manuscript_review') ",
+      "ORDER BY decided_at DESC"),p=pid)
+    gates<-gates[!duplicated(gates$gate_type),,drop=FALSE]
+    review<-x$review
+    list(human_finalized_study_selection=sel,
+      risk_of_bias_records=rob,
+      study_characteristics_records=list(studies=pick(study_rows,keep(study_rows)),groups=pick(group_rows,keep(group_rows))),
+      approved_review_stages=lapply(seq_len(nrow(gates)),function(i)as.list(gates[i,,drop=FALSE])),
+      manuscript_approval=if(identical(x$stage,"APPROVED") && is.list(review))list(manuscript_stage=x$stage,
+        approved_by=review$actor,approved_at=review$at,rationale=review$rationale,
+        note=paste("This manuscript version is the author-approved version. Production flags such as author_review=REQUIRED",
+          "describe the generated draft before this approval; final release still requires Final QC.")) else
+        list(manuscript_stage=x$stage,note="This manuscript version has not been approved by the authors."))
+  },error=function(e){message("[SRMA QC review records] ",conditionMessage(e));NULL})
+}
+srma_qc_ai <- function(x,doc_text,policy,project_id,version_number,engine,network_facts=NULL,method_records=NULL,review_records=NULL) {
   # The scientific child receives full, verified policy as SYSTEM instruction.
   # No DB / Evidence writes and no credential serialized in a request.
   if(!nzchar(trimws(doc_text)))stop("QC_TEXT_NOT_ASSESSED: DOCX text unavailable; no AI call.")
@@ -325,10 +403,23 @@ srma_qc_ai <- function(x,doc_text,policy,project_id,version_number,engine) {
     reference_records=x$source$references$records,
     outcome_analyses=x$source$analyses,
     narrative=x$source$narrative,
-    expected_study_inclusion=x$source$final_study_selection,
-    human_selection=x$source$narrative$human_final_selection,
+    expected_study_inclusion=review_records$human_finalized_study_selection %||b2% x$source$final_study_selection,
+    human_selection=x$source$narrative$human_final_selection %||b2% review_records$human_finalized_study_selection,
     study_artifacts=x$source$artifacts,
-    approved_production_qc=x$production$qc)
+    approved_production_qc=x$production$qc,
+    registration_decision=x$source$registration_record,
+    protocol_amendment=x$source$protocol_amendment,
+    statistical_methods=x$source$statistical_methods,
+    approved_networks=lapply(x$source$networks,function(n)n[setdiff(names(n),"files")]),
+    executed_search_record=method_records$executed_search_record,
+    planned_extraction_workflow=method_records$planned_extraction_workflow,
+    process_facts=method_records$process_facts,
+    risk_of_bias_records=review_records$risk_of_bias_records,
+    study_characteristics_records=review_records$study_characteristics_records,
+    approved_review_stages=review_records$approved_review_stages,
+    manuscript_approval=review_records$manuscript_approval,
+    approved_network_facts=if(length(x$source$networks)) (if(length(network_facts)) network_facts else
+      "Approved network facts could not be read for this check."))
   # Preserve the immutable source; only an ephemeral AI input copy is masked.
   # Manuscript content with a private pattern requires author review, not silent edits.
   if(grepl(srma_qc_private_pattern,doc_text,perl=TRUE))
@@ -359,7 +450,7 @@ srma_qc_ai <- function(x,doc_text,policy,project_id,version_number,engine) {
   inp<-file.path(private,"input.json");out<-file.path(private,"output.json")
   req<-list(policy_sha256=policy$sha256,policy_version=policy$version,
     policy_id=policy$id,context=context,
-    model=Sys.getenv("SRMA_QC_MODEL",unset=Sys.getenv("SRMA_MANUSCRIPT_MODEL",unset="gpt-5.6")))
+    model=srma_qc_ai_config()$model,reasoning_effort=srma_qc_ai_config()$effort)
   jsonlite::write_json(req,inp,auto_unbox=TRUE,null="null",na="null",digits=NA)
   # Child Rscript --vanilla does not inherit the parent process .libPaths().
   # Forward the active, already-approved App R library ONLY when the child uses
@@ -374,7 +465,7 @@ srma_qc_ai <- function(x,doc_text,policy,project_id,version_number,engine) {
   if(nzchar(child_libs))Sys.setenv(R_LIBS=child_libs) else Sys.unsetenv("R_LIBS")
   on.exit(if(is.na(previous))Sys.unsetenv("R_LIBS") else Sys.setenv(R_LIBS=previous),add=TRUE)
   run<-tryCatch(suppressWarnings(system2(script,shQuote(c("--vanilla",child,inp,out,engine)),
-    stdout=TRUE,stderr=TRUE,timeout=300)),error=function(e)e)
+    stdout=TRUE,stderr=TRUE,timeout=960)),error=function(e)e)
   # A child may exit nonzero after writing a well-formed fail-closed diagnostic.
   # Never print child stdout/stderr: provider errors may include sensitive metadata.
   if(inherits(run,"error"))
@@ -410,6 +501,8 @@ srma_qc_ai <- function(x,doc_text,policy,project_id,version_number,engine) {
       "Review any NOT_ASSESSED claim requiring masked metadata; manuscript DOCX remains unchanged.",
       "qc_context_privacy")))
   }
+  # What the provider actually used (model, reasoning effort, tokens).
+  if(is.list(raw$ai))result$ai_generation<-raw$ai
   result$qc_input_privacy<-list(private_source_fields_masked=privacy$masked_fields,
     private_source_strings_masked=privacy$masked_strings,
     original_evidence_unchanged=TRUE)
@@ -426,6 +519,37 @@ srma_qc_status <- function(checks,ai=NULL) {
 # RC28.25.9BCD.6.3.7: restart-safe, version-bound QC reports.
 # Scientific Evidence/Manuscript/DB remain immutable; these are derivative reports
 # in an append-only, dedicated local data-root directory (no provider call on load).
+# Scientific QC uses the manuscript drafting model and reasoning effort unless
+# the operator sets SRMA_QC_MODEL / SRMA_QC_REASONING_EFFORT (PM decision
+# 2026-12-20: one model for the manuscript and its scientific check).
+srma_qc_ai_config <- function() {
+  base<-web_c2_ai_config()
+  model<-trimws(Sys.getenv("SRMA_QC_MODEL",unset=""));if(!nzchar(model))model<-base$model
+  effort<-tolower(trimws(Sys.getenv("SRMA_QC_REASONING_EFFORT",unset="")));if(!nzchar(effort))effort<-base$effort
+  web_assert(grepl("^[A-Za-z0-9._-]+$",model),"Invalid scientific QC model name.","VALIDATION_FAILED")
+  web_assert(effort %in% c("low","medium","high","xhigh"),
+    "Scientific QC reasoning effort must be low, medium, high or xhigh.","VALIDATION_FAILED")
+  list(model=model,effort=effort)
+}
+# Certainty of the approved networks of a network-only manuscript: every network
+# needs a passed run, a Human approval gate and a complete certainty record for
+# every comparison with its reference (the same check as at approval). Returns
+# the provenance, or NULL when any network falls short.
+srma_qc_network_certainty <- function(s) {
+  nets<-s$networks
+  if(length(s$analyses) || !length(nets))return(NULL)
+  rows<-lapply(nets,function(n) {
+    rv<-n$result_review
+    others<-setdiff(as.character(unlist(n$plan$treatments,use.names=FALSE)),srma_qc_one(n$plan$reference_treatment))
+    ok<-is.list(rv) && nzchar(srma_qc_link_one(rv$gate_id)) && identical(srma_qc_one(n$result$status),"PASS") &&
+      length(others)>0L && !inherits(tryCatch(web_nma_check_certainty(rv$certainty,others),error=identity),"error")
+    if(!ok)return(NULL)
+    list(network_version=srma_qc_one(n$version_id),gate=srma_qc_link_one(rv$gate_id),
+      approved_at=srma_qc_one(rv$at),sha256=web_c2_hash(rv$certainty))
+  })
+  if(any(vapply(rows,is.null,logical(1))))return(NULL)
+  rows
+}
 srma_qc_report_key <- function(policy,project_id,version_id,x) {
   # Preserve the existing successful AI cache key to avoid a duplicate AI call.
   digest::digest(paste("qc-source-privacy-v1",policy$sha256,project_id,version_id,
@@ -515,6 +639,8 @@ srma_qc_report_restore <- function(settings,key,policy,project_id,version_id,x) 
   }
   NULL
 }
+srma_qc_ai_retryable <- function(notice)
+  grepl("^QC_(AI|CHILD|PROVIDER|INVALID_JSON|EMPTY_AI_OUTPUT)",srma_qc_one(notice))
 srma_qc_safe_error <- function(e) {
   # No arbitrary messages, paths, secrets, or raw provider responses in saved UI.
   msg<-conditionMessage(e)
@@ -1187,10 +1313,22 @@ srma_qc_link_primary_inventory <- function(x,e,manifest,narrative_final) {
 
 srma_qc_link_r35 <- function(payload,x,manifest,selected) {
   docx<-x$docx
-  expected<-c("figure1_prisma.png","prisma_flow_audit.csv","human_final_prisma_reconciliation.json")
-  same_job<-Filter(function(a)identical(a$job,docx$job_id) &&
-    identical(a$version,docx$version_id),payload$artifacts)
+  # Only the narrative route writes a selection reconciliation; analysis and
+  # network routes are bound through the R/35 count audit below instead.
+  narrative<-identical(srma_qc_link_one(x$source$route),"NARRATIVE")
+  expected<-c("figure1_prisma.png","prisma_flow_audit.csv",
+    if(narrative)"human_final_prisma_reconciliation.json")
+  # A wording revision registers a new Word file; its PRISMA files stay in the
+  # production job of the manuscript it revises (the revision origin).
+  origin<-x$revision$origin$docx
+  jobs<-list(docx[c("job_id","version_id")],if(is.list(origin))origin[c("job_id","version_id")])
+  same_job<-Filter(function(a)any(vapply(Filter(Negate(is.null),jobs),function(j)
+    identical(a$job,j$job_id) && identical(a$version,j$version_id),logical(1))),payload$artifacts)
   kinds<-vapply(same_job,function(a)a$kind,character(1))
+  if(any(vapply(expected,function(k)sum(kinds==k)!=1L,logical(1))) && is.list(origin)) {
+    same_job<-Filter(function(a)identical(a$job,origin$job_id) && identical(a$version,origin$version_id),payload$artifacts)
+    kinds<-vapply(same_job,function(a)a$kind,character(1))
+  }
   if(any(vapply(expected,function(k)sum(kinds==k)!=1L,logical(1))))return(NULL)
   records<-same_job[match(expected,kinds)]
   paths<-lapply(records,function(a)tryCatch({
@@ -1199,12 +1337,21 @@ srma_qc_link_r35 <- function(payload,x,manifest,selected) {
     if(length(path)==1L && identical(web_sha(path),a$checksum))path
   },error=function(e)NULL))
   if(any(lengths(paths)!=1L))return(NULL)
+  count<-as.character(length(selected))
+  if(!narrative) {
+    counts<-tryCatch(web_c2_9cd_prisma_counts(paths[[2L]]),error=function(e)list())
+    included<-suppressWarnings(as.integer(unlist(counts[["Studies included in review"]],use.names=FALSE)))
+    if(length(included)!=1L || !identical(as.character(included),count) ||
+       sum(basename(as.character(names(manifest)))=="included_studies.csv")!=1L)return(NULL)
+    return(list(version=docx$version_id,job=docx$job_id,manifest_sha256=web_c2_hash(manifest),
+      docx_sha256=docx$docx_sha256,included_studies=length(selected),
+      artifacts=lapply(records,function(a)a[c("id","kind","checksum","approval_state")])))
+  }
   audit<-tryCatch({
     if(file.info(paths[[3L]])$size<=1000000L)
       jsonlite::read_json(paths[[3L]],simplifyVector=FALSE)
   },error=function(e)NULL)
   hashes<-audit$original_source_sha256
-  count<-as.character(length(selected))
   if(!identical(audit$evidence_version,x$evidence_version) ||
      !setequal(srma_qc_link_ids(audit$human_final_study_ids),selected) ||
      !identical(srma_qc_one(audit$human_final_included_count),count) ||
@@ -1355,6 +1502,12 @@ srma_qc_link_snapshot <- function(payload,x,pid,vid) {
      setequal(vapply(cert$entries,function(e)srma_qc_one(e$analysis_version),character(1)),names(s$analyses)))
     verified("certainty","approved_certainty_assessment",
       list(id=srma_qc_one(cert$id),sha256=srma_qc_one(cert$sha256),approved_at=srma_qc_one(cert$approved_at)))
+  # A manuscript that reports only network meta-analyses: each approved network
+  # carries the review team's certainty rating, with reasons, for every
+  # comparison with its reference (recorded at the Human result approval).
+  network_cert<-srma_qc_network_certainty(s)
+  if(!analysis_verified && length(network_cert))
+    verified("certainty","approved_network_certainty",network_cert)
   assets<-s$artifacts
   if(analysis_verified && length(assets) && all(vapply(assets,function(a)
     nzchar(srma_qc_link_one(a$id)) && srma_qc_link_one(a$analysis_version) %in% names(s$analyses) &&
@@ -1401,7 +1554,64 @@ srma_qc_link_snapshot <- function(payload,x,pid,vid) {
 
 # Applicability is derived from frozen methods and the pinned policy's CORE and
 # analysis-specific rules. A source link and a saved finding remain separate.
-srma_qc_submission_evaluate <- function(x,qc,snapshot) {
+# PM disposition of an AI BLOCKED finding (AI findings only; deterministic
+# findings are never waived). A finding is keyed by the manuscript version its
+# QC report belongs to, its rule and its observation, so a new AI run or a new
+# version needs a new disposition. The latest recorded decision counts.
+srma_qc_ai_blocked_key <- function(qc_version,check)
+  web_c2_hash(list(as.character(qc_version),srma_qc_one(check$rule_id),srma_qc_one(check$status),
+    srma_qc_one(check$detail,srma_qc_one(check$observed))))
+srma_qc_ai_disposition_dir <- function(settings,pid)
+  web_inside(file.path(settings$data_root,"qc-ai-dispositions",pid),settings$data_root,exists=FALSE)
+srma_qc_ai_dispositions <- function(settings,pid) {
+  dir<-srma_qc_ai_disposition_dir(settings,pid)
+  files<-list.files(dir,pattern="^[a-f0-9]{32}[.]json$",full.names=TRUE)
+  out<-list()
+  for(path in files) {
+    e<-tryCatch(jsonlite::read_json(path,simplifyVector=FALSE),error=function(e)NULL)
+    if(!is.list(e) || !identical(e$sha256,web_c2_hash(e$event)) || !identical(e$event$project_id,pid))next
+    k<-srma_qc_one(e$event$finding_key)
+    if(!nzchar(k))next
+    if(is.null(out[[k]]) || paste0(e$event$at,e$event$id)>paste0(out[[k]]$at,out[[k]]$id))out[[k]]<-e$event
+  }
+  out
+}
+srma_qc_ai_disposition_write <- function(settings,pid,item,event,reason) {
+  dir<-srma_qc_ai_disposition_dir(settings,pid)
+  if(!dir.exists(dir))dir.create(dir,recursive=TRUE,showWarnings=FALSE,mode="0700")
+  d<-list(id=web_id(),project_id=pid,finding_key=item$ai_finding_key,rule_id=item$ai_rule_id,
+    manuscript_version=item$ai_qc_version,decision=event$decision,reason=reason,text=event$text,
+    review_event=event$id,actor=event$actor,at=event$at)
+  dest<-file.path(dir,paste0(d$id,".json"))
+  jsonlite::write_json(list(event=d,sha256=web_c2_hash(d)),dest,auto_unbox=TRUE,null="null")
+  invisible(d)
+}
+# The Final QC step 2 review items for AI BLOCKED findings of the QC report.
+# An AI finding that blocks release by itself: BLOCKED, or a primary/critical
+# outcome left NOT_ASSESSED. Gaps owned by another approval step (search, RoB,
+# certainty, protocol) are cleared there, not here.
+srma_qc_ai_outcome_gap <- function(a) {
+  id<-srma_qc_one(a$rule_id); detail<-srma_qc_one(a$detail,srma_qc_one(a$observed))
+  identical(srma_qc_one(a$status),"NOT_ASSESSED") && identical(srma_qc_recon_family(id,detail),"outcomes") &&
+    grepl("PRIMARY|CRITICAL|^C03$",id,ignore.case=TRUE)
+}
+srma_qc_ai_blocked_items <- function(qc,qc_version) {
+  checks<-Filter(function(a)identical(srma_qc_one(a$status),"BLOCKED") || srma_qc_ai_outcome_gap(a),
+    srma_qc_link_list(qc$ai$checks))
+  lapply(checks,function(a) {
+    observed<-srma_qc_one(a$detail,srma_qc_one(a$observed))
+    expected<-srma_qc_one(a$expected,srma_qc_one(a$required_action))
+    list(family="ai_blocked",ai_finding_key=srma_qc_ai_blocked_key(qc_version,a),
+      ai_rule_id=srma_qc_one(a$rule_id),ai_qc_version=as.character(qc_version),
+      title=paste0("AI check ",srma_qc_one(a$rule_id),": ",substr(observed,1L,90L),if(nchar(observed)>90L)"..." else ""),
+      question=paste(if(identical(srma_qc_one(a$status),"BLOCKED"))"The AI check blocked release." else
+        "The AI check could not assess this outcome, which blocks release.",observed),
+      proposal=if(nzchar(expected))expected else "Record why this finding is resolved or acceptable.",
+      sources=list(list(location=paste("AI check",srma_qc_one(a$rule_id)),excerpt=observed)),
+      impact=list("manuscript"))
+  })
+}
+srma_qc_submission_evaluate <- function(x,qc,snapshot,dispositions=list(),qc_version=NULL) {
   adaptive<-snapshot$adaptive
   if(!identical(adaptive$source_sha256,x$source_sha256) ||
      !identical(adaptive$evidence_version,x$evidence_version) ||
@@ -1448,12 +1658,20 @@ srma_qc_submission_evaluate <- function(x,qc,snapshot) {
   if(is.list(protocol) && isTRUE(protocol$r40_required) && !r40_protocol_approved)
     add("R40_PROTOCOL_APPROVAL_PENDING")
   if(r40_required && !r40_pass) add("R40_REQUIRED_RESULT_PENDING")
+  deterministic<-length(srma_qc_link_list(qc$checks))
+  disposed<-list()
   for(a in c(srma_qc_link_list(qc$checks),srma_qc_link_list(qc$ai$checks))) {
+    deterministic<-deterministic-1L
     id<-srma_qc_one(a$rule_id,"UNIDENTIFIED_SCIENTIFIC_QC")
     status<-srma_qc_one(a$status)
     detail<-srma_qc_one(a$detail,srma_qc_one(a$observed))
     family<-srma_qc_recon_family(id,detail)
     if(status=="BLOCKED") {
+      d<-if(deterministic<0L && !is.null(qc_version))dispositions[[srma_qc_ai_blocked_key(qc_version,a)]]
+      if(is.list(d) && identical(d$decision,"CONFIRM")) {
+        disposed[[length(disposed)+1L]]<-list(rule_id=id,decision=d$decision,reason=d$reason,actor=d$actor,at=d$at)
+        next
+      }
       add(id)
       next
     }
@@ -1467,6 +1685,10 @@ srma_qc_submission_evaluate <- function(x,qc,snapshot) {
       human[[key]]<-list(id=key,check="scientific_publication_qc",severity="MAJOR",
         affected=id,source=x$source_sha256,machine_result="REVIEW_REQUIRED",
         message=detail,mode="HUMAN",action="Record the evidence and scientific disposition.")
+    } else if(status=="NOT_ASSESSED" && deterministic<0L && !is.null(qc_version) && srma_qc_ai_outcome_gap(a) &&
+       identical(dispositions[[srma_qc_ai_blocked_key(qc_version,a)]]$decision,"CONFIRM")) {
+      d<-dispositions[[srma_qc_ai_blocked_key(qc_version,a)]]
+      disposed[[length(disposed)+1L]]<-list(rule_id=id,decision=d$decision,reason=d$reason,actor=d$actor,at=d$at)
     } else if(status=="NOT_ASSESSED" && (
        (family=="outcomes" && grepl("PRIMARY|CRITICAL|^C03$",id,ignore.case=TRUE)) ||
        (family=="search" && !approved("search")) ||
@@ -1476,8 +1698,8 @@ srma_qc_submission_evaluate <- function(x,qc,snapshot) {
        (family=="protocol" && !approved("protocol") &&
           (registration_required || !grepl("REGISTR",id,ignore.case=TRUE)))))add(id)
   }
-  if(identical(qc$status,"BLOCKED") && !length(blockers))add("SCIENTIFIC_QC_BLOCKED")
-  list(blockers=as.list(blockers),human=unname(human),r40=if(r40_pass)r40 else list(),
+  if(identical(qc$status,"BLOCKED") && !length(blockers) && !length(disposed))add("SCIENTIFIC_QC_BLOCKED")
+  list(blockers=as.list(blockers),human=unname(human),ai_dispositions=disposed,r40=if(r40_pass)r40 else list(),
     profiles=as.list(profiles),adaptive=adaptive,
     finding_sha256=if(is.list(qc))srma_qc_recon_finding_digest(qc) else NULL,
     evidence_sha256=snapshot$snapshot_sha256)
@@ -1547,7 +1769,8 @@ srma_qc_submission <- function(request,con,settings,pid,vid,x,actor=NULL) {
   if(is.null(reused) && !is.null(actor))reused<-web_r40_execution_proof(con,settings,actor,pid,plan,contract)
   snapshot$meta$approved_artifacts<-c(Filter(function(a)!identical(a$family,"r40"),snapshot$meta$approved_artifacts),
     if(is.list(reused))list(reused$receipt))
-  publication<-if(is.null(blocked))srma_qc_submission_evaluate(x,qc,snapshot) else
+  publication<-if(is.null(blocked))srma_qc_submission_evaluate(x,qc,snapshot,
+      srma_qc_ai_dispositions(settings,pid),qc_version) else
     list(blockers=list(blocked),human=list(),adaptive=snapshot$adaptive)
   if(is.null(blocked))publication$scientific_qc_source_version<-qc_version
   web_r40_apply_input_contract(publication,contract,plan,reused)
@@ -1716,7 +1939,12 @@ srma_qc_simple_ui <- function() {
       shiny::tags$script(shiny::HTML("(function(){\n if(window.srmaQcFeedbackBound)return;\n window.srmaQcFeedbackBound=true;\n var pending=false;\n function status(message,mode){\n   var el=document.getElementById(\"srma-qc-live\");\n   if(!el)return;\n   el.textContent=message;\n   el.setAttribute(\"data-state\",mode||\"idle\");\n }\n function buttons(enabled){\n   [\"srma_qc_run\",\"srma_qc_retry\"].forEach(function(id){\n     var el=document.getElementById(id);\n     if(el)el.disabled=!enabled;\n   });\n }\n document.addEventListener(\"click\",function(ev){\n   var button=ev.target.closest?ev.target.closest(\"#srma_qc_run, #srma_qc_retry\"):null;\n   if(!button)return;\n   if(pending){ev.preventDefault();ev.stopImmediatePropagation();return;}\n   if(button.id===\"srma_qc_retry\" && !window.confirm(\"Retry the AI check for this version? This uses paid AI.\")){\n     ev.preventDefault();ev.stopImmediatePropagation();return;\n   }\n   pending=true;\n   status(\"Checking. Please wait and do not click again.\",\"running\");\n   window.setTimeout(function(){if(pending)buttons(false);},0);\n },true);\n function initializeHandler(){\n   if(window.srmaQcHandlerBound)return true;\n   if(!window.Shiny || !window.Shiny.addCustomMessageHandler)return false;\n   window.srmaQcHandlerBound=true;\n   window.Shiny.addCustomMessageHandler(\"srma_qc_done\",function(info){\n     pending=false;\n     buttons(true);\n     var state=info && info.state?String(info.state):\"NOT_ASSESSED\";\n     var msg=info && info.cached?\"Saved check result loaded; no new AI call.\":\n       (state===\"PASS\"||state===\"WARNING\"||state===\"BLOCKED\"?\n        \"The check finished. Review the findings below.\":\n        \"The check could not finish. See the message below.\");\n     status(msg,\"done\");\n   });\n   return true;\n }\n if(!initializeHandler()){\n   var attempts=0;\n   var registration=window.setInterval(function(){\n     attempts+=1;\n     if(initializeHandler()||attempts>100)window.clearInterval(registration);\n   },100);\n }\n document.addEventListener(\"shiny:disconnected\",function(){\n   pending=false;buttons(true);\n   status(\"Connection lost. Reload the page; a finished check is saved.\",\"disconnected\");\n });\n})();")),
       shiny::tags$h3("Final check"),
       shiny::textOutput("srma_qc_target"),
+      # The AI check is the first step of the researcher's flow, not an
+      # administrator tool: without it step 1 has nothing to show.
       srma_step(1,"Check the manuscript",hint="The toolkit compares the manuscript with your approved study data and results.",
+        shiny::actionButton("srma_qc_run","Run or load the AI check",class="btn-primary"),
+        shiny::uiOutput("srma_qc_retry_ui"),
+        shiny::tags$div(id="srma-qc-live",class="srma-qc-live",role="status",`aria-live`="polite"),
         shiny::uiOutput("srma_qc_autolink_ui")),
       srma_step(2,"Review and approve",hint="Go through each item, record your decision, then approve.",
         shiny::uiOutput("srma_qc_confirmation_ui"),
@@ -1734,9 +1962,6 @@ srma_qc_simple_ui <- function() {
       shiny::downloadButton("srma_qc_report_download","Download check record"),
       shiny::actionButton("srma_qc_diagnose_docx","Check Word file"),
       shiny::verbatimTextOutput("srma_qc_docx_diagnostic"),
-      shiny::actionButton("srma_qc_run","Run or load the AI check",class="btn-primary"),
-      shiny::uiOutput("srma_qc_retry_ui"),
-      shiny::tags$div(id="srma-qc-live",class="srma-qc-live",role="status",`aria-live`="polite"),
       shiny::tags$details(class="srma-qc-detail",
         shiny::tags$summary("Submission approval and history"),
         do.call(shiny::tagList,previous))))
@@ -1782,7 +2007,7 @@ srma_qc_review_attach <- function(input,output,session,request,review,notice,rea
   shiny::observeEvent(input$srma_qc_review_previous,move(-1L))
   shiny::observeEvent(input$srma_qc_review_next,move(1L))
   shiny::observeEvent(input$srma_qc_review_next_open,{
-    needs<-Filter(function(i)is.null(i$latest) || identical(i$latest$decision,"DEFER"),reviews())
+    needs<-Filter(function(i)(is.null(i$latest) && is.null(i$carried)) || identical(i$latest$decision,"DEFER"),reviews())
     if(length(needs))selection(needs[[1L]]$id)
   })
   shiny::observeEvent(input$srma_qc_review_open_gate,{
@@ -1878,7 +2103,7 @@ srma_qc_review_attach <- function(input,output,session,request,review,notice,rea
   output$srma_qc_review_metrics<-shiny::renderUI({
     entries<-reviews()
     approved<-length(review()$reused)
-    decisions<-vapply(entries,function(i)srma_qc_one(i$latest$decision),character(1))
+    decisions<-vapply(entries,function(i)srma_qc_one(i$latest$decision,srma_qc_one(i$carried$decision)),character(1))
     checks<-r40()
     rules<-checks$rule_matrix
     required<-sum(vapply(rules,function(r)identical(r$applicability,"REQUIRED") &&
@@ -1888,7 +2113,7 @@ srma_qc_review_attach <- function(input,output,session,request,review,notice,rea
       "Deferred"=sum(decisions=="DEFER"),"Not reviewed"=sum(!nzchar(decisions)),
       "Manuscript approved"=as.integer(identical(checks$manuscript_stage,"APPROVED")),
       "Required checks pending"=if(length(rules))as.character(required) else "Checking",
-      "Final submission"=if(isTRUE(checks$integration$SUBMISSION_READY))"Ready" else "Blocked")
+      "Final submission"=srma_qc_submission_label(checks$integration))
     shiny::tags$dl(class="srma-review-metrics",lapply(names(counts),function(k)
       shiny::div(shiny::tags$dt(k),shiny::tags$dd(counts[[k]]))))
   })
@@ -1983,6 +2208,9 @@ srma_qc_review_attach <- function(input,output,session,request,review,notice,rea
         if(!is.null(saved))shiny::tags$details(shiny::tags$summary(paste("Previous submission ·",label(saved$decision))),
           shiny::p(paste(saved$actor,saved$at)),shiny::p(saved$text),
           shiny::p(saved$review$input$reason),shiny::p(saved$review$input$comment)),
+        if(is.null(saved) && is.list(item$carried))shiny::tags$details(open=NA,
+          shiny::tags$summary(paste("Earlier decision carried forward ·",label(item$carried$decision))),
+          shiny::p(paste(item$carried$actor,item$carried$at)),shiny::p(item$carried$reason)),
         if(!is.null(item$page) && item$page %in% names(pages))
           shiny::actionButton("srma_qc_review_open_gate",pages[[item$page]]),
         shiny::div(style="display:none",shiny::textInput("srma_qc_review_binding",NULL,input_id(item))),
@@ -2010,20 +2238,31 @@ srma_qc_review_attach <- function(input,output,session,request,review,notice,rea
       if(decision=="MODIFY")"Enter the change and the reason." else "Enter the reason for your decision.")
   })
 }
-srma_qc_researcher_review <- function(q,z,show_questions=TRUE) {
+srma_qc_submission_label <- function(integration) {
+  if(isTRUE(integration$SUBMISSION_READY))return("Ready")
+  if(isTRUE(integration$FINAL_QC_APPROVED))return("Final check approved")
+  if(isTRUE(integration$SUBMISSION_CLEARED))return("Ready for final approval")
+  "Blocked"
+}
+srma_qc_researcher_review <- function(q,z,show_questions=TRUE,cleared=FALSE) {
   if(is.null(q))return(htmltools::tags$p("No saved review for this manuscript."))
   if(!is.null(q$error))return(htmltools::tags$p("Saved review results could not be opened. Ask your administrator."))
   issues<-c(srma_qc_link_list(q$checks),srma_qc_link_list(q$ai$checks))
   remaining<-sum(vapply(issues,function(t)
     srma_qc_one(t$status) %in% c("BLOCKED","WARNING","NOT_ASSESSED"),logical(1)))
-  saved<-if(identical(q$status,"BLOCKED"))
+  # The saved report keeps its original status; decisions recorded in step 2
+  # can resolve every item, so the summary follows the current submission state.
+  saved<-if(isTRUE(cleared))
+    htmltools::tags$p(sprintf("%d saved review items · all resolved",remaining)) else
+    if(identical(q$status,"BLOCKED"))
     htmltools::tags$p(sprintf("%d saved review items · final submission blocked",remaining))
   if(is.null(z))return(htmltools::tagList(saved,htmltools::tags$p("Checking existing data automatically.")))
   if(!is.null(z$error))return(htmltools::tagList(saved,
     htmltools::tags$p("There was a problem checking additional data. Ask your administrator.")))
   questions<-unique(Filter(nzchar,vapply(z$findings,function(t)
     srma_qc_one(t$question),character(1))))
-  message<-if(length(questions))"Your judgement is needed: some items remain before submission." else
+  message<-if(isTRUE(cleared))"All required checks and review items are resolved." else
+    if(length(questions))"Your judgement is needed: some items remain before submission." else
     if(remaining>0L || !identical(q$status,"PASS"))"Some items remain before submission. See Administrator tools for details." else
       "Existing data checked automatically. Final submission needs your approval."
   htmltools::tagList(saved,htmltools::tags$p(message),
@@ -2193,7 +2432,7 @@ srma_qc_attach <- function(input,output,session,request,settings,con) {
   output$srma_qc_retry_ui<-shiny::renderUI({
     x<-report()
     if(!is.list(x)||is.list(x$ai)||!nzchar(srma_qc_one(x$notice)))return(NULL)
-    if(!grepl("^QC_(AI|CHILD|PROVIDER|INVALID_JSON|EMPTY_AI_OUTPUT)",srma_qc_one(x$notice)))return(NULL)
+    if(!srma_qc_ai_retryable(x$notice))return(NULL)
     shiny::actionButton("srma_qc_retry","Retry the AI check (paid)")
   })
   srma_qc_execute <- function(force=FALSE) {
@@ -2213,7 +2452,11 @@ srma_qc_attach <- function(input,output,session,request,settings,con) {
       # Even an earlier NOT_ASSESSED report does not silently trigger paid AI.
       if(!isTRUE(force)) {
         saved_report<-srma_qc_restore_selected(request,settings,con,pid,vid)
-        if(!is.null(saved_report)) {
+        # A saved report without an AI result is only reused for AI failures,
+        # which have their own paid Retry button; other failures (DOCX access,
+        # blocked sources) are re-checked, and the AI cache below still applies.
+        if(!is.null(saved_report) && (is.list(saved_report$ai) ||
+           srma_qc_ai_retryable(saved_report$notice))) {
           completion$cached <<- TRUE
           return(saved_report)
         }
@@ -2266,7 +2509,9 @@ srma_qc_attach <- function(input,output,session,request,settings,con) {
           }
           if(is.null(ai)) {
             try(web_provider_ready(settings),silent=TRUE)
-            ai<-tryCatch(srma_qc_ai(x,text,policy,pid,number,settings$engine_root),error=function(e)e)
+            ai<-tryCatch(srma_qc_ai(x,text,policy,pid,number,settings$engine_root,
+              srma_qc_network_facts(con,settings,pid,vid,x),srma_qc_method_records(con,settings,pid,vid,x),srma_qc_review_records(con,pid,x)),
+              error=function(e)e)
             if(inherits(ai,"error")) {
               notice<-srma_qc_safe_error(ai);ai<-NULL
             } else {
@@ -2331,7 +2576,8 @@ srma_qc_attach <- function(input,output,session,request,settings,con) {
           style="font-size:11px;color:#64748b;")) else NULL)
   })
   output$srma_qc_autolink_ui<-shiny::renderUI({
-    srma_qc_researcher_review(report(),autolink(),show_questions=!is.list(confirmation()))
+    srma_qc_researcher_review(report(),autolink(),show_questions=!is.list(confirmation()),
+      cleared=isTRUE(r40_state()$integration$SUBMISSION_CLEARED))
   })
   output$srma_qc_link_diagnostics<-shiny::renderUI({
     z<-autolink()

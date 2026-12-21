@@ -114,6 +114,13 @@ html<-as.character(srma_qc_researcher_review(qc,linked))
 stopifnot(grepl(by_family$pico$question,html,fixed=TRUE),
   !grepl("C02|SHA-256|NOT_APPLICABLE|BLOCKED|No verified primary endpoint",html),
   grepl("srma_qc_link_diagnostics",as.character(srma_qc_simple_ui()),fixed=TRUE))
+cleared<-as.character(srma_qc_researcher_review(qc,linked,cleared=TRUE))
+stopifnot(grepl("all resolved",cleared,fixed=TRUE),!grepl("final submission blocked",cleared,fixed=TRUE),
+  grepl("final submission blocked",html,fixed=TRUE),
+  identical(srma_qc_submission_label(list()),"Blocked"),
+  identical(srma_qc_submission_label(list(SUBMISSION_CLEARED=TRUE)),"Ready for final approval"),
+  identical(srma_qc_submission_label(list(SUBMISSION_CLEARED=TRUE,FINAL_QC_APPROVED=TRUE)),"Final check approved"),
+  identical(srma_qc_submission_label(list(SUBMISSION_READY=TRUE)),"Ready"))
 cat("Canonical evidence, negative bindings and Final QC UI contract PASS\n")
 
 # Existing, Human-approved plan authorizes reuse of the exact frozen library.
@@ -171,6 +178,74 @@ stopifnot(all(c("C02","C03") %in% unlist(blocked$blockers)),
 warning_qc<-pass_qc
 warning_qc$ai$checks<-c(warning_qc$ai$checks,list(srma_qc_issue("C02","WARNING","Mixed comparator.")))
 stopifnot(length(srma_qc_submission_evaluate(x,warning_qc,approved_snap)$human)==1L)
+# PM disposition of AI BLOCKED findings (2026-12-21): a CONFIRM disposition
+# bound to the QC version and the finding clears that AI finding only.
+local({
+  items<-srma_qc_ai_blocked_items(qc,"v-qc")
+  stopifnot(length(items)==2L,all(vapply(items,function(i)identical(i$family,"ai_blocked"),logical(1))))
+  keys<-vapply(items,function(i)i$ai_finding_key,character(1))
+  d<-function(k,decision="CONFIRM")setNames(list(list(decision=decision,reason="Checked against the source.",actor="pm",at="t")),k)
+  one<-srma_qc_submission_evaluate(x,qc,approved_snap,d(keys[[1]]),"v-qc")
+  stopifnot(!items[[1]]$ai_rule_id %in% unlist(one$blockers),items[[2]]$ai_rule_id %in% unlist(one$blockers),
+    length(one$ai_dispositions)==1L)
+  both<-srma_qc_submission_evaluate(x,qc,approved_snap,c(d(keys[[1]]),d(keys[[2]])),"v-qc")
+  stopifnot(!any(c("C02","C03","SCIENTIFIC_QC_BLOCKED") %in% unlist(both$blockers)))
+  deferred<-srma_qc_submission_evaluate(x,qc,approved_snap,c(d(keys[[1]],"DEFER"),d(keys[[2]])),"v-qc")
+  stopifnot(items[[1]]$ai_rule_id %in% unlist(deferred$blockers))
+  other<-srma_qc_submission_evaluate(x,qc,approved_snap,c(d(keys[[1]]),d(keys[[2]])),"another-version")
+  stopifnot(all(c("C02","C03") %in% unlist(other$blockers)))
+  det<-qc; det$checks<-list(qc$ai$checks[[1]])
+  k<-srma_qc_ai_blocked_key("v-qc",det$checks[[1]])
+  stopifnot(det$checks[[1]]$rule_id %in% unlist(srma_qc_submission_evaluate(x,det,approved_snap,d(k),"v-qc")$blockers))
+})
+cat("PASS: the PM can dispose of AI BLOCKED findings; deterministic findings stay blocking\n")
+# A disposition is carried forward when other approvals change the review scope.
+local({
+  item<-srma_qc_ai_blocked_items(qc,"v-qc")[[1]]
+  root<-tempfile("disp-");dir.create(root)
+  settings<-list(data_root=normalizePath(root,winslash="/"))
+  srma_qc_ai_disposition_write(settings,"p1",item,list(id="e1",decision="CONFIRM",text="",actor="pm",at="t1"),"Accepted.")
+  ctx<-list(items=list(c(item,list(id="new-scope-id")),c(srma_qc_ai_blocked_items(qc,"v-qc")[[2]],list(id="other"))),
+    dashboard_ids=c("new-scope-id","other"),binding=list(),scope="s",reused=list(),drafts=list(),
+    decision_package=list(),pending_approvals=list())
+  saved<-mget(c("web_qc_confirmation_context","web_qc_confirmation_log","web_qc_review_draft"),envir=globalenv())
+  on.exit(list2env(saved,envir=globalenv()))
+  assign("web_qc_confirmation_context",function(...)ctx,envir=globalenv())
+  assign("web_qc_confirmation_log",function(...)list(events=list()),envir=globalenv())
+  assign("web_qc_review_draft",function(...)NULL,envir=globalenv())
+  v<-web_qc_confirmation_view(NULL,settings,"pm","p1","v1")
+  stopifnot(identical(v$items[[1]]$carried$decision,"CONFIRM"),identical(v$items[[1]]$carried$reason,"Accepted."),
+    is.null(v$items[[1]]$latest),is.null(v$items[[2]]$carried))
+})
+cat("PASS: AI dispositions are carried forward into the review list\n")
+local({
+  gap<-qc; gap$status<-"NOT_ASSESSED"
+  gap$ai$checks<-list(srma_qc_issue("C03","NOT_ASSESSED","Secondary outcome data for dropout are unavailable."))
+  stopifnot(identical(srma_qc_recon_family("C03","Secondary outcome data for dropout are unavailable."),"outcomes"),
+    srma_qc_ai_outcome_gap(gap$ai$checks[[1]]))
+  items<-srma_qc_ai_blocked_items(gap,"v-qc")
+  stopifnot(length(items)==1L)
+  open<-srma_qc_submission_evaluate(x,gap,approved_snap,list(),"v-qc")
+  stopifnot("C03" %in% unlist(open$blockers))
+  d<-setNames(list(list(decision="CONFIRM",reason="Not analysed in this pilot.",actor="pm",at="t")),items[[1]]$ai_finding_key)
+  stopifnot(!"C03" %in% unlist(srma_qc_submission_evaluate(x,gap,approved_snap,d,"v-qc")$blockers))
+})
+cat("PASS: an AI outcome gap can be disposed of like a BLOCKED finding\n")
+stopifnot(identical(srma_qc_adaptive_design("Randomised, double-blind, placebo-controlled, multicentre, parallel-group trial"),"RCT"),
+  identical(srma_qc_adaptive_design("Three-arm randomized controlled trial; randomization stratified by severity."),"RCT"),
+  identical(srma_qc_adaptive_design("Cluster-randomised pragmatic trial"),"CLUSTER_RCT"),
+  identical(srma_qc_adaptive_design("Randomized crossover study"),"CROSSOVER_RCT"),
+  identical(srma_qc_adaptive_design("Non-randomised controlled trial"),"OTHER_DESIGN"),
+  identical(srma_qc_adaptive_design("Quasi-randomised trial"),"OTHER_DESIGN"),
+  identical(srma_qc_adaptive_design("Prospective cohort"),"OTHER_DESIGN"),
+  identical(srma_qc_adaptive_design("rct"),"RCT"),identical(srma_qc_adaptive_design(""),""))
+cat("PASS: free-text randomized trial designs are classified; non- and quasi-randomized are not\n")
+stopifnot(identical(srma_qc_adaptive_tool("Cochrane Risk of Bias 2 (RoB 2), including the cluster-randomized variant when applicable"),"ROB2"),
+  identical(srma_qc_adaptive_tool("RoB 2 (2019)"),"ROB2"),identical(srma_qc_adaptive_tool("ROBINS-I"),"ROBINS_I"),
+  identical(srma_qc_adaptive_tool("ROBINS-I version 2 for cohort studies"),"ROBINS_I_V2"),
+  identical(srma_qc_adaptive_tool("QUADAS-2 with study-specific signalling questions"),"QUADAS"),
+  identical(srma_qc_adaptive_tool("Newcastle-Ottawa Scale"),"newcastle ottawa scale"),identical(srma_qc_adaptive_tool(""),""))
+cat("PASS: configured RoB tools written as sentences are recognized\n")
 legacy<-x
 legacy$source$route<-"OTHER"
 legacy$production<-NULL
