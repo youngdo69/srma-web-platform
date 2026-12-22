@@ -327,6 +327,16 @@ normalize_effect_measure <- function(x) {
       "PEARSONCORRELATION"
     ) ~ "COR",
 
+    # Diagnostic accuracy: sensitivity and specificity pooled jointly.
+    y %in% c(
+      "DTA",
+      "DIAGNOSTICACCURACY",
+      "DIAGNOSTICTESTACCURACY",
+      "SENSSPEC",
+      "SENSITIVITYSPECIFICITY",
+      "SENSITIVITYANDSPECIFICITY"
+    ) ~ "DTA",
+
     TRUE ~ NA_character_
   )
 
@@ -342,6 +352,13 @@ normalize_data_type <- function(x) {
       y,
       "reported.*effect|effect.*estimate"
     ) ~ "reported_effect",
+
+    # Diagnostic test accuracy: a 2x2 table of an index test against a
+    # reference standard (before "event", which "dichotomous" uses).
+    stringr::str_detect(
+      y,
+      "^diagnostic|test.?accuracy|^2.?x.?2|sensitivity.*specificity"
+    ) ~ "diagnostic_accuracy",
 
     # Events and total of one group (prevalence or cumulative incidence).
     stringr::str_detect(
@@ -379,6 +396,150 @@ normalize_data_type <- function(x) {
 
     TRUE ~ raw
   )
+}
+
+# ------------------------------------------------------------
+# Diagnostic test accuracy: settle one study's 2x2 table.
+#
+# Inputs are the Human-verified values as reported (text). Only
+# deterministic arithmetic on reported numbers is done here, never
+# estimation:
+#   reported   all four counts were reported (checked against any
+#              reported group sizes and sensitivity/specificity);
+#   completed  a missing count is the reported group size minus the
+#              reported count (TP + FN = people with the condition,
+#              FP + TN = people without it);
+#   rebuilt    no counts for a group, but its size and the reported
+#              sensitivity (or specificity): TP = round(sens x diseased).
+# A reported value with a "%" or above 1 is a percentage. Counts must
+# be whole numbers: weighted or modelled counts are refused.
+# Returns list(ok, tp, fp, fn, tn, source, note).
+# ------------------------------------------------------------
+dta_parse_number <- function(x) {
+  raw <- clean_text(x)
+  if (is.na(raw)) {
+    return(list(value = NA_real_, decimals = NA_integer_, percent = FALSE))
+  }
+  txt <- gsub("[[:space:],]", "", raw)
+  percent <- grepl("%$", txt)
+  txt <- sub("%$", "", txt)
+  value <- suppressWarnings(as.numeric(txt))
+  decimals <- if (grepl("[.]", txt)) nchar(sub("^[^.]*[.]", "", txt)) else 0L
+  list(value = value, decimals = as.integer(decimals), percent = percent)
+}
+
+dta_parse_fraction <- function(x) {
+  p <- dta_parse_number(x)
+  if (!is.finite(p$value)) {
+    return(list(value = NA_real_, tolerance = NA_real_))
+  }
+  scale <- if (p$percent || p$value > 1) 100 else 1
+  list(
+    value = p$value / scale,
+    # Half a unit of the last reported digit, on the 0-1 scale.
+    tolerance = 0.5 * 10^(-p$decimals) / scale + 1e-9
+  )
+}
+
+dta_resolve_table <- function(tp, fp, fn, tn, sensitivity, specificity,
+                              diseased_n, non_diseased_n) {
+  fail <- function(note) {
+    list(ok = FALSE, tp = NA_real_, fp = NA_real_, fn = NA_real_,
+         tn = NA_real_, source = NA_character_, note = note)
+  }
+  num <- function(x) dta_parse_number(x)$value
+  whole <- function(x) is.na(x) || (is.finite(x) && x >= 0 && abs(x - round(x)) < 1e-9)
+  counts <- c(tp = num(tp), fp = num(fp), fn = num(fn), tn = num(tn))
+  sizes <- c(diseased = num(diseased_n), non_diseased = num(non_diseased_n))
+  if (!all(vapply(c(counts, sizes), whole, logical(1)))) {
+    return(fail(paste0(
+      "2x2 counts and group sizes must be whole numbers of people ",
+      "(0 or more); weighted or estimated counts cannot be pooled as a 2x2 table."
+    )))
+  }
+  sens <- dta_parse_fraction(sensitivity)
+  spec <- dta_parse_fraction(specificity)
+  for (f in list(sens, spec)) {
+    if (is.finite(f$value) && (f$value < 0 || f$value > 1)) {
+      return(fail("Sensitivity and specificity must be between 0% and 100%."))
+    }
+  }
+  # One group of the table at a time: (TP, FN) for people with the
+  # condition, judged by sensitivity; (TN, FP) for people without it,
+  # judged by specificity.
+  settle <- function(hit, miss, size, fraction, label, hit_name, miss_name) {
+    if (!is.na(hit) && !is.na(miss)) {
+      if (!is.na(size) && hit + miss != size) {
+        return(list(error = paste0(hit_name, " + ", miss_name, " (", hit + miss,
+          ") does not equal the reported number of ", label, " (", size, ").")))
+      }
+      return(list(hit = hit, miss = miss, source = "reported"))
+    }
+    if (is.na(size)) {
+      return(list(error = paste0("The 2x2 table needs ", hit_name, " and ", miss_name,
+        ", or the number of ", label, " with the reported ",
+        if (hit_name == "TP") "sensitivity" else "specificity", ".")))
+    }
+    if (!is.na(hit) || !is.na(miss)) {
+      known <- if (!is.na(hit)) hit else miss
+      if (known > size) {
+        return(list(error = paste0("A reported count is larger than the number of ", label, ".")))
+      }
+      return(list(hit = if (!is.na(hit)) hit else size - miss,
+                  miss = if (!is.na(miss)) miss else size - hit,
+                  source = "completed"))
+    }
+    if (!is.finite(fraction$value)) {
+      return(list(error = paste0("The 2x2 table needs ", hit_name, " and ", miss_name,
+        ", or the reported ", if (hit_name == "TP") "sensitivity" else "specificity",
+        " with the number of ", label, ".")))
+    }
+    h <- round(fraction$value * size)
+    list(hit = h, miss = size - h, source = "rebuilt")
+  }
+  pos <- settle(counts[["tp"]], counts[["fn"]], sizes[["diseased"]], sens,
+                "people with the condition", "TP", "FN")
+  if (!is.null(pos$error)) return(fail(pos$error))
+  neg <- settle(counts[["tn"]], counts[["fp"]], sizes[["non_diseased"]], spec,
+                "people without the condition", "TN", "FP")
+  if (!is.null(neg$error)) return(fail(neg$error))
+  if (pos$hit + pos$miss <= 0 || neg$hit + neg$miss <= 0) {
+    return(fail("A 2x2 table needs at least one person with and one without the condition."))
+  }
+  # Reported or completed counts must agree with the sensitivity or
+  # specificity the study reports (to the precision reported). A rebuilt
+  # group uses the nearest whole number; when no whole number reproduces
+  # the reported percentage (rounding or a different denominator in the
+  # paper), the table is kept and the difference is stated for the human
+  # check against the PDF.
+  mismatch <- function(f, g, what, label) {
+    if (!is.finite(f$value)) return(NULL)
+    total <- g$hit + g$miss
+    if (abs(g$hit / total - f$value) <= f$tolerance) return(NULL)
+    list(rebuilt = identical(g$source, "rebuilt"), text = paste0(
+      if (identical(g$source, "rebuilt")) paste0("No whole number of the ", total, " ", label,
+        " gives the reported ", what, " ", round(100 * f$value, 2), "%; the nearest (",
+        g$hit, "/", total, " = ", round(100 * g$hit / total, 1), "%) was used. Check the group size in the PDF.")
+      else paste0("The 2x2 table gives ", what, " ", round(100 * g$hit / total, 1),
+        "%, but the study reports ", round(100 * f$value, 2), "%.")))
+  }
+  diffs <- Filter(Negate(is.null), list(
+    mismatch(sens, pos, "sensitivity", "people with the condition"),
+    mismatch(spec, neg, "specificity", "people without the condition")))
+  hard <- Filter(function(d) !d$rebuilt, diffs)
+  if (length(hard)) return(fail(paste(vapply(hard, `[[`, "", "text"), collapse = " ")))
+  soft <- vapply(diffs, `[[`, "", "text")
+  src <- unique(c(pos$source, neg$source))
+  source <- if (all(src == "reported")) "reported" else
+    if ("rebuilt" %in% src) "rebuilt_from_sensitivity_specificity" else "completed_from_group_sizes"
+  note <- switch(source,
+    reported = "2x2 counts as reported.",
+    completed_from_group_sizes = "A missing count was taken as the reported group size minus the reported count.",
+    rebuilt_from_sensitivity_specificity = paste0(
+      "2x2 table rebuilt from the reported sensitivity and specificity and group sizes ",
+      "(count = rounded percentage x group size)."))
+  list(ok = TRUE, tp = pos$hit, fp = neg$miss, fn = pos$miss, tn = neg$hit,
+       source = source, note = paste(c(note, soft), collapse = " "))
 }
 
 infer_design_class <- function(x) {
@@ -850,7 +1011,16 @@ common_fields <- c(
   "upper_ci",
   "adjusted",
   "adjustment_variables",
-  "source_location"
+  "source_location",
+  "true_positive",
+  "false_positive",
+  "false_negative",
+  "true_negative",
+  "reported_sensitivity",
+  "reported_specificity",
+  "diseased_n",
+  "non_diseased_n",
+  "threshold"
 )
 
 for (field in common_fields) {
@@ -1022,6 +1192,14 @@ for (i in seq_len(nrow(approved))) {
     approved$final_effect_measure[[i]] <- "COR"
     approved$effect_measure_source[[i]] <- "default_COR_for_correlation"
   }
+
+  if (
+    data_type_i == "diagnostic_accuracy" &&
+      measure_i == ""
+  ) {
+    approved$final_effect_measure[[i]] <- "DTA"
+    approved$effect_measure_source[[i]] <- "default_DTA_for_diagnostic_accuracy"
+  }
 }
 
 
@@ -1162,6 +1340,8 @@ for (i in seq_len(nrow(approved))) {
 approved$meta_input_type <- NA_character_
 approved$input_validation_status <- "PASS"
 approved$input_validation_note <- NA_character_
+approved$dta_table_source <- NA_character_
+approved$dta_table_note <- NA_character_
 
 for (i in seq_len(nrow(approved))) {
 
@@ -1593,6 +1773,46 @@ for (i in seq_len(nrow(approved))) {
   }
 
   if (
+    dt == "diagnostic_accuracy"
+  ) {
+
+    table_i <- dta_resolve_table(
+      tp = approved$final_true_positive[[i]],
+      fp = approved$final_false_positive[[i]],
+      fn = approved$final_false_negative[[i]],
+      tn = approved$final_true_negative[[i]],
+      sensitivity = approved$final_reported_sensitivity[[i]],
+      specificity = approved$final_reported_specificity[[i]],
+      diseased_n = approved$final_diseased_n[[i]],
+      non_diseased_n = approved$final_non_diseased_n[[i]]
+    )
+
+    if (!isTRUE(table_i$ok)) {
+      approved$input_validation_status[[i]] <- "FAIL"
+      approved$input_validation_note[[i]] <- paste0(
+        table_i$note,
+        " (",
+        approved$screening_id[[i]],
+        ")"
+      )
+    } else if (!identical(measure, "DTA")) {
+      approved$input_validation_status[[i]] <- "FAIL"
+      approved$input_validation_note[[i]] <- paste0(
+        "Diagnostic accuracy rows require the diagnostic accuracy measure, not: ",
+        measure
+      )
+    } else {
+      approved$final_true_positive[[i]] <- as.character(table_i$tp)
+      approved$final_false_positive[[i]] <- as.character(table_i$fp)
+      approved$final_false_negative[[i]] <- as.character(table_i$fn)
+      approved$final_true_negative[[i]] <- as.character(table_i$tn)
+      approved$dta_table_source[[i]] <- table_i$source
+      approved$dta_table_note[[i]] <- table_i$note
+      approved$meta_input_type[[i]] <- "raw_diagnostic_2x2"
+    }
+  }
+
+  if (
     !dt %in% c(
       "dichotomous",
       "reported_effect",
@@ -1600,7 +1820,8 @@ for (i in seq_len(nrow(approved))) {
       "proportion",
       "single_mean",
       "incidence_rate",
-      "correlation"
+      "correlation",
+      "diagnostic_accuracy"
     )
   ) {
     approved$input_validation_status[[i]] <- "FAIL"

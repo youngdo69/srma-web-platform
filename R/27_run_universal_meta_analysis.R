@@ -259,6 +259,17 @@ normalize_effect_measure <- function(x) {
       "PEARSONCORRELATION"
     ) ~ "COR",
 
+    # Diagnostic accuracy: sensitivity and specificity pooled jointly by
+    # the bivariate model (R/utils/dta_engine.R).
+    y %in% c(
+      "DTA",
+      "DIAGNOSTICACCURACY",
+      "DIAGNOSTICTESTACCURACY",
+      "SENSSPEC",
+      "SENSITIVITYSPECIFICITY",
+      "SENSITIVITYANDSPECIFICITY"
+    ) ~ "DTA",
+
     TRUE ~ NA_character_
   )
 }
@@ -273,7 +284,8 @@ supported_effect_measures <- c(
   "PROP",
   "MEAN",
   "IR",
-  "COR"
+  "COR",
+  "DTA"
 )
 
 is_supported_effect_measure <- function(x) {
@@ -380,6 +392,7 @@ value_from_candidates <- function(data, candidates) {
 source("R/utils/config_utils.R")
 source("R/utils/path_utils.R")
 source("R/utils/publication_forest.R")
+source("R/utils/dta_engine.R")
 
 config <- load_project_config(
   "config/project_config.yml",
@@ -1715,6 +1728,21 @@ run_one_group <- function(manifest_row) {
     )
   }
 
+
+  # Diagnostic accuracy: one bivariate model for sensitivity and
+  # specificity; two summary rows (R/utils/dta_engine.R).
+  if (identical(measure, "DTA")) {
+    return(
+      dta_run_group(
+        data = data,
+        labels = make_study_labels(data),
+        group_name = group_name,
+        role = role,
+        dataset_file = dataset_file,
+        out_dir = group_output_dir
+      )
+    )
+  }
 
   effects <- tryCatch(
     prepare_effects(

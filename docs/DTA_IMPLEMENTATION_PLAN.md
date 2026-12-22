@@ -1,6 +1,6 @@
 # Diagnostic Test Accuracy (DTA) Meta-Analysis — Implementation Plan
 
-Status: **DRAFT for PM approval** (decisions in §10).
+Status: **APPROVED by the PM on 2026-12-22** (all recommendations in §10: GLMM primary with Reitsma as sensitivity analysis; 2x2 rebuild allowed; SoF prevalence = median with range). Phase 1 in progress.
 Workspace: `SRMA-Web-Platform_nma`, branch `feature/dta` (from main 5f354ac).
 Date: 2026-12-22.
 
@@ -183,3 +183,21 @@ QUADAS-2 is added the same way the Hoy 2012 tool was:
    - Diabetes, Reitsma: sensitivity 0.783 (0.626–0.886), specificity 0.639 (0.511–0.750).
 2. **Rebuilding a 2x2 table from reported sensitivity, specificity and group sizes** in R/26, flagged and verified by a human. Recommendation: yes. It is needed for most DTA papers, and 5 of the 7 benchmark tables were rebuilt this way.
 3. **Prevalence for the summary-of-findings table.** Recommendation: the median of the included studies, with the lowest and highest, which the researcher may change.
+
+## 11. Phase 1 result (2026-12-22)
+
+Done; test `dta_engine` (scientific runtime) passes.
+- R/26: data type `diagnostic_accuracy`, measure `DTA` (aliases), the nine new fields, and `dta_resolve_table()`. Each table is settled from reported numbers only:
+  - reported, or completed from a reported group size, or rebuilt from the reported sensitivity/specificity (rounded);
+  - the source goes in `dta_table_source` / `dta_table_note`;
+  - refused: non-integer counts, contradictions with reported percentages, impossible values.
+  - When no whole number reproduces a reported percentage, the nearest one is kept and the note says so. Gamston 2020: 81.4% cannot come from 69 people; the nearest, 56/69, equals the benchmark table.
+- `R/utils/dta_engine.R` (new, pinned), called by R/27 for measure `DTA`:
+  - The binomial GLMM is the primary model and the Reitsma model the sensitivity analysis, each with the fallback rule. The full model was used on a heterogeneous fixture; the reduced model was used at k = 3 and at a boundary (rho = 1).
+  - Outputs: two summary rows (`SENS`, `SPEC`, with `dta_pair` and `dta_component`); `dta_joint_summary.csv` (rho, tau-squared, DOR, LR+, LR-, the sensitivity analysis, rebuilt/completed/zero-cell counts); the study table with exact CIs; `model_output.txt`.
+- Benchmark reproduced to the published precision:
+  - diabetes k = 7: sensitivity 0.783 (0.626-0.886), specificity 0.639 (0.511-0.750), DOR 6.39 (4.54-9.00), LR+ 2.17, LR- 0.34;
+  - prediabetes k = 3, reduced model: DOR 4.86 (2.40-9.87).
+- The GLMM equals `glmer` fitted directly.
+- Regression: baseline, correlation/proportion/single-group engine and web, b2_e2e, nma_engine_binary, statistical_methods and manuscript_acceptance pass. c1_extended and c1_reconciliation fail as they did before this work (same errors in the 2026-12-22 full run).
+- Not yet: forest/SROC figures (phase 2); Web adapter support for two summary rows (phase 3).

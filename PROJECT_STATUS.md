@@ -14,7 +14,11 @@ model; QUADAS-2; PRISMA-DTA; GRADE-DTA for sensitivity and specificity.
 - Open PDFs: Woo 2017, Doddamani 2021, Abdelmoniem 2024, Scanlan 2018.
   Poltavskiy 2016 and Gamston 2020 are author manuscripts (no PDF in the
   PMC open-data bucket).
-- Next: engine design (how a two-estimate DTA result fits R/27-R/39).
+- Plan approved (docs/DTA_IMPLEMENTATION_PLAN.md): GLMM primary, Reitsma
+  sensitivity analysis; 2x2 rebuild from reported sens/spec allowed;
+  SoF prevalence = median with range.
+- Phase 1 done: R/26 2x2 rules, R/utils/dta_engine.R, R/27 DTA pair
+  (test dta_engine). Next: phase 2 (Deeks' test, paired forest, SROC).
 
 # TABLE2 / AI-REPLAY — Analysed groups in Table 2; AI-response replay test — 2026-12-22
 
