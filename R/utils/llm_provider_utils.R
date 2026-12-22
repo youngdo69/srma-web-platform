@@ -365,7 +365,13 @@ call_openai_structured_screening <- function(
     )
   }
 
-  endpoint <- paste0(sub("/+$", "", base_url), "/responses")
+  if (!exists("srma_ai_base_url", mode = "function") &&
+      file.exists(file.path("R", "utils", "ai_endpoint_utils.R")))
+    source(file.path("R", "utils", "ai_endpoint_utils.R"), local = TRUE)
+  endpoint <- paste0(
+    if (exists("srma_ai_base_url", mode = "function")) srma_ai_base_url(base_url) else sub("/+$", "", base_url),
+    "/responses"
+  )
 
   request_body <- build_openai_screening_request_body(
     prompt = prompt, model = model, json_schema = json_schema,

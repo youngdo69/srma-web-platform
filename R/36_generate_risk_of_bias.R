@@ -2250,8 +2250,10 @@ run_openai_rob_agent <- function(
     )
   )
 
+  if (!exists("srma_ai_base_url", mode = "function"))
+    source(file.path("R", "utils", "ai_endpoint_utils.R"), local = TRUE)
   req <- httr2::request(
-    "https://api.openai.com/v1/responses"
+    paste0(srma_ai_base_url(), "/responses")
   ) |>
     httr2::req_headers(
       Authorization = paste(

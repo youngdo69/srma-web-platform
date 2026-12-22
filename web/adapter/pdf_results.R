@@ -1,3 +1,8 @@
+web_ai_base_url <- function(configured="https://api.openai.com/v1") {
+  # The engine helper also honours a local recording/replay server for tests.
+  e<-new.env();sys.source(file.path("R","utils","ai_endpoint_utils.R"),envir=e)
+  e$srma_ai_base_url(configured)
+}
 # RC28.19 — Web-only PDF Results Discovery; scientific R/25–27 remain immutable.
 # Called exclusively by the server-authorized background Worker on a private
 # project-version copy. The browser never supplies paths, model or credentials.
@@ -24,8 +29,9 @@ web_b2_pdf_discover <- function(engine, root, x) {
     "Configured model or credential key is invalid.", "USER_ACTION_REQUIRED")
   api_key <- Sys.getenv(key_name, unset="")
   web_assert(nzchar(api_key),"Set the AI provider credential in the Worker environment.","USER_ACTION_REQUIRED")
-  base_url <- sub("/+$","",as.character(provider$base_url %||b2% "https://api.openai.com/v1"))
-  web_assert(grepl("^https://",base_url),"OpenAI API endpoint must be HTTPS.","USER_ACTION_REQUIRED")
+  base_url <- web_ai_base_url(as.character(provider$base_url %||b2% "https://api.openai.com/v1"))
+  web_assert(grepl("^https://",base_url) || nzchar(Sys.getenv("SRMA_AI_REPLAY_URL","")),
+    "OpenAI API endpoint must be HTTPS.","USER_ACTION_REQUIRED")
   timeout <- suppressWarnings(as.integer(cfg$processing$timeout_seconds %||b2% 240L))
   if(is.na(timeout)||timeout<30L)timeout<-240L
   prompt_version <- "web_pdf_result_inventory_v4_single_group"

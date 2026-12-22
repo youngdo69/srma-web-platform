@@ -1,0 +1,220 @@
+schema_version: '1.0'
+project:
+  project_id: synthetic-ai-replay
+  title: 'Synthetic test review: correlation between salivary and serum ferritin'
+  short_name: synthetic-ai-replay
+  output_prefix: synthetic-ai-replay
+  version: '1.0'
+  status: protocol_and_search_development
+  principal_investigator: ''
+  clinical_field: Biomarkers and laboratory medicine
+  protocol_registration:
+    registry: ''
+    registration_number: ''
+    registration_date: ''
+research_question:
+  framework: PIRD
+  question: In children or adults, healthy or with any condition, what is the within-participant
+    correlation between ferritin concentrations measured in saliva and ferritin concentrations
+    measured in serum or plasma?
+  population:
+    description: Human participants of any age and health status with paired salivary
+      and serum or plasma ferritin measurements
+    values:
+    - Children
+    - Adults
+    - Healthy participants
+    - Participants with any health condition
+  intervention:
+    description: 'Index measurement: ferritin concentration measured in saliva'
+    values: Salivary ferritin concentration
+  comparator:
+    description: Reference measurement in the same participants
+    values:
+    - Serum ferritin concentration
+    - Plasma ferritin concentration
+  outcomes:
+    primary: Within-study Pearson product-moment correlation coefficient (r) between
+      salivary ferritin and serum or plasma ferritin concentrations
+    secondary:
+    - Number of participants contributing to each eligible correlation estimate
+    - Correlation estimates stratified by age group, health condition, biological
+      matrix, or assay method when reported
+  framework_elements:
+  - label: Population
+    values:
+    - Children or adults
+    - Healthy participants or participants with any condition
+    - Human participants with paired measurements
+  - label: Index measurement
+    values: Ferritin concentration measured in saliva
+  - label: Reference measurement
+    values:
+    - Ferritin concentration measured in serum
+    - Ferritin concentration measured in plasma
+  - label: Target relationship
+    values: Within-participant correlation between salivary and serum or plasma ferritin
+      concentrations
+eligibility:
+  inclusion:
+  - Human children or adults, whether healthy or affected by any condition.
+  - Ferritin is measured in saliva and in serum or plasma in the same participants.
+  - Observational cross-sectional or case-control study design.
+  - Publication status is eligible under the selected publication-status policy.
+  - Language is eligible under the selected language policy.
+  - Reports a Pearson product-moment correlation coefficient (r), or sufficient data
+    to derive it, together with the number of participants contributing to the estimate.
+  exclusion:
+  - Non-human or in vitro research.
+  - Salivary ferritin is not measured.
+  - Neither serum nor plasma ferritin is measured in the same participants.
+  - Measurements are not paired at the participant level.
+  - No eligible correlation coefficient or sufficient derivation data are available.
+  - Study design is not cross-sectional or case-control.
+  - Duplicate or overlapping report without unique usable data.
+  - Publication format is ineligible under the selected publication-status policy.
+  study_designs:
+    include:
+    - Cross-sectional observational studies
+    - Case-control observational studies
+    exclude:
+    - Randomized controlled trials
+    - Nonrandomized intervention studies
+    - Cohort studies without an eligible cross-sectional paired correlation
+    - Case reports
+    - Case series without an eligible correlation estimate
+    - Ecological studies
+    - Diagnostic laboratory studies without participant-level paired measurements
+    - Reviews
+    - Systematic reviews
+    - Meta-analyses
+    - Editorials
+    - Letters without original eligible data
+    - Animal studies
+    - In vitro studies
+  language_restriction: No language restrictions
+  publication_status:
+    include_peer_reviewed_articles: yes
+    include_preprints: no
+    include_conference_abstracts: no
+  minimum_sample_size: 0
+search:
+  terms_file: config/search_terms.yml
+  databases:
+    pubmed:
+      enabled: yes
+      display_name: PubMed/MEDLINE
+    embase:
+      enabled: no
+      display_name: Embase
+    central:
+      enabled: no
+      display_name: Cochrane CENTRAL
+  additional_sources:
+  - Backward citation chasing of included studies and relevant reviews
+  - Forward citation chasing of included studies and relevant reviews
+  search_start_date: inception
+  search_end_date: ''
+screening:
+  number_of_reviewers: 2
+  independent_screening: yes
+  disagreement_resolution: Resolve disagreements through discussion; unresolved disagreements
+    are adjudicated by the third reviewer.
+  decisions:
+  - Include
+  - Exclude
+  - Unclear
+  decision_rules:
+    include:
+    - The record clearly or potentially describes an eligible human observational
+      study with salivary and serum or plasma ferritin measurements in the same participants.
+    - Retain at title and abstract screening when eligibility cannot be confidently
+      excluded.
+    exclude:
+    - Exclude only when the record clearly meets at least one predefined exclusion
+      reason.
+    - Assign one primary exclusion reason at full-text screening.
+    unclear:
+    - Use when available information is insufficient to determine eligibility.
+    - Retrieve the full text or seek clarification before making a final decision.
+  exclusion_reasons:
+  - code: E01
+    label: Ineligible population
+    description: The study does not involve living human participants.
+  - code: E02
+    label: No salivary ferritin measurement
+    description: Ferritin concentration is not measured in saliva.
+  - code: E03
+    label: No eligible blood ferritin measurement
+    description: Ferritin concentration is not measured in serum or plasma.
+  - code: E04
+    label: Measurements not paired
+    description: Salivary and serum or plasma ferritin measurements are not obtained
+      from the same participants.
+  - code: E05
+    label: No eligible correlation data
+    description: The report does not provide an eligible correlation estimate and
+      participant count, or sufficient information to derive them.
+  - code: E06
+    label: Ineligible study design
+    description: The study is not an eligible cross-sectional or case-control observational
+      study.
+  - code: E07
+    label: Duplicate or overlapping report
+    description: The report duplicates an included dataset and provides no unique
+      usable correlation data.
+  - code: E08
+    label: Ineligible publication format
+    description: The report is not eligible under the selected publication-status
+      policy.
+  reviewers:
+    reviewer_1:
+      name: ''
+      initials: ''
+    reviewer_2:
+      name: ''
+      initials: ''
+    third_reviewer:
+      name: ''
+      initials: ''
+data_extraction:
+  reviewers: 2
+  independent_extraction: yes
+  disagreement_resolution: Resolve discrepancies through consensus; unresolved discrepancies
+    are adjudicated by a third reviewer.
+risk_of_bias:
+  randomized_trials: Not applicable because randomized trials are not eligible.
+  nonrandomized_studies: 'JBI critical appraisal checklists selected according to
+    eligible observational design: analytical cross-sectional studies or case-control
+    studies.'
+certainty_of_evidence:
+  framework: GRADE adapted for prognostic or association evidence, with applicability
+    to correlation meta-analysis to be confirmed in the protocol.
+reporting:
+  guideline: PRISMA 2020 and MOOSE
+  target_journal: ''
+naming:
+  pubmed_basename: pubmed_synthetic-ai-replay
+  embase_basename: embase_synthetic-ai-replay
+  central_basename: central_synthetic-ai-replay
+  merged_records_basename: all_database_records_before_deduplication
+  deduplicated_records_basename: deduplicated_records_for_screening
+  removed_duplicates_basename: removed_duplicate_records
+  deduplication_map_basename: deduplication_map
+  prisma_counts_basename: search_and_deduplication_counts
+  screening_workbook_basename: title_abstract_screening_workbook
+  completed_screening_workbook_basename: title_abstract_screening_completed
+paths:
+  search_terms_file: config/search_terms.yml
+  search_strategies_directory: search_strategies
+  raw_search_directory: data/raw/search
+  pubmed_directory: data/raw/search/pubmed
+  embase_directory: data/raw/search/embase
+  central_directory: data/raw/search/central
+  processed_search_directory: data/processed/search
+  processed_screening_directory: data/processed/screening
+  screening_results_directory: results/screening
+  logs_directory: results/logs
+  figures_directory: results/figures
+  tables_directory: results/tables
+  manuscript_directory: results/manuscript

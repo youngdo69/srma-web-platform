@@ -120,6 +120,7 @@ normalize_yes_no <- function(x) {
 source("R/utils/config_utils.R")
 source("R/utils/path_utils.R")
 source("R/utils/llm_provider_utils.R")
+source("R/utils/ai_endpoint_utils.R")
 
 config <- load_project_config(
   "config/project_config.yml",
@@ -428,9 +429,7 @@ if (!identical(provider_name, "openai")) {
 api_key_env <- provider_cfg$api_key_env %||% "OPENAI_API_KEY"
 api_key <- get_required_environment_value(api_key_env)
 
-base_url <- sub(
-  "/+$",
-  "",
+base_url <- srma_ai_base_url(
   provider_cfg$base_url %||% "https://api.openai.com/v1"
 )
 

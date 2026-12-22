@@ -1,0 +1,17 @@
+(
+  "Ferritins"[Mesh]
+  OR ferritin[Title/Abstract]
+  OR ferritins[Title/Abstract]
+)
+AND
+(
+  "Saliva"[Mesh]
+  OR "Salivary Glands"[Mesh]
+  OR saliva[Title/Abstract]
+  OR salivary[Title/Abstract]
+  OR "oral fluid"[Title/Abstract]
+  OR "whole saliva"[Title/Abstract]
+  OR "salivary secretion"[Title/Abstract]
+  OR "salivary secretions"[Title/Abstract]
+  OR oral-fluid[Title/Abstract]
+)
