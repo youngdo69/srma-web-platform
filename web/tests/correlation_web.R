@@ -71,4 +71,15 @@ stopifnot(grepl("Hoy prevalence (2012), applied to the correlation estimate of e
   web_c2_9b_rob_certainty_methods(g), fixed = TRUE))
 ui <- paste(readLines("web/ui/protocol_certainty.R", warn = FALSE), collapse = "\n")
 stopifnot(grepl("(prevalence, mean, incidence rate, correlation)", ui, fixed = TRUE))
+# A bound inside (-1, 1) that rounds to +/-1 must not read as a perfect
+# correlation (pilot: k=2 Knapp-Hartung upper limit 0.99986 printed "1.00").
+stopifnot(identical(web_c2_cor_num(0.99986), "0.9999"), identical(web_c2_cor_num(-0.994576), "-0.99"),
+  identical(web_c2_cor_num(0.9995), "0.9995"), identical(web_c2_cor_num(0.999996), ">0.9999"),
+  identical(web_c2_cor_num(-0.999996), "<-0.9999"), identical(web_c2_cor_num(0.725378), "0.73"),
+  identical(web_c2_cor_num(0.8423, digits = 3L), "0.842"), identical(web_c2_cor_num(1), "1.00"),
+  identical(web_c2_cor_num(NA), "NR"))
+w <- x$source$analyses$a1; w$result$summary[c("pooled_effect","lower_ci","upper_ci")] <- list(0.725378, -0.994576, 0.99986)
+stopifnot(identical(web_c2_9b_single_est(w)[["value"]], "0.73 (95% CI -0.99 to 0.9999)"))
+ui <- paste(readLines("web/ui/analysis.R", warn = FALSE), collapse = "\n")
+stopifnot(grepl("web_c2_cor_num(x$result$summary[[k]],digits=3L)", ui, fixed = TRUE))
 cat("correlation_web: PASS\n")
