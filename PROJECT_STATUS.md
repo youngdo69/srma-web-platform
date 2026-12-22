@@ -25,8 +25,12 @@ model; QUADAS-2; PRISMA-DTA; GRADE-DTA for sensitivity and specificity.
   diagnostic_accuracy, Web harmonisation/verification labels, analysis
   adapter contract for the pair with SROC, result screen, Korean text;
   tests dta_web and b2_ai_replay_dta (synthetic DTA fixture, live-recorded
-  once; correlation fixture re-recorded). Next: phase 4 (QUADAS-2 in R/36
-  and R/37, GRADE-DTA and summary of findings).
+  once; correlation fixture re-recorded).
+- Phase 4 done: QUADAS-2 in R/36/R/37 (D1-D4, applicability A1-A3,
+  Low/High/Unclear, figures) and the Web RoB vocabulary; GRADE-DTA rated
+  separately for sensitivity and specificity; summary of findings per
+  1,000 at the median prevalence (range shown, researcher may change it).
+  R/36 no longer stops on an unclassified design. Next: phase 5 (manuscript).
 
 # TABLE2 / AI-REPLAY — Analysed groups in Table 2; AI-response replay test — 2026-12-22
 

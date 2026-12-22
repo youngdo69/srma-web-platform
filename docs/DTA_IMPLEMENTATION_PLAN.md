@@ -262,6 +262,33 @@ Done; new tests `dta_web` and `b2_ai_replay_dta` pass.
   - The live recording (11 calls) showed the AI copied counts for SYN_D and percentages for SYN_E without calculating, and excluded SYN_F.
   - R/26 kept SYN_D as reported and rebuilt SYN_E as 48/35/12/105.
   - The correlation fixture was re-recorded (13 calls) because the extraction prompt changed.
-- **Open for phase 4:**
-  - R/36 cannot classify a cross-sectional accuracy study and stops (design class NA). QUADAS-2 is added there.
-  - `b2_ai_replay_dta` stops before risk of bias until then.
+- **Handed to phase 4:** R/36 could not classify a cross-sectional accuracy study (fixed in phase 4).
+
+## 14. Phase 4 result (2026-12-22)
+
+Done; `dta_engine`, `dta_web` and `b2_ai_replay_dta` extended and passing.
+- **QUADAS-2 in R/36:**
+  - A study whose analysed results are all diagnostic accuracy pairs gets design class DTA and the tool "QUADAS-2 (2011)".
+  - Questions: the official signalling questions of D1–D4 (patient selection, index test, reference standard, flow and timing), as short paraphrases, plus one question for each applicability domain A1–A3.
+  - Judgements are Low / High / Unclear. The AI is told that the overall judgement covers risk of bias only: Low when all four are Low, High when any is High, otherwise Unclear.
+  - A study whose design cannot be classified now gets no AI tasks and stays "USER REQUIRED". Before, R/36 stopped (this also affected non-DTA reviews).
+- **QUADAS-2 in R/37:**
+  - Reads the QUADAS-2 vocabulary and refuses anything else.
+  - Writes `quadas2_rob_final.csv`.
+  - Draws the traffic-light plot, the domain key and the summary bar chart, all with the applicability rows.
+- **Web:**
+  - The Low/High/Unclear choices, bulk acceptance of AI proposals and the finalization check all include QUADAS-2.
+  - Final QC links the DTA design to the canonical R/36–R/37 validator and the diagnostic accuracy data type to the DTA measure.
+- **GRADE-DTA (Protocol & Certainty):**
+  - Each DTA analysis is rated twice, once for sensitivity and once for specificity.
+  - Ratings start High for one-gate accuracy studies and Low for case-control designs.
+  - Hints remind the reviewer to judge indirectness from the QUADAS-2 applicability concerns and inconsistency from the prediction interval and tau² (not I²).
+- **Summary of findings:**
+  - Gives TP, FN, TN and FP per 1,000 tested, with ranges from the 95% CIs.
+  - Uses the median prevalence of the included studies, and also shows the lowest and highest.
+  - The researcher may enter another prevalence; it is saved with the certainty assessment, with its source.
+- **AI replay:**
+  - Re-recorded live (12 calls) through AI QUADAS-2 proposals and finalization.
+  - The AI used the D1–D4 and A1–A3 domains with Low/Unclear judgements.
+  - In this run the AI excluded the no-reference-standard record already at title/abstract. The test accepts this, or exclusion at full text.
+- **Next (phase 5):** the manuscript (methods, results, the summary-of-findings table and figures in R/34, R/38 and the Web manuscript).

@@ -12,6 +12,8 @@
 # 3. The primary GLMM equals lme4::glmer fitted directly.
 # 4. R/27 writes the sensitivity/specificity pair, the joint summary and the
 #    study table; applies the fallback rule; refuses invalid counts.
+# 5. R/28, R/28B and R/33 handle the pair.
+# 6. R/36 and R/37 assess the studies with QUADAS-2.
 .libPaths(c(file.path(getwd(), "renv/library/windows/R-4.6/x86_64-w64-mingw32"), .libPaths()))
 suppressPackageStartupMessages({library(metafor); library(lme4)})
 engine <- getwd()
@@ -208,6 +210,40 @@ f33 <- utils::read.csv("results/meta_analysis/tables/figure_manifest.csv", strin
 ta <- t33[t33$analysis_group == "primary__Test A for condition X", ]
 stopifnot(identical(ta$summary_measure, c("SENS", "SPEC")), close(ta$pooled_effect, s$pooled_effect),
   sum(f33$figure_source == "R/27_CANONICAL_SROC") == 2L, all(file.exists(f33$pdf_file)))
+
+# 6. Risk of bias: QUADAS-2 (four risk-of-bias domains, three applicability
+# domains) is chosen for diagnostic accuracy studies, finalized by R/37 with
+# Low / High / Unclear and drawn as traffic-light and summary plots.
+Sys.setenv(SRMA_ROB_AGENT_RUN = "false")
+quiet("36_generate_risk_of_bias.R")
+man <- utils::read.csv("results/risk_of_bias/rob_study_result_manifest.csv", stringsAsFactors = FALSE)
+k_rob <- nrow(synthetic) + nrow(prediabetes) + nrow(bad)
+stopifnot(nrow(man) == k_rob, all(man$study_design_class == "DTA"), all(man$rob_tool == "QUADAS-2 (2011)"))
+tasks <- utils::read.csv("results/risk_of_bias/rob_agent_tasks.csv", stringsAsFactors = FALSE)
+stopifnot(nrow(tasks) == k_rob * 14, setequal(unique(tasks$domain_id), c(paste0("D", 1:4), paste0("A", 1:3))))
+book <- "results/risk_of_bias/risk_of_bias_author_editable.xlsx"
+wb <- openxlsx::loadWorkbook(book)
+dr <- openxlsx::read.xlsx(book, "Domain_Review")
+dr$author_domain_judgement <- rep(c("Low", "High", "Unclear"), length.out = nrow(dr))
+dr$author_domain_rationale <- "Fixture judgement"
+openxlsx::writeData(wb, "Domain_Review", dr)
+ov <- openxlsx::read.xlsx(book, "Overall_Review")
+ov$author_final_overall_judgement <- rep(c("Low", "High", "Unclear"), length.out = nrow(ov))
+ov$author_final_overall_rationale <- "Fixture judgement"
+ov$author_reviewer <- "fixture"
+ov$author_reviewed_at <- "2026-12-22"
+openxlsx::writeData(wb, "Overall_Review", ov)
+openxlsx::saveWorkbook(wb, book, overwrite = TRUE)
+quiet("37_finalize_risk_of_bias_and_generate_figures.R")
+qf <- utils::read.csv("results/risk_of_bias/quadas2_rob_final.csv", stringsAsFactors = FALSE)
+stopifnot(nrow(qf) == k_rob * 8, all(qf$rob_tool == "QUADAS-2"), setequal(unique(qf$judgement), c("Low", "High", "Unclear")),
+  all(file.exists(file.path("results/risk_of_bias/figures",
+    paste0("quadas2_rob_", c("traffic_light_and_summary", "traffic_light", "summary"), ".png")))))
+# A judgement outside the tool's vocabulary is refused.
+dr$author_domain_judgement[[1]] <- "Some concerns"
+openxlsx::writeData(wb, "Domain_Review", dr); openxlsx::saveWorkbook(wb, book, overwrite = TRUE)
+refused <- tryCatch({quiet("37_finalize_risk_of_bias_and_generate_figures.R"); FALSE}, error = function(e) TRUE)
+stopifnot(refused)
 setwd(old)
 cat(sprintf("dta_engine: PASS (benchmark diabetes sens %.3f spec %.3f; fixture GLMM sens %.3f spec %.3f)\n",
   sm$sensitivity[["est"]], sm$specificity[["est"]], s$pooled_effect[[1]], s$pooled_effect[[2]]))

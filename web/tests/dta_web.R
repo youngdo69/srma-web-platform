@@ -7,7 +7,9 @@
 # web/load.R pins the Web runtime (R 4.3.3); this test needs the scientific
 # one, so it sources only the modules it uses.
 engine <- normalizePath(".")
-for (f in c("web/R/core.R", "web/R/evidence.R", "web/R/analysis.R", "web/ui/components.R", "web/ui/evidence.R",
+close <- function(a, b, tol = 1e-8) isTRUE(all.equal(as.numeric(a), as.numeric(b), tolerance = tol))
+for (f in c("web/R/core.R", "web/R/evidence.R", "web/R/analysis.R", "web/R/protocol_certainty.R",
+            "web/ui/components.R", "web/ui/evidence.R", "web/ui/protocol_certainty.R",
             "web/ui/analysis.R", "web/adapter/analysis.R")) source(f, encoding = "UTF-8")
 
 # 1. Extraction: result kind, AI prompt rule and schema fields.
@@ -116,5 +118,37 @@ missing <- setdiff(c(rt$Statistic, "Diagnostic accuracy (sensitivity and specifi
 if (length(missing)) stop("Korean entries missing: ", paste(missing, collapse = " | "))
 pats <- vapply(ko$patterns, function(p) p[[1]], character(1))
 stopifnot(any(vapply(pats, function(p) grepl(p, joint$deeks_note), logical(1))))
+# 7. GRADE-DTA: two ratings (sensitivity, specificity) per analysis, a start
+# of High for one-gate accuracy studies and Low for case-control designs,
+# and a summary of findings per 1,000 tested at the median prevalence.
+st_list <- lapply(seq_len(nrow(studies)), function(i) as.list(studies[i, ]))
+x <- list(plan = list(group = "g", role = "PRIMARY", outcome = "Test A for condition X", timepoint = "Single visit",
+  design = "Cross-sectional", report_ids = list("S1")),
+  result = list(dta = list(joint = joint, components = lapply(seq_len(nrow(summary)), function(i) as.list(summary[i, ]))),
+    study_effects = st_list))
+rows <- web_pc_dta_rows("V1", x)
+prev <- (d$tp + d$fn) / (d$tp + d$fn + d$tn + d$fp)
+stopifnot(length(rows) == 2L, identical(vapply(rows, `[[`, "", "component"), c("sensitivity", "specificity")),
+  all(vapply(rows, `[[`, "", "start") == "High"), close(rows[[1]]$pooled_effect, joint$sensitivity),
+  close(rows[[2]]$pooled_effect, joint$specificity), close(rows[[1]]$prevalence$median, median(prev)),
+  close(rows[[1]]$prevalence$min, min(prev)), identical(web_grade_key(rows[[2]]), "V1#specificity"),
+  identical(web_grade_key(list(analysis_version = "V2")), "V2"))
+x$plan$design <- "Case-control"
+stopifnot(identical(web_pc_dta_rows("V1", x)[[1]]$start, "Low"))
+sof <- web_dta_sof(joint, 0.25)
+stopifnot(identical(sof$per_1000, c(round(250 * joint$sensitivity), round(250 * (1 - joint$sensitivity)),
+  round(750 * joint$specificity), round(750 * (1 - joint$specificity)))),
+  identical(sof$lower[[2]], round(250 * (1 - joint$sensitivity_upper))),
+  identical(sof$upper[[4]], round(750 * (1 - joint$specificity_lower))),
+  inherits(tryCatch(web_dta_sof(joint, 1.2), error = identity), "error"))
+html <- as.character(srma_pc_dta_sof(rows[[1]], NULL, 1L))
+stopifnot(grepl("Summary of findings", html), grepl(sprintf("%.1f%%", 100 * median(prev)), html, fixed = TRUE))
+# QUADAS-2 judgement vocabulary in the evidence step.
+stopifnot(identical(web_b2_rob_vocabulary("QUADAS-2 (2011)"), c("Low", "High", "Unclear")),
+  identical(web_b2_rob_vocabulary("Hoy prevalence (2012)"), c("Low", "Moderate", "High")))
+missing <- setdiff(c("Summary of findings", "True positives", "False positives", "Unclear",
+  "Prevalence for the summary of findings (%)"), names(ko$exact))
+if (length(missing)) stop("Korean entries missing: ", paste(missing, collapse = " | "))
+
 cat(sprintf("dta_web: PASS (adapter contract on R/27 -> R/33; sens %s, spec %s)\n",
   pct(joint$sensitivity), pct(joint$specificity)))

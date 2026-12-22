@@ -3138,7 +3138,18 @@
 "Reitsma bivariate normal-approximation model (uncorrelated random effects)": "Reitsma 이변량 정규근사 모형(상관없는 무작위효과)",
 "Every study needs all four 2x2 counts (TP, FP, FN, TN).": "모든 연구에 2x2 표의 네 값(TP, FP, FN, TN)이 필요합니다.",
 "2x2 counts must be whole numbers of people (0 or more).": "2x2 표의 값은 0 이상의 정수(사람 수)여야 합니다.",
-"Every study needs people with and people without the condition.": "모든 연구에 질환이 있는 사람과 없는 사람이 모두 있어야 합니다."
+"Every study needs people with and people without the condition.": "모든 연구에 질환이 있는 사람과 없는 사람이 모두 있어야 합니다.",
+"Unclear": "불명확",
+"For diagnostic accuracy: judge indirectness from the QUADAS-2 applicability concerns, and inconsistency from the prediction interval and tau² (not I²).": "진단 정확도에서는 비직접성을 QUADAS-2 적용성 우려로, 비일관성을 예측구간과 tau²로 판단합니다(I²는 쓰지 않음).",
+"Diagnostic accuracy is rated twice, for sensitivity and for specificity. Accuracy studies that enrol one group of people suspected of the condition start High; case-control (two-gate) designs start Low.": "진단 정확도는 민감도와 특이도를 각각 평가합니다. 질환이 의심되는 한 집단을 모집한 정확도 연구는 높음에서 시작하고, 환자-대조군(two-gate) 설계는 낮음에서 시작합니다.",
+"Summary of findings": "결과 요약표",
+"True positives": "진양성",
+"False negatives": "위음성",
+"True negatives": "진음성",
+"False positives": "위양성",
+"Prevalence for the summary of findings (%)": "결과 요약표에 쓸 유병률(%)",
+"A diagnostic accuracy rating is for sensitivity or specificity.": "진단 정확도 평가는 민감도 또는 특이도에 대한 것이어야 합니다.",
+"Give the prevalence as a proportion between 0 and 1.": "유병률을 0과 1 사이의 비율로 입력하세요."
 },
 "patterns": [
 [
@@ -3320,6 +3331,22 @@
 [
 "Sensitivity (.+) \\(with condition n=(.+)\\); specificity (.+) \\(without condition n=(.+)\\)",
 "민감도 $1 (질환 있음 n=$2); 특이도 $3 (질환 없음 n=$4)"
+],
+[
+"Per 1,000 tested, prevalence (.+)",
+"검사 1,000명당, 유병률 $1"
+],
+[
+"Lowest prevalence (.+)",
+"가장 낮은 유병률 $1"
+],
+[
+"Highest prevalence (.+)",
+"가장 높은 유병률 $1"
+],
+[
+"Default: the median prevalence of the included studies \\((.+)\\)\\. True positives and false negatives take the certainty of sensitivity; true negatives and false positives that of specificity\\.",
+"기본값: 포함 연구 유병률의 중앙값($1). 진양성과 위음성은 민감도의 확실성을, 진음성과 위양성은 특이도의 확실성을 따릅니다."
 ]
 ],
 "fragments": {

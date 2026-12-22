@@ -65,10 +65,15 @@ web_pc_server <- function(input, output, session, request, safe, notice, refresh
   output$pc_grade_ui <- shiny::renderUI({
     v <- view(); if (is.null(v) || !length(v$analyses)) return(NULL)
     prior <- if (is.list(v$certainty)) stats::setNames(v$certainty$entries,
-      vapply(v$certainty$entries, function(e) as.character(e$analysis_version), character(1))) else list()
+      vapply(v$certainty$entries, web_grade_key, character(1))) else list()
     cards <- lapply(seq_along(v$analyses), function(i) {
-      a <- v$analyses[[i]]; p <- prior[[a$analysis_version]]
-      est <- if (identical(as.character(a$effect_measure), "PROP"))
+      a <- v$analyses[[i]]; p <- prior[[web_grade_key(a)]]
+      dta <- nzchar(as.character(a$component %||b2% ""))
+      est <- if (dta)
+        sprintf("pooled %s %.1f%% (95%% CI %.1f-%.1f%%), 95%% prediction interval %.1f-%.1f%%, tau\u00b2 %.2f (logit scale), %s studies",
+          a$component, 100 * as.numeric(a$pooled_effect), 100 * as.numeric(a$lower_ci), 100 * as.numeric(a$upper_ci),
+          100 * as.numeric(a$prediction_lower), 100 * as.numeric(a$prediction_upper), as.numeric(a$tau2), a$studies)
+      else if (identical(as.character(a$effect_measure), "PROP"))
         sprintf("pooled proportion %.1f%% (95%% CI %.1f-%.1f%%), I2 %.0f%%, %s studies",
           100 * as.numeric(a$pooled_effect), 100 * as.numeric(a$lower_ci), 100 * as.numeric(a$upper_ci),
           as.numeric(a$i2), a$studies)
@@ -85,8 +90,12 @@ web_pc_server <- function(input, output, session, request, safe, notice, refresh
       else sprintf("%s %.2f (95%% CI %.2f-%.2f), I2 %.0f%%, %s studies", a$effect_measure,
         as.numeric(a$pooled_effect), as.numeric(a$lower_ci), as.numeric(a$upper_ci), as.numeric(a$i2), a$studies)
       shiny::div(style = "border:1px solid #e2e8f0;border-radius:7px;padding:10px;margin:8px 0;",
-        shiny::strong(paste0(a$outcome, " (", a$role, ")")), shiny::tags$small(paste0(" - ", est, "; start: ", a$start)),
+        shiny::strong(paste0(a$outcome, if (dta) paste0(" \u2014 ", srma_pc_component_label(a$component)) else "",
+          " (", a$role, ")")), shiny::tags$small(paste0(" - ", est, "; start: ", a$start)),
         if (!is.null(p)) shiny::tags$small(style = "display:block;color:#166534;", paste("Approved certainty:", p$certainty)),
+        if (dta) shiny::tags$small(style = "display:block;color:#475569;",
+          "For diagnostic accuracy: judge indirectness from the QUADAS-2 applicability concerns, and inconsistency from the prediction interval and tau\u00b2 (not I\u00b2)."),
+        if (dta && identical(a$component, "sensitivity")) srma_pc_dta_sof(a, p, i),
         lapply(names(domain_label), function(k) shiny::fluidRow(
           shiny::column(3, shiny::selectInput(paste0("pc_g_", i, "_", k), domain_label[[k]],
             c("No downgrade" = "0", "Downgrade 1" = "1", "Downgrade 2" = "2"),
@@ -97,6 +106,8 @@ web_pc_server <- function(input, output, session, request, safe, notice, refresh
     shiny::div(style = "border:1px solid #e2e8f0;border-radius:8px;padding:14px;margin:12px 0;",
       shiny::h4("2. Certainty of evidence (GRADE)"),
       shiny::p("Start: High for randomized trials and for pooled one-group estimates (prevalence, mean, incidence rate, correlation), Low for other observational evidence. The certainty is calculated from the downgrades; give a reason for each downgrade."),
+      if (any(vapply(v$analyses, function(a) nzchar(as.character(a$component %||b2% "")), logical(1))))
+        shiny::p("Diagnostic accuracy is rated twice, for sensitivity and for specificity. Accuracy studies that enrol one group of people suspected of the condition start High; case-control (two-gate) designs start Low."),
       cards,
       shiny::textAreaInput("pc_grade_rationale", "Assessment note (who assessed, sources used)", rows = 2, width = "100%"),
       shiny::actionButton("pc_grade_save", "Approve certainty assessment", class = "btn-primary"))
@@ -105,12 +116,56 @@ web_pc_server <- function(input, output, session, request, safe, notice, refresh
     v <- view(); shiny::req(v, length(v$analyses))
     entries <- lapply(seq_along(v$analyses), function(i) {
       a <- v$analyses[[i]]
-      list(analysis_version = a$analysis_version, domains = stats::setNames(lapply(names(domain_label), function(k)
+      dta <- nzchar(as.character(a$component %||b2% ""))
+      # The summary-of-findings prevalence is entered once per analysis (on
+      # its sensitivity card) and applies to both ratings.
+      sof <- if (dta) {
+        j <- which(vapply(v$analyses, function(b) identical(b$analysis_version, a$analysis_version) &&
+          identical(as.character(b$component %||b2% ""), "sensitivity"), logical(1)))
+        z <- if (length(j)) input[[paste0("pc_prev_", j[[1L]])]] else NULL
+        med <- as.numeric(a$prevalence$median %||b2% NA)
+        # The box shows the median rounded to 0.1%; unchanged, the exact median is used.
+        if (is.null(z) || is.na(z) || (is.finite(med) && abs(as.numeric(z) - round(100 * med, 1)) < 1e-9)) NULL
+        else as.numeric(z) / 100
+      }
+      c(list(analysis_version = a$analysis_version), if (dta) list(component = a$component),
+        if (!is.null(sof)) list(sof_prevalence = sof),
+        list(domains = stats::setNames(lapply(names(domain_label), function(k)
         list(downgrade = as.integer(input[[paste0("pc_g_", i, "_", k)]] %||b2% "0"),
-          reason = as.character(input[[paste0("pc_r_", i, "_", k)]] %||b2% ""))), names(domain_label)))
+          reason = as.character(input[[paste0("pc_r_", i, "_", k)]] %||b2% ""))), names(domain_label))))
     })
     r <- safe(request("certainty_save", list(project_id = input$project, version_id = input$version,
       entries_json = as.character(jsonlite::toJSON(entries, auto_unbox = TRUE)), rationale = input$pc_grade_rationale)))
     if (!is.null(r)) { notice("Certainty assessment approved and recorded."); load() }
   })
+}
+
+srma_pc_component_label <- function(k) c(sensitivity = "sensitivity", specificity = "specificity")[[k]]
+
+# Summary of findings for a diagnostic accuracy analysis (Cochrane DTA
+# layout): per 1,000 people tested at the median prevalence of the included
+# studies, and at the lowest and highest. The researcher may set another
+# prevalence; it is saved with the certainty assessment.
+srma_pc_dta_sof <- function(a, p, i) {
+  prev <- a$prevalence
+  if (!is.list(prev) || !is.finite(as.numeric(prev$median %||b2% NA))) return(NULL)
+  chosen <- suppressWarnings(as.numeric(p$sof_prevalence %||b2% NA))
+  if (!is.finite(chosen)) chosen <- as.numeric(prev$median)
+  pct <- function(x) sprintf("%.1f%%", 100 * x)
+  cell <- function(t, r) paste0(t$per_1000[[r]], " (", t$lower[[r]], " to ", t$upper[[r]], ")")
+  at <- list(chosen, as.numeric(prev$min), as.numeric(prev$max))
+  tabs <- lapply(at, function(z) web_dta_sof(a$joint, z))
+  head <- c("Result", paste0("Per 1,000 tested, prevalence ", pct(chosen)),
+    paste0("Lowest prevalence ", pct(at[[2]])), paste0("Highest prevalence ", pct(at[[3]])))
+  rows <- lapply(seq_len(4), function(r) shiny::tags$tr(shiny::tags$td(tabs[[1]]$result[[r]]),
+    lapply(tabs, function(t) shiny::tags$td(cell(t, r)))))
+  shiny::div(style = "margin:8px 0;",
+    shiny::strong("Summary of findings"),
+    shiny::tags$table(class = "table table-sm", style = "margin:4px 0;",
+      shiny::tags$thead(shiny::tags$tr(lapply(head, shiny::tags$th))), shiny::tags$tbody(rows)),
+    shiny::numericInput(paste0("pc_prev_", i), "Prevalence for the summary of findings (%)",
+      value = round(100 * chosen, 1), min = 0.1, max = 99.9, step = 0.1),
+    shiny::tags$small(style = "display:block;color:#475569;",
+      paste0("Default: the median prevalence of the included studies (", pct(as.numeric(prev$median)),
+        "). True positives and false negatives take the certainty of sensitivity; true negatives and false positives that of specificity.")))
 }

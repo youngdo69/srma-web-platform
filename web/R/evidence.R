@@ -1963,7 +1963,10 @@ web_b2_rob_vocabulary <- function(tool)
     c("Low","Moderate","Serious","Critical","No information") else
   # Hoy 2012 prevalence tool: items Low/High, overall Low/Moderate/High.
   if(grepl("^Hoy",as.character(tool %||b2% ""),ignore.case=TRUE))
-    c("Low","Moderate","High") else c("Low","Some concerns","High")
+    c("Low","Moderate","High") else
+  # QUADAS-2: risk-of-bias and applicability domains Low/High/Unclear.
+  if(grepl("^QUADAS",as.character(tool %||b2% ""),ignore.case=TRUE))
+    c("Low","High","Unclear") else c("Low","Some concerns","High")
 web_b2_rob_ai_value <- function(rows,field) {
   v<-unique(trimws(as.character(unlist(lapply(rows,function(a)a[[field]] %||b2% ""),use.names=FALSE))))
   v<-v[!is.na(v) & nzchar(v)]

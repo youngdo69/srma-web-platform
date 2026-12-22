@@ -121,6 +121,13 @@ web_grade_compute <- function(start, downgrades) {
   web_grade_levels[min(length(web_grade_levels), s + sum(downgrades))]
 }
 
+# One GRADE row per analysis; a diagnostic accuracy analysis has two
+# (sensitivity and specificity, GRADE-DTA).
+web_grade_key <- function(e) {
+  k <- web_pc_one(e$component)
+  paste0(web_pc_one(e$analysis_version), if (nzchar(k)) paste0("#", k) else "")
+}
+
 web_grade_validate_entry <- function(e) {
   web_assert(is.list(e) && nzchar(web_pc_one(e$analysis_version)) && nzchar(web_pc_one(e$outcome)),
     "Each GRADE row needs its approved analysis and outcome.", "VALIDATION_FAILED")
@@ -156,7 +163,11 @@ web_certainty_record <- function(con, settings, actor, project_id, evidence_vers
       "GRADE rows must refer to approved analyses of this evidence version.", "VALIDATION_FAILED")
   }
   ids <- vapply(entries, function(e) web_pc_one(e$analysis_version), character(1))
-  web_assert(!anyDuplicated(ids), "Rate each analysis once.", "VALIDATION_FAILED")
+  keys <- vapply(entries, web_grade_key, character(1))
+  web_assert(!anyDuplicated(keys), "Rate each analysis once.", "VALIDATION_FAILED")
+  for (e in entries) if (nzchar(web_pc_one(e$component)))
+    web_assert(web_pc_one(e$component) %in% c("sensitivity", "specificity"),
+      "A diagnostic accuracy rating is for sensitivity or specificity.", "VALIDATION_FAILED")
   json <- as.character(jsonlite::toJSON(list(framework = "GRADE", entries = entries),
     auto_unbox = TRUE, null = "null", digits = NA))
   id <- web_id()
@@ -166,7 +177,7 @@ web_certainty_record <- function(con, settings, actor, project_id, evidence_vers
       i = id, p = project_id, e = evidence_version, j = json,
       h = digest::digest(json, algo = "sha256", serialize = FALSE), r = rationale, a = actor, now = web_now())
     web_audit(con, project, "CERTAINTY_ASSESSMENT_APPROVED", id, actor,
-      list(evidence_version = evidence_version, analyses = as.list(ids)))
+      list(evidence_version = evidence_version, analyses = as.list(unique(ids))))
   })
   list(id = id, project_id = project_id, version_id = evidence_version)
 }
@@ -202,10 +213,12 @@ web_pc_view <- function(con, settings, actor, project_id, version_id) {
   a <- web_query(con, paste("SELECT a.version_id FROM analysis_versions a JOIN project_versions v ON v.id=a.version_id",
     "WHERE a.project_id=?p AND a.evidence_version_id=?e AND a.stage='APPROVED' ORDER BY v.version"),
     p = project_id, e = version_id)
-  rows <- lapply(a$version_id, function(v) {
+  rows <- do.call(c, lapply(a$version_id, function(v) {
     x <- web_c1_context(con, settings, actor, project_id, v)$packet
     s <- x$result$summary
-    list(analysis_version = v, group = x$plan$group, role = x$plan$role, outcome = x$plan$outcome,
+    if (identical(as.character(s$effect_measure), "DTA") && is.list(x$result$dta))
+      return(web_pc_dta_rows(v, x))
+    list(list(analysis_version = v, group = x$plan$group, role = x$plan$role, outcome = x$plan$outcome,
       timepoint = x$plan$timepoint, design = x$plan$design, studies = s$studies,
       effect_measure = s$effect_measure, pooled_effect = s$pooled_effect, lower_ci = s$lower_ci,
       upper_ci = s$upper_ci, i2 = s$i2, report_ids = x$plan$report_ids,
@@ -215,9 +228,10 @@ web_pc_view <- function(con, settings, actor, project_id, version_id) {
       # observational studies; for comparative effects only randomized trials
       # start from High.
       start = if (as.character(s$effect_measure) %in% c("PROP", "MEAN", "IR", "COR") ||
-        grepl("RCT|random", x$plan$design, ignore.case = TRUE)) "High" else "Low")
-  })
-  key <- vapply(rows, function(r) paste(r$group, r$role, sep = "\r"), character(1))
+        grepl("RCT|random", x$plan$design, ignore.case = TRUE)) "High" else "Low"))
+  }))
+  if (is.null(rows)) rows <- list()
+  key <- vapply(rows, function(r) paste(r$group, r$role, web_pc_one(r$component), sep = "\r"), character(1))
   rows <- rows[!duplicated(key, fromLast = TRUE)]
   list(protocol = eff$protocol, origin = eff$origin, amendment = eff$amendment,
     analyses = rows, certainty = web_certainty_latest(con, project_id, version_id))
@@ -257,14 +271,81 @@ web_pc_certainty_save <- function(con, settings, actor, project_id, version_id, 
   web_assert(is.list(entries) && length(entries) > 0L, "No certainty ratings were submitted.", "VALIDATION_FAILED")
   version_id <- web_pc_evidence_version(con, project_id, version_id)
   view <- web_pc_view(con, settings, actor, project_id, version_id)
-  known <- stats::setNames(view$analyses, vapply(view$analyses, `[[`, character(1), "analysis_version"))
+  known <- stats::setNames(view$analyses, vapply(view$analyses, web_grade_key, character(1)))
   entries <- lapply(entries, function(e) {
-    r <- known[[web_pc_one(e$analysis_version)]]
+    r <- known[[web_grade_key(e)]]
     web_assert(!is.null(r), "A rated analysis is not an approved analysis of this version.", "VALIDATION_FAILED")
     down <- vapply(web_grade_domains, function(k) as.integer(e$domains[[k]]$downgrade %||b2% 0L), integer(1))
     e$outcome <- r$outcome; e$start <- r$start; e$design <- r$design; e$studies <- r$studies
+    if (nzchar(web_pc_one(r$component))) {
+      e$component <- r$component
+      # Summary of findings: the median prevalence of the included studies
+      # unless the researcher gives another (a proportion between 0 and 1).
+      p <- suppressWarnings(as.numeric(web_pc_one(e$sof_prevalence)))
+      if (length(p) != 1L || is.na(p)) p <- r$prevalence$median
+      web_assert(is.finite(p) && p > 0 && p < 1, "Give the prevalence as a proportion between 0 and 1.",
+        "VALIDATION_FAILED")
+      e$sof_prevalence <- p
+      e$sof_prevalence_source <- if (isTRUE(all.equal(p, r$prevalence$median))) "MEDIAN_OF_INCLUDED_STUDIES" else "RESEARCHER"
+    }
     e$certainty <- web_grade_compute(r$start, down)   # computed, never typed
     e
   })
   web_certainty_record(con, settings, actor, project_id, version_id, entries, rationale)
+}
+
+# ---------------------------------------------------------- GRADE-DTA --
+# A diagnostic accuracy analysis is rated twice (Schunemann et al., GRADE
+# guidelines 21, 2020): sensitivity (true positives and false negatives) and
+# specificity (true negatives and false positives). Accuracy studies of a
+# cross-sectional or cohort design start at High; indirectness covers the
+# QUADAS-2 applicability concerns; inconsistency is judged from the
+# prediction intervals and between-study variances, not I-squared.
+web_pc_dta_prevalence <- function(x) {
+  prev <- vapply(x$result$study_effects %||b2% list(), function(r) {
+    d <- suppressWarnings(as.numeric(r$diseased_n)); n <- suppressWarnings(as.numeric(r$non_diseased_n))
+    if (length(d) == 1L && length(n) == 1L && is.finite(d) && is.finite(n) && d + n > 0) d / (d + n) else NA_real_
+  }, numeric(1))
+  prev <- prev[is.finite(prev)]
+  if (!length(prev)) return(list(median = NA_real_, min = NA_real_, max = NA_real_))
+  list(median = stats::median(prev), min = min(prev), max = max(prev))
+}
+
+web_pc_dta_rows <- function(v, x) {
+  j <- x$result$dta$joint
+  comps <- x$result$dta$components
+  prev <- web_pc_dta_prevalence(x)
+  case_control <- grepl("case.?control", as.character(x$plan$design %||b2% ""), ignore.case = TRUE)
+  lapply(c("sensitivity", "specificity"), function(k) {
+    cmp <- Filter(function(z) identical(as.character(z$dta_component), k), comps)[[1L]]
+    list(analysis_version = v, component = k, group = x$plan$group, role = x$plan$role,
+      outcome = x$plan$outcome, timepoint = x$plan$timepoint, design = x$plan$design,
+      studies = j$studies, effect_measure = if (k == "sensitivity") "SENS" else "SPEC",
+      pooled_effect = cmp$pooled_effect, lower_ci = cmp$lower_ci, upper_ci = cmp$upper_ci,
+      prediction_lower = cmp$prediction_lower, prediction_upper = cmp$prediction_upper,
+      tau2 = cmp$tau2, i2 = NA_real_, report_ids = x$plan$report_ids, effect_unit = "Proportion",
+      prevalence = prev, joint = j,
+      # Two-gate (case-control) accuracy designs start lower (GRADE-DTA).
+      start = if (case_control) "Low" else "High")
+  })
+}
+
+# Summary of findings per 1,000 people tested, at one prevalence. TP and FN
+# follow sensitivity, TN and FP specificity; each range is from the 95% CI.
+web_dta_sof <- function(joint, prevalence) {
+  n <- function(k) suppressWarnings(as.numeric(joint[[k]] %||b2% NA))
+  p <- as.numeric(prevalence)
+  web_assert(length(p) == 1L && is.finite(p) && p > 0 && p < 1, "Give the prevalence as a proportion between 0 and 1.",
+    "VALIDATION_FAILED")
+  with_cond <- 1000 * p; without <- 1000 * (1 - p)
+  se <- c(n("sensitivity"), n("sensitivity_lower"), n("sensitivity_upper"))
+  sp <- c(n("specificity"), n("specificity_lower"), n("specificity_upper"))
+  r <- function(v) round(v)
+  data.frame(
+    result = c("True positives", "False negatives", "True negatives", "False positives"),
+    component = c("sensitivity", "sensitivity", "specificity", "specificity"),
+    per_1000 = c(r(with_cond * se[1]), r(with_cond * (1 - se[1])), r(without * sp[1]), r(without * (1 - sp[1]))),
+    lower = c(r(with_cond * se[2]), r(with_cond * (1 - se[3])), r(without * sp[2]), r(without * (1 - sp[3]))),
+    upper = c(r(with_cond * se[3]), r(with_cond * (1 - se[2])), r(without * sp[3]), r(without * (1 - sp[2]))),
+    stringsAsFactors = FALSE)
 }

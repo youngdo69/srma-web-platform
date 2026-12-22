@@ -2,7 +2,7 @@
 # recorded responses: AI screening, full-text eligibility, AI extraction of 2x2
 # counts or reported sensitivity/specificity, PDF result discovery,
 # harmonisation to the DTA measure, independent verification, R/26 settling
-# the 2x2 tables (one reported, one rebuilt from percentages).
+# the 2x2 tables (one reported, one rebuilt from percentages), AI QUADAS-2 risk of bias.
 #
 #   Test-SRMA-NMA.ps1 -Tests b2_ai_replay_dta                     replay (no network, no cost)
 #   Test-SRMA-NMA.ps1 -Tests "b2_ai_replay_dta --live"            live AI check (paid)
@@ -90,7 +90,11 @@ step("finalize_screening")
 edit<-function(table,i,values,who=actor){x<-context();v<<-web_b2_edit(con,s,who,v$project_id,v$version_id,table,x$tables[[table]][[i]]$.row_id,values)}
 pdf_of<-c(SCR_000001="SYN_D.pdf",SCR_000002="SYN_E.pdf",SCR_000003="SYN_F.pdf")
 study_of<-c(SCR_000001="Testwell 2021",SCR_000002="Samplewood 2022",SCR_000003="Fakeham 2020")
-x<-context();rows<-x$tables$Author_Final_Review;stopifnot(length(rows)==3L)
+# SYN_F (no reference standard) may already be excluded at title/abstract
+# when the AI and the human disagree; the two accuracy studies always go on.
+x<-context();rows<-x$tables$Author_Final_Review
+fulltext<-vapply(rows,function(r)as.character(r$screening_id),character(1))
+stopifnot(all(c("SCR_000001","SCR_000002") %in% fulltext),all(fulltext %in% names(pdf_of)))
 for(i in seq_along(rows)){id<-rows[[i]]$screening_id;p<-file.path(upload_root,paste0(id,".pdf"));file.copy(file.path(fixture,"pdfs",pdf_of[[id]]),p,overwrite=TRUE)
  x<-context();v<-web_b2_upload(con,s,actor,v$project_id,v$version_id,x$tables$Author_Final_Review[[i]]$.row_id,
   data.frame(name=paste0(id,".pdf"),datapath=p,size=file.info(p)$size),upload_root)}
@@ -101,7 +105,8 @@ ai_decision<-setNames(vapply(ai,function(r)as.character(r$agent_decision),charac
 print(ai_decision)
 # SYN_F has no reference standard. (The synthetic PDFs say they are test
 # documents, so the AI may exclude the others too; the human decides below.)
-stopifnot(setequal(names(ai_decision),names(pdf_of)),identical(ai_decision[["SCR_000003"]],"Exclude"))
+stopifnot(setequal(names(ai_decision),fulltext),
+  !"SCR_000003" %in% fulltext||identical(ai_decision[["SCR_000003"]],"Exclude"))
 x<-context();rows<-x$tables$Author_Final_Review
 for(i in seq_along(rows)){id<-rows[[i]]$screening_id;inc<-id!="SCR_000003"
  edit("Author_Final_Review",i,list(author_final_decision=if(inc)"Include" else "Exclude",
@@ -193,8 +198,21 @@ stopifnot(identical(rd$meta_input_type,rep("raw_diagnostic_2x2",2L)),
   identical(rd$dta_table_source,c("reported","rebuilt_from_sensitivity_specificity")),
   all(rd$final_effect_measure=="DTA"))
 
-# Risk of bias (QUADAS-2) for diagnostic accuracy studies is added in phase 4
-# of docs/DTA_IMPLEMENTATION_PLAN.md; this test then continues through it.
+# ---- risk of bias: AI QUADAS-2 proposals accepted by the researcher ---------
+step("prepare_risk_of_bias")
+x<-context();ov<-x$tables$Overall_Review %||b2% list()
+stopifnot(length(ov)==2L,all(vapply(ov,function(r)identical(as.character(r$rob_tool),"QUADAS-2 (2011)"),logical(1))))
+step("recommend_risk_of_bias")
+x<-context();ai<-x$tables$AI_Risk_of_Bias %||b2% list()
+ai_dom<-vapply(ai,function(r)as.character(r$domain_id %||b2% ""),character(1))
+ai_j<-vapply(ai,function(r)as.character(r$provisional_domain_judgement %||b2% ""),character(1))
+print(table(ai_dom,ai_j))
+stopifnot(setequal(unique(ai_dom),c(paste0("D",1:4),paste0("A",1:3))),all(ai_j %in% c("Low","High","Unclear")))
+v<-web_b2_edit(con,s,actor,v$project_id,v$version_id,"__ROB_ACCEPT_AI__","__ALL_PENDING__",list(confirm="yes"))
+step("finalize_evidence");stopifnot(identical(context()$stage,"READY"))
+x<-context()
+stopifnot(all(vapply(x$tables$Overall_Review,function(r)as.character(r$author_final_overall_judgement %||b2% "") %in%
+  c("Low","High","Unclear"),logical(1))))
 unmatched<-file.path(recordings,"unmatched")
 stopifnot(!dir.exists(unmatched)||!length(list.files(unmatched)))
 if(live){u<-lapply(list.files(file.path(recordings,"responses"),full.names=TRUE),function(f)
@@ -202,6 +220,6 @@ if(live){u<-lapply(list.files(file.path(recordings,"responses"),full.names=TRUE)
  cat("Live AI check: ",length(u)," calls, ",sum(vapply(u,function(z)z$input_tokens,numeric(1)))," input and ",
   sum(vapply(u,function(z)z$output_tokens,numeric(1)))," output tokens; recordings in ",recordings,"\n",sep="")}
 cat("PASS: DTA evidence stages with",if(live)"live" else "replayed","AI responses: AI screening, AI full-text eligibility,",
-  "AI 2x2 extraction, PDF result discovery, DTA harmonisation, verification, R/26 2x2 tables\n")
+  "AI 2x2 extraction, PDF result discovery, DTA harmonisation, verification, R/26 2x2 tables, AI QUADAS-2\n")
 web_science_settings<-original_science
 DBI::dbDisconnect(con)
