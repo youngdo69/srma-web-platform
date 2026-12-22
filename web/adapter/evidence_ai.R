@@ -97,7 +97,8 @@ web_b2_design_response <- function(engine,group) {
   curl::handle_setopt(h,postfields=json,timeout=180L,connecttimeout=20L)
   curl::handle_setheaders(h,Authorization=paste("Bearer",key),
     `Content-Type`="application/json")
-  result<-tryCatch(curl::curl_fetch_memory("https://api.openai.com/v1/responses",handle=h),
+  e<-new.env();sys.source(file.path("R","utils","ai_endpoint_utils.R"),envir=e)
+  result<-tryCatch(curl::curl_fetch_memory(paste0(e$srma_ai_base_url(),"/responses"),handle=h),
     error=function(e)web_error("PROVIDER_UNAVAILABLE", "Supplementary AI provider request failed; no source decisions were changed."))
   web_assert(result$status_code>=200L && result$status_code<300L,
     paste("Supplementary AI provider returned HTTP status",result$status_code,

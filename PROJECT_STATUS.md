@@ -1,3 +1,32 @@
+# TABLE2 / AI-REPLAY — Analysed groups in Table 2; AI-response replay test — 2026-12-22
+
+**Scope.** Branches `fix/table2-groups` (from main bc338ac) and
+`feature/ai-replay` (on top of it).
+- Table 2 lists only the study groups whose results were analysed. AI
+  extraction (R/25, prompt v4) gives each outcome row `source_group_index`
+  (position in the study's groups; "1;2" for a comparison; empty for the
+  whole sample) and keeps its n. The Web writes the analysed groups for R/34;
+  a study is filtered only when all its analysed rows have a valid index,
+  otherwise every group is shown as before. Checked on a copy of the COR
+  pilot (8 groups -> the 2 healthy-control groups, with a Group column) and
+  by live R/25 on the 2 pilot PDFs (6 rows, all with correct group and n).
+- AI-response replay test `b2_ai_replay` (free): a local server
+  (`web/tests/ai_replay_server.R`) answers the OpenAI calls from recorded
+  responses in `web/tests/fixtures/ai_replay/` (3 synthetic PDFs, 4 RIS
+  records). It runs the B2 flow from upload to READY: AI screening, Human
+  Reviewer 2 Excel, AI eligibility, AI extraction with group links, PDF
+  result discovery, harmonisation, independent verification, AI risk of
+  bias. All AI endpoints go through `R/utils/ai_endpoint_utils.R`; the
+  replay URL is honoured only as `http://127.0.0.1:<port>/v1`.
+- Paid live AI check (developer only, not in the researcher UI):
+  `Test-SRMA-NMA.ps1 -Tests "b2_ai_replay --live"` sends every request to
+  OpenAI (13 calls, about 14k input / 9k output tokens) and prints the token
+  sums; `--live --update` also replaces the recordings. Live runs tolerate
+  extra AI rows but require every PDF result with its own group and n.
+  Passed on 2026-12-22.
+- Existing projects: snapshots have no saved extraction schema, so a new
+  extraction picks up the `source_group_index` field.
+
 # CLEANUP — Known defects and failing tests — 2026-12-22
 
 **Scope.** Branch `fix/cleanup` (from main b7c8684, after COR was merged as
@@ -21,10 +50,8 @@ the tests that also failed on main. No paid AI.
   an AI-provider test seam (not built).
 - A correlation bound inside (-1, 1) that rounds to 1 gets more decimals
   (0.9999) or ">0.9999" in the manuscript, Table 3 and the results page.
-- Not fixed (design change): Table 2 lists every extracted group of a
-  study, also groups not analysed. Outcome rows do not record which group
-  they come from, so the analysed group cannot be picked without guessing.
-  Needs a group link in AI extraction and verification.
+- Table 2 listed every extracted group of a study (fixed later, see
+  TABLE2 / AI-REPLAY).
 - Not addressed: older tests outside the standard set (a full run on
   2026-12-22 had 38 failures, e.g. operator-acceptance scripts that need
   arguments, PostgreSQL, Word packages in the app runtime, older UI flows).

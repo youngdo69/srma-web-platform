@@ -1,0 +1,52 @@
+project:
+  id: review-49619cd3e913
+  title: 'Correlation Between Salivary and Serum or Plasma Ferritin Concentrations:
+    A Systematic Review and Meta-analysis'
+  short_name: review-49619cd3e913
+search:
+  concepts:
+  - concept_id: index_test
+    label: Ferritin
+    role: Biomarker measured in saliva and serum or plasma
+    required: yes
+    free_text_terms:
+    - ferritin
+    - ferritins
+    abbreviations: []
+    spelling_variants: []
+    controlled_vocabulary:
+      pubmed_mesh_candidates: Ferritins
+      embase_emtree_candidates: ferritin
+  - concept_id: specimen
+    label: Saliva and salivary measurements
+    role: Biological specimen identifying the index measurement
+    required: yes
+    free_text_terms:
+    - saliva
+    - salivary
+    - oral fluid
+    - whole saliva
+    - salivary secretion
+    - salivary secretions
+    abbreviations: []
+    spelling_variants: oral-fluid
+    controlled_vocabulary:
+      pubmed_mesh_candidates:
+      - Saliva
+      - Salivary Glands
+      embase_emtree_candidates:
+      - saliva
+      - salivary gland
+  combination:
+    operator_between_concepts: AND
+    notes: The required search combines the ferritin biomarker concept with the saliva
+      specimen concept. Serum, plasma, observational-design, and correlation terms
+      are intentionally omitted as mandatory concepts to reduce the risk of missing
+      relevant records with incomplete titles, abstracts, or indexing.
+  outcome_terms_policy: Correlation and association terms are not mandatory search
+    concepts because reporting and indexing vary. Candidate records will be assessed
+    during screening for paired salivary and serum or plasma ferritin measurements
+    and eligible correlation data.
+validation:
+  known_relevant_ids: []
+  controlled_vocabulary_requires_verification: yes
