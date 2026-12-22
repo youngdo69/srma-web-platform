@@ -3532,6 +3532,10 @@ web_app <- function(settings) {
         return()
       }
 
+      # Save is on the last wizard step; take that step's inputs first, as
+      # Continue and Back do, so edits made there are not lost.
+      wizard_capture(wizard_step())
+
       required_values <- c(
         title = wizard_values$title,
         question = wizard_values$question,
