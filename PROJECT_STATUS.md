@@ -1,3 +1,21 @@
+# DTA — Diagnostic test accuracy meta-analysis — 2026-12-22
+
+**Scope.** Branch `feature/dta` (from main 5f354ac). One index test against
+one reference standard at one threshold per analysis; Reitsma bivariate
+model; QUADAS-2; PRISMA-DTA; GRADE-DTA for sensitivity and specificity.
+- Methods standard: Cochrane DTA Handbook 2.0 (2023), PRISMA-DTA (2018).
+- Benchmark (PM approved): Vera-Ponce 2026, Prev Chronic Dis 23:E83
+  (public domain), ADA diabetes risk test. Notes, 2x2 data and the
+  reproduction script are in `local-data\dta-pilot-pdfs` (BENCHMARK.md).
+  metafor rma.mv (logit sens/FPR, UN, REML) reproduces the paper:
+  diabetes k=7 sens 0.783 (0.626-0.886), spec 0.639 (0.511-0.750),
+  DOR 6.39 (4.54-9.00); prediabetes k=3 reduced model (rho 0) DOR 4.86
+  (2.40-9.87). No new R package needed.
+- Open PDFs: Woo 2017, Doddamani 2021, Abdelmoniem 2024, Scanlan 2018.
+  Poltavskiy 2016 and Gamston 2020 are author manuscripts (no PDF in the
+  PMC open-data bucket).
+- Next: engine design (how a two-estimate DTA result fits R/27-R/39).
+
 # TABLE2 / AI-REPLAY — Analysed groups in Table 2; AI-response replay test — 2026-12-22
 
 **Scope.** Branches `fix/table2-groups` (from main bc338ac) and
