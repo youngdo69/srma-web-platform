@@ -201,3 +201,27 @@ Done; test `dta_engine` (scientific runtime) passes.
 - The GLMM equals `glmer` fitted directly.
 - Regression: baseline, correlation/proportion/single-group engine and web, b2_e2e, nma_engine_binary, statistical_methods and manuscript_acceptance pass. c1_extended and c1_reconciliation fail as they did before this work (same errors in the 2026-12-22 full run).
 - Not yet: forest/SROC figures (phase 2); Web adapter support for two summary rows (phase 3).
+
+## 12. Phase 2 result (2026-12-22)
+
+Done; `dta_engine` extended and passing.
+- **Deeks' funnel-plot asymmetry test** (`dta_deeks`, in R/27's joint summary):
+  - Method: weighted regression of ln DOR on 1/sqrt(ESS), weighted by ESS, with 0.5 added to the cells of zero-cell studies.
+  - Run only when k >= 10; otherwise "not done" with the reason.
+  - The slope, SE and P value equal a hand calculation.
+- **Paired forest plot** (Cochrane DTA layout):
+  - Columns: TP, FP, FN, TN, then sensitivity and specificity with exact 95% CIs in two panels, and the summary diamond of the primary model.
+  - Markers: † for rebuilt tables and ‡ for completed ones, with footnotes.
+  - Saved as PDF and PNG.
+- **SROC plot:**
+  - Axis: specificity from 1 to 0, as in RevMan.
+  - Contents: study points sized by N, the summary point, the 95% confidence region and the 95% prediction region (chi-square with 2 df).
+  - The Rutter–Gatsonis curve (Harbord 2007) is drawn over the observed range of false-positive rates. It is omitted when a between-study variance is 0.
+  - The curve passes through the summary point (tested).
+- **R/28:** DTA pairs are recorded as NOT_APPLICABLE (no univariate leave-one-out or Baujat).
+- **R/28B:** one row per pair: Egger, funnel and meta-regression NOT_APPLICABLE, with the Deeks result in the message.
+- **R/33:**
+  - Keeps both rows (SENS, SPEC) in the publication summary and the R/27-R/33 contract.
+  - Copies the SROC plot (`R/27_CANONICAL_SROC`).
+  - Counts analysis groups, not rows.
+- **Regression:** baseline, correlation/proportion/single-group engines, statistical_methods, manuscript_acceptance, b2_e2e, format_num_trailing_point, r28b_group_dir and analysis_artifact_paths pass. c1_operator_acceptance fails as before this work (screening on-page edit policy).

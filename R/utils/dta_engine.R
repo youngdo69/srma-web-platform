@@ -272,7 +272,6 @@ dta_run_group <- function(data, labels, group_name, role, dataset_file, out_dir)
   rows <- dplyr::bind_rows(
     component("sensitivity", "SENS", p$sensitivity, primary$tau2[[1]]),
     component("specificity", "SPEC", p$specificity, primary$tau2[[2]]))
-  readr::write_csv(rows, file.path(out_dir, "meta_analysis_summary.csv"), na = "")
   num <- function(x, name) if (is.null(x)) NA_real_ else unname(x[[name]])
   joint <- tibble::tibble(
     analysis_group = group_name, meta_analysis_role = role, studies = k,
@@ -314,8 +313,21 @@ dta_run_group <- function(data, labels, group_name, role, dataset_file, out_dir)
       paste0("0.5 added to every cell of ", sa_fit$zero_cell_studies, " stud",
              if (sa_fit$zero_cell_studies == 1L) "y" else "ies", " with a zero cell") else NA_character_,
     dataset_file = dataset_file)
+  st <- dta_study_table(d)
+  deeks <- dta_deeks(d)
+  joint$deeks_status <- deeks$status
+  joint$deeks_slope <- deeks$slope
+  joint$deeks_p_value <- deeks$p_value
+  joint$deeks_note <- deeks$reason
+  forest <- dta_save_figure(function() dta_draw_forest(st, joint), file.path(out_dir, "forest_plot"),
+                            width = 11, height = max(3.8, 2.4 + 0.32 * nrow(st)))
+  joint$forest_plot <- forest
+  joint$sroc_plot <- dta_save_figure(function() dta_draw_sroc(st, joint), file.path(out_dir, "sroc_plot"),
+                                     width = 6.5, height = 6.5)
+  rows$forest_plot <- forest
+  readr::write_csv(rows, file.path(out_dir, "meta_analysis_summary.csv"), na = "")
   readr::write_csv(joint, file.path(out_dir, "dta_joint_summary.csv"), na = "")
-  readr::write_csv(dta_study_table(d), file.path(out_dir, "study_effects_used.csv"), na = "")
+  readr::write_csv(st, file.path(out_dir, "study_effects_used.csv"), na = "")
   utils::capture.output({
     cat("R/27 Diagnostic test accuracy model output\n\nAnalysis group: ", group_name,
         "\nPrimary model: ", dta_model_name(primary), "\n", sep = "")
@@ -327,4 +339,162 @@ dta_run_group <- function(data, labels, group_name, role, dataset_file, out_dir)
     if (isTRUE(sa_fit$ok)) print(sa_fit$model)
   }, file = file.path(out_dir, "model_output.txt"))
   rows
+}
+
+# ============================================================
+# Deeks' funnel-plot asymmetry test (Deeks, Macaskill and Irwig 2005)
+# ============================================================
+# Weighted regression of the log DOR on 1/sqrt(effective sample size),
+# ESS = 4 n1 n0 / (n1 + n0), weights ESS; 0.5 is added to every cell of a
+# study with a zero cell. The P value of the slope (t, k - 2 df) tests
+# asymmetry. Run only with 10 or more studies, as Cochrane advises.
+dta_deeks <- function(d, min_k = 10L) {
+  k <- nrow(d)
+  if (k < min_k) {
+    return(list(status = "NOT_DONE", k = k, slope = NA_real_, se = NA_real_, p_value = NA_real_,
+      reason = paste0("Fewer than ", min_k, " studies (k = ", k, "); Deeks' test was not done.")))
+  }
+  cc <- ifelse(d$tp == 0 | d$fp == 0 | d$fn == 0 | d$tn == 0, 0.5, 0)
+  tp <- d$tp + cc; fp <- d$fp + cc; fn <- d$fn + cc; tn <- d$tn + cc
+  n1 <- d$tp + d$fn; n0 <- d$fp + d$tn
+  ess <- 4 * n1 * n0 / (n1 + n0)
+  ldor <- log((tp * tn) / (fp * fn))
+  fit <- stats::lm(ldor ~ I(1 / sqrt(ess)), weights = ess)
+  co <- summary(fit)$coefficients
+  list(status = "DONE", k = k, slope = co[2, 1], se = co[2, 2], p_value = co[2, 4],
+       reason = NA_character_, ess = ess, ldor = ldor)
+}
+
+# ============================================================
+# Figures
+# ============================================================
+dta_pct <- function(x) sprintf("%.2f", x)
+
+dta_table_marks <- function(source) {
+  ifelse(source %in% "rebuilt_from_sensitivity_specificity", "†",
+    ifelse(source %in% "completed_from_group_sizes", "‡", ""))
+}
+
+# Paired forest plot (Cochrane DTA layout): study, TP, FP, FN, TN, then
+# sensitivity and specificity with exact 95% CIs, each in its own panel,
+# and the summary estimate of the primary model.
+dta_draw_forest <- function(st, joint) {
+  n <- nrow(st)
+  marks <- dta_table_marks(st$table_source)
+  rows <- rev(seq_len(n)) + 2
+  graphics::par(mar = c(4, 0.5, 2.5, 0.5), xpd = NA, family = "sans")
+  graphics::plot.new()
+  graphics::plot.window(xlim = c(0, 100), ylim = c(0.2, n + 3.6))
+  # Layout (0-100): study | TP FP FN TN | sensitivity text, panel | specificity text, panel.
+  cols <- c(study = 0, tp = 26, fp = 32, fn = 37, tn = 43, sens = 56, sp1 = 58, sp2 = 72,
+            spec = 85, pp1 = 87, pp2 = 100)
+  hdr <- n + 3.2
+  graphics::text(cols[["study"]], hdr, "Study", adj = 0, font = 2, cex = 0.8)
+  for (h in c("tp", "fp", "fn", "tn"))
+    graphics::text(cols[[h]], hdr, toupper(h), adj = 1, font = 2, cex = 0.8)
+  graphics::text((cols[["sens"]] - 10 + cols[["sp2"]]) / 2, hdr, "Sensitivity (95% CI)", font = 2, cex = 0.8)
+  graphics::text((cols[["spec"]] - 10 + cols[["pp2"]]) / 2, hdr, "Specificity (95% CI)", font = 2, cex = 0.8)
+  label <- paste0(st$study, marks)
+  graphics::text(cols[["study"]], rows, label, adj = 0, cex = 0.75)
+  for (h in c("tp", "fp", "fn", "tn"))
+    graphics::text(cols[[h]], rows, format(st[[h]], big.mark = ","), adj = 1, cex = 0.75)
+  ci <- function(e, l, u) paste0(dta_pct(e), " (", dta_pct(l), "–", dta_pct(u), ")")
+  graphics::text(cols[["sens"]] + 2, rows,
+    ci(st$sensitivity, st$sensitivity_lower, st$sensitivity_upper), adj = 1, cex = 0.7)
+  graphics::text(cols[["spec"]] + 2, rows,
+    ci(st$specificity, st$specificity_lower, st$specificity_upper), adj = 1, cex = 0.7)
+  panel <- function(x1, x2, est, lo, hi, pooled) {
+    sx <- function(v) x1 + (x2 - x1) * v
+    graphics::segments(sx(0), 1.4, sx(1), 1.4, col = "grey40")
+    for (t in c(0, 0.2, 0.4, 0.6, 0.8, 1)) {
+      graphics::segments(sx(t), 1.4, sx(t), 1.25, col = "grey40")
+      graphics::text(sx(t), 0.95, format(t), cex = 0.6)
+    }
+    graphics::segments(sx(lo), rows, sx(hi), rows, lwd = 1.2)
+    graphics::points(sx(est), rows, pch = 15, cex = 0.8)
+    graphics::segments(sx(pooled[["est"]]), 1.6, sx(pooled[["est"]]), n + 2.6,
+                       lty = 3, col = "grey30")
+    graphics::polygon(sx(c(pooled[["lower"]], pooled[["est"]], pooled[["upper"]], pooled[["est"]])),
+                      c(2, 2.25, 2, 1.75), col = "black", border = NA)
+  }
+  panel(cols[["sp1"]], cols[["sp2"]], st$sensitivity, st$sensitivity_lower, st$sensitivity_upper,
+        c(est = joint$sensitivity, lower = joint$sensitivity_lower, upper = joint$sensitivity_upper))
+  panel(cols[["pp1"]], cols[["pp2"]], st$specificity, st$specificity_lower, st$specificity_upper,
+        c(est = joint$specificity, lower = joint$specificity_lower, upper = joint$specificity_upper))
+  graphics::text(cols[["study"]], 2, "Summary (bivariate model)", adj = 0, font = 2, cex = 0.75)
+  graphics::text(cols[["sens"]] + 2, 2, ci(joint$sensitivity, joint$sensitivity_lower,
+    joint$sensitivity_upper), adj = 1, font = 2, cex = 0.7)
+  graphics::text(cols[["spec"]] + 2, 2, ci(joint$specificity, joint$specificity_lower,
+    joint$specificity_upper), adj = 1, font = 2, cex = 0.7)
+  notes <- c(
+    if (any(marks == "†")) "† 2x2 table rebuilt from the reported sensitivity, specificity and group sizes.",
+    if (any(marks == "‡")) "‡ A missing count taken as the group size minus the reported count.",
+    paste0("Study estimates with exact 95% CIs; summary: ", joint$model_name, "."))
+  graphics::mtext(notes, side = 1, line = seq(1.2, by = 0.9, length.out = length(notes)),
+                  adj = 0, cex = 0.6)
+}
+
+# Ellipse on the (logit sensitivity, logit specificity) scale, returned as
+# (false-positive rate, sensitivity).
+dta_ellipse <- function(mu, S, level = 0.95, n = 200) {
+  t <- seq(0, 2 * pi, length.out = n)
+  L <- tryCatch(t(chol(S)), error = function(e) NULL)
+  if (is.null(L)) return(NULL)
+  r <- sqrt(stats::qchisq(level, 2))
+  pts <- t(mu + r * L %*% rbind(cos(t), sin(t)))
+  data.frame(fpr = 1 - stats::plogis(pts[, 2]), sens = stats::plogis(pts[, 1]))
+}
+
+# Rutter-Gatsonis SROC curve from the bivariate parameters (Harbord et
+# al. 2007): logit(sens) = Lambda exp(-beta/2) - exp(-beta) logit(spec),
+# with beta = log(sigma_spec / sigma_sens). Needs both variances above 0.
+dta_sroc_curve <- function(joint, fpr) {
+  sa <- sqrt(joint$tau2_logit_sensitivity); sb <- sqrt(joint$tau2_logit_specificity)
+  if (!is.finite(sa) || !is.finite(sb) || sa < 1e-6 || sb < 1e-6) return(NULL)
+  beta <- log(sb / sa)
+  lambda <- sqrt(sb / sa) * joint$logit_sensitivity + sqrt(sa / sb) * joint$logit_specificity
+  spec <- 1 - fpr
+  data.frame(fpr = fpr, sens = stats::plogis(lambda * exp(-beta / 2) - exp(-beta) * stats::qlogis(spec)))
+}
+
+dta_draw_sroc <- function(st, joint) {
+  graphics::par(mar = c(4.5, 4.5, 1.5, 1), family = "sans")
+  graphics::plot(NA, xlim = c(0, 1), ylim = c(0, 1), xlab = "Specificity", ylab = "Sensitivity",
+                 xaxs = "i", yaxs = "i", axes = FALSE)
+  graphics::axis(1, at = seq(0, 1, 0.2), labels = format(1 - seq(0, 1, 0.2)))
+  graphics::axis(2, at = seq(0, 1, 0.2), las = 1)
+  graphics::box()
+  # x is the false-positive rate, labelled as specificity (1 at the left, as in RevMan).
+  xs <- function(fpr) fpr
+  mu <- c(joint$logit_sensitivity, joint$logit_specificity)
+  V <- matrix(c(joint$var_logit_sensitivity, joint$cov_logit, joint$cov_logit,
+                joint$var_logit_specificity), 2)
+  cv <- joint$rho * sqrt(joint$tau2_logit_sensitivity * joint$tau2_logit_specificity)
+  Sigma <- matrix(c(joint$tau2_logit_sensitivity, cv, cv, joint$tau2_logit_specificity), 2)
+  obs <- 1 - st$specificity
+  curve <- dta_sroc_curve(joint, seq(max(min(obs), 1e-4), min(max(obs), 1 - 1e-4), length.out = 200))
+  if (!is.null(curve)) graphics::lines(xs(curve$fpr), curve$sens, lwd = 1.5)
+  size <- sqrt((st$diseased_n + st$non_diseased_n) / max(st$diseased_n + st$non_diseased_n))
+  graphics::points(xs(obs), st$sensitivity, pch = 21, bg = "grey85", cex = 0.8 + 2.2 * size)
+  pred <- dta_ellipse(mu, V + Sigma)
+  conf <- dta_ellipse(mu, V)
+  if (!is.null(pred)) graphics::lines(xs(pred$fpr), pred$sens, lty = 2)
+  if (!is.null(conf)) graphics::lines(xs(conf$fpr), conf$sens, lty = 1)
+  graphics::points(xs(1 - joint$specificity), joint$sensitivity, pch = 19, cex = 1.4)
+  has_curve <- !is.null(curve)
+  graphics::legend("bottomright", bty = "n", cex = 0.75,
+    legend = c("Study (size by number of participants)", "Summary point", "95% confidence region",
+               "95% prediction region", if (has_curve) "SROC curve"),
+    pch = c(21, 19, NA, NA, if (has_curve) NA),
+    pt.bg = c("grey85", NA, NA, NA, if (has_curve) NA),
+    lty = c(NA, NA, 1, 2, if (has_curve) 1),
+    lwd = c(NA, NA, 1, 1, if (has_curve) 1.5))
+}
+
+dta_save_figure <- function(draw, base, width, height) {
+  grDevices::pdf(paste0(base, ".pdf"), width = width, height = height)
+  draw(); grDevices::dev.off()
+  grDevices::png(paste0(base, ".png"), width = width, height = height, units = "in", res = 200)
+  draw(); grDevices::dev.off()
+  paste0(base, ".pdf")
 }

@@ -103,6 +103,25 @@ homog <- data.frame(study = LETTERS[1:6], tp = c(45, 60, 28, 90, 33, 52), fn = c
 hb <- dta_fit_with_fallback(homog, dta_fit_glmm)
 stopifnot(hb$ok, hb$structure == "reduced", hb$rho == 0, grepl("reached a boundary", hb$fallback_reason))
 
+# Deeks' test: weighted regression of ln DOR on 1/sqrt(ESS), checked by hand;
+# not done below 10 studies.
+set.seed(20261222)
+k12 <- data.frame(study = paste("D", 1:12), tp = sample(20:90, 12), fn = sample(3:25, 12),
+  tn = sample(60:200, 12), fp = sample(5:60, 12), table_source = NA_character_)
+k12$fn[[3]] <- 0
+dk <- dta_deeks(k12)
+cc <- ifelse(k12$fn == 0, 0.5, 0)
+n1 <- k12$tp + k12$fn; n0 <- k12$fp + k12$tn; ess <- 4 * n1 * n0 / (n1 + n0)
+y <- log(((k12$tp + cc) * (k12$tn + cc)) / ((k12$fp + cc) * (k12$fn + cc)))
+x <- 1 / sqrt(ess); w <- ess
+xb <- sum(w * x) / sum(w); yb <- sum(w * y) / sum(w)
+slope <- sum(w * (x - xb) * (y - yb)) / sum(w * (x - xb)^2)
+res <- y - (yb - slope * xb) - slope * x
+se <- sqrt(sum(w * res^2) / (12 - 2) / sum(w * (x - xb)^2))
+stopifnot(dk$status == "DONE", close(dk$slope, slope), close(dk$se, se),
+  close(dk$p_value, 2 * pt(-abs(slope / se), 10)),
+  dta_deeks(k12[1:9, ])$status == "NOT_DONE", grepl("Fewer than 10", dta_deeks(k12[1:9, ])$reason))
+
 # 4. R/27 end to end.
 source("web/R/core.R")
 source("web/tests/fixture.R")
@@ -165,6 +184,30 @@ stopifnot(all(p27$status == "PASS"), jp$model_structure == "reduced", jp$rho == 
   round(jp$sa_dor, 2) == 4.86)
 b27 <- ex[ex$analysis_group == "primary__Invalid counts", ]
 stopifnot(nrow(b27) == 1L, b27$status == "FAIL", grepl("whole numbers", b27$reason))
+# Figures and the Deeks status written by R/27.
+stopifnot(all(file.exists(file.path(dir_a, c("forest_plot.pdf", "forest_plot.png", "sroc_plot.pdf", "sroc_plot.png")))),
+  all(s$forest_plot == j$forest_plot), j$deeks_status == "NOT_DONE", grepl("k = 6", j$deeks_note))
+# The SROC curve passes through the summary point.
+curve <- dta_sroc_curve(j, 1 - j$specificity)
+stopifnot(close(curve$sens, j$sensitivity))
+
+# 5. R/28, R/28B and R/33 handle the pair (no univariate diagnostics; both
+# estimates and the SROC plot carried to the publication tables).
+quiet <- function(script) invisible(utils::capture.output(sys.source(file.path(engine, "R", script),
+  new.env(parent = globalenv()))))
+quiet("28_run_meta_analysis_diagnostics.R")
+d28 <- utils::read.csv("results/meta_analysis_diagnostics/meta_analysis_diagnostics_summary.csv", stringsAsFactors = FALSE)
+stopifnot(all(d28$diagnostic_status[grepl("condition", d28$analysis_group)] == "NOT_APPLICABLE"))
+quiet("28B_generate_universal_exploratory_diagnostics.R")
+d28b <- utils::read.csv("results/meta_analysis_exploratory_diagnostics/exploratory_diagnostics_summary.csv",
+  stringsAsFactors = FALSE)
+stopifnot(nrow(d28b) == 2L, all(d28b$egger_status == "NOT_APPLICABLE"), all(grepl("Deeks", d28b$message)))
+quiet("33_generate_forest_plots_and_editable_tables.R")
+t33 <- utils::read.csv("results/meta_analysis/tables/meta_analysis_summary.csv", stringsAsFactors = FALSE)
+f33 <- utils::read.csv("results/meta_analysis/tables/figure_manifest.csv", stringsAsFactors = FALSE)
+ta <- t33[t33$analysis_group == "primary__Test A for condition X", ]
+stopifnot(identical(ta$summary_measure, c("SENS", "SPEC")), close(ta$pooled_effect, s$pooled_effect),
+  sum(f33$figure_source == "R/27_CANONICAL_SROC") == 2L, all(file.exists(f33$pdf_file)))
 setwd(old)
 cat(sprintf("dta_engine: PASS (benchmark diabetes sens %.3f spec %.3f; fixture GLMM sens %.3f spec %.3f)\n",
   sm$sensitivity[["est"]], sm$specificity[["est"]], s$pooled_effect[[1]], s$pooled_effect[[2]]))
