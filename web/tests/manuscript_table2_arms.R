@@ -79,5 +79,6 @@ schema<-yaml::read_yaml("config/data_extraction_schema.yml")
 r25<-paste(readLines("R/25_run_multimodal_data_extraction.R",warn=FALSE),collapse="\n")
 stopifnot("source_group_index" %in% unlist(schema$outcome_data$fields),
   grepl("7f. source_group_index names the participants",r25,fixed=TRUE),
+  grepl("It does not replace the ",r25,fixed=TRUE),
   grepl('prompt_version <- "multimodal_data_extraction_v4"',r25,fixed=TRUE))
 cat("PASS: Table 2 keeps only the analysed groups when every analysed row names its group\n")
