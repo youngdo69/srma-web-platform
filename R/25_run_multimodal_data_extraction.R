@@ -408,7 +408,7 @@ resume_enabled <- isTRUE(
   agent_config$processing$resume_from_checkpoint
 )
 
-prompt_version <- "multimodal_data_extraction_v3"
+prompt_version <- "multimodal_data_extraction_v4"
 
 
 # ============================================================
@@ -846,6 +846,14 @@ build_extraction_prompt <- function(
     "extraction_notes; leave all comparator fields, unit and the CI fields empty unless ",
     "the paper reports a CI for r. Never derive r from R-squared, a regression ",
     "coefficient, a t value or a P value.\n",
+    "7f. source_group_index names the participants an outcome row describes, by ",
+    "their position in your groups array (1 = first group): one number for a ",
+    "single group (for example '2'), the intervention and comparator numbers ",
+    "separated by ';' for a two-group comparison (for example '1;2'), or an empty ",
+    "string when the values describe the whole study sample or the group is not ",
+    "clear. Every number must refer to a group you listed. It does not replace the ",
+    "count fields: still put the number of participants a value is based on in ",
+    "intervention_n (and comparator_n), for example the size of that group.\n",
     "8. For continuous outcomes, extract mean, SD, and N only when explicitly ",
     "reported. Do not convert median/IQR to mean/SD.\n",
     "9. For time-to-event/reported-effect results, preserve effect measure, estimate, ",
