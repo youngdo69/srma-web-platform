@@ -1,0 +1,185 @@
+# Diagnostic Test Accuracy (DTA) Meta-Analysis — Implementation Plan
+
+Status: **DRAFT for PM approval** (decisions in §10).
+Workspace: `SRMA-Web-Platform_nma`, branch `feature/dta` (from main 5f354ac).
+Date: 2026-12-22.
+
+This plan follows the PM Governance Rule (2026-11-24). Sections 1–6 give its six required items.
+
+---
+
+## 1. Feature need
+
+Many reviews ask how well a test finds a condition: for example, a risk score, a rapid test or an imaging sign compared with a reference standard. These reviews report sensitivity and specificity, pooled jointly because they are correlated across studies (Cochrane DTA Handbook 2.0, 2023). The toolkit cannot do this today.
+
+## 2. Limitation of the current implementation (checked in code)
+
+| Area | Current behaviour | File |
+|---|---|---|
+| Extraction | No fields for a 2x2 table (TP, FP, FN, TN), index test, reference standard or threshold. The rule "never calculate or impute during extraction" also forbids rebuilding a 2x2 table from reported sensitivity and specificity, which most DTA reviews need. | `config/data_extraction_schema.yml`, R/25 |
+| Analysis | R/27 pools one estimate per analysis group (`meta_analysis_summary.csv`: one `pooled_effect` row). Sensitivity and specificity need one joint bivariate model. | R/27 |
+| Downstream | R/28, R/28B, R/33, R/34, R/38, R/39, the Web manuscript, GRADE and R/40 all read one summary row per analysis group. | R/28–R/40, `web/R/manuscript.R`, `web/R/protocol_certainty.R` |
+| Diagnostics | Egger's test and trim-and-fill do not apply to DTA; Deeks' funnel-plot test is the DTA method. | R/28 |
+| Risk of bias | Design triage already maps DTA studies to QUADAS (`web/R/qc_adaptive.R`), but R/36 and R/37 have no QUADAS-2 domains. | R/36, R/37 |
+| Figures | No paired forest plot (sensitivity and specificity side by side) and no SROC plot. | `R/utils/publication_forest.R`, R/33 |
+| Reporting | No PRISMA-DTA checklist; no DTA summary-of-findings layout. | R/34, R/38, R/39, Web manuscript |
+| Packages | `mada` and `diagmeta` appear only in an install-script list. `metafor` and `lme4` are installed and can fit both bivariate models; no new package is needed. | `R/03_install_advanced_packages.R`, renv library |
+
+## 3. Applicability across projects
+
+Any DTA review of one index test against one reference standard at one threshold, whatever the topic: questionnaires, laboratory tests, imaging, clinical signs or AI tools. The design keeps every topic word out of the code. Planned limits for v1 (stated in the manuscript when relevant):
+- One threshold per analysis. A study that reports several thresholds contributes the one the researcher chooses (prespecified threshold, else the one the study reports as primary).
+- No comparison of two index tests (comparative DTA), no multiple-threshold models, no bivariate meta-regression.
+
+## 4. Minimum code change (design)
+
+### 4.1 Key decision: a DTA analysis is a linked pair of single-group results
+
+A DTA analysis group is split into two linked child analyses, **sensitivity** and **specificity**. Both are fitted together, once, by the bivariate model.
+- Each child writes an ordinary row in `meta_analysis_summary.csv`: a proportion on the logit scale, with CI, prediction interval and tau-squared taken from the bivariate fit.
+- The downstream stages (tables, forest plots, GRADE, manuscript, R/40) already handle single-group proportions, so they need only small DTA branches. GRADE-DTA rates sensitivity and specificity separately anyway (Cochrane Handbook 2.0, ch. 12), which matches the two rows.
+- The joint results go in one extra file per pair (`dta_joint_summary.csv`) and its figures: correlation, DOR, LR+, LR−, SROC curve with confidence and prediction regions.
+
+Rejected alternatives:
+- A separate module, as for NMA (about 2,100 lines in web/R/nma.R, adapter and UI, plus its own R/40 path). This would duplicate the pairwise flow.
+- One summary row with extra columns for specificity. Every downstream stage would then need to learn the new columns.
+
+### 4.2 Data (schema, R/25, R/26)
+
+- New data type `diagnostic_accuracy`.
+- New outcome fields, extracted only as reported:
+  - `true_positive`, `false_positive`, `false_negative`, `true_negative`
+  - `reported_sensitivity`, `reported_specificity`
+  - `diseased_n`, `non_diseased_n`
+  - `threshold`
+- New study fields: `index_test`, `reference_standard`, `target_condition`.
+- R/25 prompt rule:
+  - Copy the 2x2 counts when they are reported.
+  - Otherwise copy the reported sensitivity, specificity and group sizes.
+  - Never derive one from the other, and never use AUC, PPV or NPV in their place.
+- R/26 (deterministic, after human verification):
+  - If counts are present, check that they add up to the group sizes.
+  - If only sensitivity and specificity with group sizes are reported, rebuild the counts: `TP = round(sens x diseased)`, and so on.
+  - Mark such a row "2x2 table rebuilt from reported sensitivity and specificity". This shows in Table 2 and in the verification screen.
+  - Refuse non-integer counts (such as survey-weighted counts), negative counts and impossible percentages, with a plain message.
+
+### 4.3 Statistics (R/27)
+
+- **Primary model:** see Decision 1 in §10.
+  - (A) Exact binomial bivariate GLMM (lme4 `glmer`, logit sensitivity and specificity, correlated random effects). This is the Handbook 2.0 preference, and zero cells need no correction.
+  - (B) Reitsma normal-approximation model (metafor `rma.mv`, REML, logit sensitivity and FPR). 0.5 is added to every cell, but only in studies that have a zero cell. This matches mada and the benchmark.
+  - The other model is reported as a sensitivity analysis.
+- **Few studies or boundary:**
+  - k >= 4 and a regular fit: full model.
+  - k = 2–3, a singular or boundary fit (|rho| >= 0.99, or a variance of 0 in the GLMM), or no convergence: reduced model with rho = 0. The fallback is reported in the methods.
+  - k = 1: no pooling; the study is described.
+  - This is the benchmark prediabetes case, where the authors did the same.
+- **Outputs:**
+  - Pooled sensitivity and specificity, each with 95% CI and 95% prediction interval.
+  - tau-squared of each, and rho.
+  - DOR with 95% CI (delta method on the joint model).
+  - LR+ and LR− with 95% CI (delta method). The benchmark used mada simulation intervals, so small differences are expected and stated.
+  - The SROC curve (Reitsma/Rutter–Gatsonis parametrisation) with the summary point, its 95% confidence region and 95% prediction region.
+- **Not reported:** I² (not recommended for DTA in Handbook 2.0) and Spearman threshold correlation.
+
+### 4.4 Diagnostics and further analyses (R/28, R/28B, R/29)
+
+- Egger's test, trim-and-fill and the univariate leave-one-out analysis are switched off for DTA children.
+- Deeks' funnel-plot asymmetry test is run on the pair. It is reported only when k >= 10; otherwise it is written as not done.
+- Subgroup analyses and meta-regression are not offered in v1. The researcher sees why.
+- A sensitivity analysis that leaves out the high-risk-of-bias studies uses the same bivariate fit (R/29), when the researcher asks for it.
+
+### 4.5 Figures (R/33, publication forest)
+
+- **Paired forest plot**, in the Cochrane DTA style:
+  - Columns: study, TP, FP, FN, TN, then sensitivity (95% CI) and specificity (95% CI) side by side, each with its own panel.
+  - A marker shows rebuilt tables.
+- **SROC plot:**
+  - Study points sized by sample size.
+  - The summary point, the confidence region (solid line) and the prediction region (dashed line).
+  - The SROC curve, drawn only over the range of the observed false-positive rates.
+
+### 4.6 Risk of bias (R/36, R/37, Web evidence)
+
+QUADAS-2 is added the same way the Hoy 2012 tool was:
+- Four risk-of-bias domains: patient selection, index test, reference standard, flow and timing. They use the official signalling questions, as short paraphrases.
+- Three applicability-concern domains: the first three.
+- Judgements are Low / High / Unclear. Figures are a traffic-light plot and a summary bar chart, both with the applicability rows.
+
+### 4.7 Certainty and summary of findings (Web GRADE, R/34)
+
+- **GRADE-DTA**, separately for sensitivity and specificity:
+  - Cross-sectional and cohort accuracy studies start at high certainty.
+  - Domains: risk of bias, indirectness (the QUADAS-2 applicability concerns), inconsistency (prediction interval and tau, not I²), imprecision and publication bias.
+- **Summary-of-findings table**, in the Cochrane DTA layout:
+  - Per 1,000 people tested, at the median prevalence of the included studies, with the lowest and highest prevalence shown as well.
+  - TP, FN, TN and FP with ranges, and the certainty for each.
+  - The researcher may change the prevalence (Decision 3).
+
+### 4.8 Manuscript (R/34, R/38, R/39, Web manuscript)
+
+- **Table 2:** study characteristics, including index test, reference standard, threshold, target condition, the 2x2 counts and a rebuilt-table marker.
+- **Table 3:** pooled sensitivity and specificity with prediction intervals, DOR, LR+ and LR−, k and N.
+- **Methods and results text:** model, fallback, SROC, Deeks' test, QUADAS-2, GRADE-DTA.
+- **Reporting checklists:** the PRISMA-DTA checklist, and PRISMA-DTA for Abstracts.
+- **Wording rule:** no P values for pooled accuracy, and no "effect" or "comparator" wording.
+
+### 4.9 Web UI
+
+- **Synthesis plan:** the measure "Diagnostic accuracy (sensitivity and specificity)" for `diagnostic_accuracy` results.
+- **Verification screen:** shows the 2x2 fields with plain labels ("People with the condition who tested positive").
+- **Strings:** English in the UI, with Korean added to `web/ui/i18n_ko.json`.
+- **Review question:** the existing question setup is reused. In a DTA question, the intervention field holds the index test and the comparator field holds the reference standard. The pilot checks that search, screening and eligibility work with this. Any gap is fixed generically.
+
+## 5. Targeted tests (project-neutral fixtures)
+
+- **`dta_engine`** (scientific runtime):
+  - Benchmark reproduction, with exact agreement to 3 decimals: diabetes k=7 and the prediabetes k=3 reduced model (values in `local-data/dta-pilot-pdfs/BENCHMARK.md`).
+  - A zero-cell study.
+  - Fallback cases: k=1, k=2 and the boundary case.
+  - Rejection of non-integer counts.
+  - DOR and LR delta-method intervals.
+  - GLMM against a direct `glmer` fit.
+- **`dta_web`:** the synthesis plan, verification of rebuilt tables, the summary rows of the pair and the manuscript text.
+- **`dta_rob`:** QUADAS-2 domains and figures.
+- **AI replay:** a second fixture set, with synthetic DTA PDFs (one reports counts, one reports only percentages), run through `b2_ai_replay`. A paid `--live` run happens once at the end.
+- **Regression:** b2_e2e, correlation, proportion, single-group, NMA engine and manuscript tests.
+
+## 6. Expected AI, API and validation cost
+
+- **Development:** no paid AI.
+- **Live checks:** one live AI replay recording of the synthetic DTA fixture (cents).
+- **Pilot:** about 6 PDFs, the same scale as the COR pilot (well under 1 USD).
+- **Paid R/40 check:** none planned (as for PROP, MEAN/IR and COR), unless the PM asks.
+
+## 7. Screens and wording (plain language)
+
+- "Diagnostic accuracy" instead of "DTA"; "sensitivity (people with the condition correctly found)"; "specificity (people without the condition correctly cleared)".
+- A rebuilt 2x2 table is flagged in plain words with its source numbers, so the reviewer can check them against the PDF.
+
+## 8. Phases and exit criteria
+
+| Phase | Content | Exit criterion |
+|---|---|---|
+| 1 | Engine: R/26 checks and rebuild, R/27 bivariate pair, `dta_engine` test | Benchmark reproduced exactly; fallback cases pass |
+| 2 | Diagnostics and figures: Deeks' test, paired forest, SROC | Figures render; Deeks' test agrees with a hand calculation |
+| 3 | Extraction and Web: schema, R/25 prompt v5, verification screen, synthesis plan | `dta_web` passes; AI replay fixture passes |
+| 4 | QUADAS-2 (R/36, R/37) and GRADE-DTA with a summary-of-findings table | `dta_rob` passes; GRADE screen works |
+| 5 | Manuscript: tables, text, PRISMA-DTA | Manuscript test passes; R/34 tables checked |
+| 6 | Pilot in the web UI (`local-data/dta-pilot`, port 3846): diabetes 4 PDFs, prediabetes 2 PDFs | Pooled values equal the toolkit reference on the same rows; manuscript produced |
+| 7 | Regression tests, PROJECT_STATUS, PR | Related tests pass; PR merged on PM approval |
+
+## 9. Risks and how they are handled
+
+- **Rebuilt tables can differ by rounding from the authors' own tables.** The source values are shown and the human verifies them against the PDF.
+- **GLMM convergence with few studies.** There is a fixed fallback rule, and it is reported.
+- **Downstream code that assumes "effect versus comparator".** DTA branches cover the single-group code paths, and the manuscript test checks the wording.
+- **Generic PICO setup for a DTA question.** The pilot checks it, and gaps are fixed generically.
+
+## 10. Decisions needed from the PM
+
+1. **Primary model.** Recommendation: (A) exact binomial GLMM, as Handbook 2.0 prefers, with (B) the Reitsma normal-approximation model as a sensitivity analysis. On the benchmark the two agree closely:
+   - Diabetes, GLMM: sensitivity 0.788 (0.640–0.886), specificity 0.639 (0.520–0.743).
+   - Diabetes, Reitsma: sensitivity 0.783 (0.626–0.886), specificity 0.639 (0.511–0.750).
+2. **Rebuilding a 2x2 table from reported sensitivity, specificity and group sizes** in R/26, flagged and verified by a human. Recommendation: yes. It is needed for most DTA papers, and 5 of the 7 benchmark tables were rebuilt this way.
+3. **Prevalence for the summary-of-findings table.** Recommendation: the median of the included studies, with the lowest and highest, which the researcher may change.
