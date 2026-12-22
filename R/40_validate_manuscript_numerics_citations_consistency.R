@@ -2044,16 +2044,18 @@ for (summary_path in r27_summary_files) {
       }
     }
 
-    # A pooled single-group proportion (PROP) is reported as a percentage, so
-    # its pooled value, confidence and prediction limits are also registered
-    # on the percent scale (value x 100). No statistic is recalculated.
+    # A pooled single-group proportion (PROP), and the pooled sensitivity
+    # (SENS) and specificity (SPEC) of a diagnostic accuracy pair, are reported
+    # as percentages, so the pooled value, confidence and prediction limits are
+    # also registered on the percent scale (value x 100). No statistic is
+    # recalculated.
     measure_col <- first_existing_col(
       row,
       c("effect_measure", "summary_measure", "measure")
     )
     if (
       !is.na(measure_col) &&
-        identical(toupper(safe_chr(row[[measure_col]], "")), "PROP")
+        toupper(safe_chr(row[[measure_col]], "")) %in% c("PROP", "SENS", "SPEC")
     ) {
       percent_map <- list(
         pooled_effect_percent = c("pooled_effect", "pooled_estimate", "estimate"),
@@ -2092,6 +2094,55 @@ for (summary_path in r27_summary_files) {
   }
 }
 
+
+# Diagnostic accuracy (R/27 DTA). The joint summary holds the pooled
+# sensitivity and specificity with their prediction limits, the derived
+# ratios (DOR, LR+, LR-), the participant counts, the model variances and the
+# Reitsma sensitivity analysis; proportions are registered also as percents.
+# Each study's 2x2 counts and its sensitivity and specificity (percent) are
+# registered from study_effects_used.csv. Nothing is recalculated.
+add_dta_fact <- function(path, group, metric, value, text) {
+  new_fact <- add_fact(source = normalize_slash(path), analysis_group = group,
+    metric = metric, value = value, source_text = text)
+  if (!is.null(new_fact)) fact_rows[[length(fact_rows) + 1L]] <<- new_fact
+}
+dta_proportion_col <- function(name) {
+  grepl("^(sa_)?(sensitivity|specificity)(_lower|_upper|_pred_lower|_pred_upper)?$", name)
+}
+dta_joint_files <- if (dir.exists(r27_root)) {
+  list.files(r27_root, pattern = "^dta_joint_summary\\.csv$", recursive = TRUE, full.names = TRUE)
+} else {
+  character(0)
+}
+for (joint_path in dta_joint_files) {
+  d <- tryCatch(safe_read_csv(joint_path), error = function(e) NULL)
+  if (is.null(d) || nrow(d) != 1L) next
+  group_name <- safe_chr(d$analysis_group, basename(dirname(joint_path)))
+  for (col in names(d)) {
+    value <- safe_num(d[[col]][[1]])
+    if (!is.numeric(d[[col]]) || length(value) != 1L || is.na(value)) next
+    add_dta_fact(joint_path, group_name, paste0("dta_", col), value, paste0(col, "=", value))
+    if (dta_proportion_col(col)) {
+      add_dta_fact(joint_path, group_name, paste0("dta_", col, "_percent"), 100 * value,
+        paste0(col, "=", value, " (x100)"))
+    }
+  }
+  study_path <- file.path(dirname(joint_path), "study_effects_used.csv")
+  st <- if (file.exists(study_path)) tryCatch(safe_read_csv(study_path), error = function(e) NULL)
+  if (is.null(st) || !all(c("tp", "fp", "fn", "tn") %in% names(st))) next
+  for (i in seq_len(nrow(st))) {
+    label <- safe_chr(st$study[[i]], paste0("row_", i))
+    for (col in intersect(c("tp", "fp", "fn", "tn", "sensitivity", "sensitivity_lower", "sensitivity_upper",
+                            "specificity", "specificity_lower", "specificity_upper"), names(st))) {
+      value <- safe_num(st[[col]][[i]])
+      if (is.na(value)) next
+      percent <- dta_proportion_col(col)
+      add_dta_fact(study_path, group_name, paste0("dta_study::", col, if (percent) "_percent" else ""),
+        if (percent) 100 * value else value,
+        paste("Study", label, "in analysis group", group_name, col, "=", value, if (percent) "(x100)" else ""))
+    }
+  }
+}
 
 # Add study-level and aggregate count facts from canonical R/27
 # study_effects_used.csv files. This is deterministic bookkeeping only:

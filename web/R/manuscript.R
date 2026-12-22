@@ -295,7 +295,7 @@ web_c2_catalog <- function(con,settings,actor,project_id,version_id) {
 ")},character(1))
   a<-a[!duplicated(key,fromLast=TRUE),,drop=FALSE]}
  a$label<-vapply(a$version_id,function(v){x<-web_c1_context(con,settings,actor,project_id,v)$packet;paste(x$plan$role,x$plan$outcome,x$plan$timepoint)},character(1))
- arts<-lapply(seq_len(nrow(a)),function(i){t<-web_query(con,"SELECT id,logical_name,checksum FROM artifacts WHERE project_id=?p AND job_id=?j AND status='AVAILABLE'",p=project_id,j=a$source_job_id[i]);result<-web_c1_context(con,settings,actor,project_id,a$version_id[i])$packet$result;jr<-web_parse(web_query(con,"SELECT result_json FROM jobs WHERE id=?j",j=a$source_job_id[i])$result_json);rels<-vapply(jr$artifacts,function(z)chartr("\\","/",as.character(z$relative_path)),character(1));fp<-chartr("\\","/",as.character(result$forest_path));fpng<-sub("[.]pdf$",".png",fp);figure<-if(fpng %in% rels)fpng else fp;allowed<-vapply(jr$artifacts[rels %in% c("results/meta_analysis/tables/meta_analysis_summary.csv",figure)],`[[`,character(1),"artifact_id");t<-t[t$id %in% allowed,,drop=FALSE];t$analysis_version<-rep(a$version_id[i],nrow(t));t})
+ arts<-lapply(seq_len(nrow(a)),function(i){t<-web_query(con,"SELECT id,logical_name,checksum FROM artifacts WHERE project_id=?p AND job_id=?j AND status='AVAILABLE'",p=project_id,j=a$source_job_id[i]);result<-web_c1_context(con,settings,actor,project_id,a$version_id[i])$packet$result;jr<-web_parse(web_query(con,"SELECT result_json FROM jobs WHERE id=?j",j=a$source_job_id[i])$result_json);rels<-vapply(jr$artifacts,function(z)chartr("\\","/",as.character(z$relative_path)),character(1));fp<-chartr("\\","/",as.character(result$forest_path));fpng<-sub("[.]pdf$",".png",fp);figure<-if(fpng %in% rels)fpng else fp;sp<-chartr("\\","/",as.character(result$sroc_path %||b2% character()));spng<-sub("[.]pdf$",".png",sp);sroc<-if(length(spng)&&spng %in% rels)spng else sp;allowed<-vapply(jr$artifacts[rels %in% c("results/meta_analysis/tables/meta_analysis_summary.csv",figure,sroc)],`[[`,character(1),"artifact_id");t<-t[t$id %in% allowed,,drop=FALSE];t$analysis_version<-rep(a$version_id[i],nrow(t));t})
  list(analyses=a,artifacts=if(length(arts))do.call(rbind,arts) else data.frame(),evidence_version=version_id)
 }
 web_c2_plan <- function(con,settings,actor,project_id,version_id,spec) {
@@ -1862,7 +1862,11 @@ web_c2_9b_rob_certainty_methods <- function(source) {
   ov <- source$evidence$tables$Overall_Review
   tools <- if(is.list(ov)) unique(vapply(ov,function(r)web_c2_9b_one(r$rob_tool),character(1))) else character()
   tools <- tools[nzchar(tools)]
-  rob <- if(length(tools)) paste0("Risk of bias was assessed with ",paste(tools,collapse=" and "),
+  dta <- web_c2_9b_dta_analyses(source$analyses)
+  rob <- if(length(tools)==1L && grepl("^QUADAS",tools)) paste0("Risk of bias and concerns about applicability were assessed with ",tools,
+    ": risk of bias in four domains (patient selection, index test, reference standard, and flow and timing) and applicability",
+    " concerns in the first three; domain-level and overall risk-of-bias judgements were recorded with rationales and approved by the review team.")
+    else if(length(tools)) paste0("Risk of bias was assessed with ",paste(tools,collapse=" and "),
     # "respectively" only pairs two tools with two designs.
     if(length(tools)==2L)" (randomized and non-randomized studies, respectively, where applicable)" else "",
     # The prevalence tool, used for a pooled mean or incidence rate, is named as applied to it.
@@ -1878,6 +1882,15 @@ web_c2_9b_rob_certainty_methods <- function(source) {
     else "Risk-of-bias tools, judgments and adjudication are described only when their source-verified records are available; author verification remains required."
   g <- source$certainty
   if(!is.list(g) || !length(g$entries)) return(rob)
+  if(dta) {
+    src <- unique(vapply(g$entries,function(e)web_c2_9b_one(e$sof_prevalence_source),character(1)))
+    src <- src[nzchar(src)]
+    sof <- if(identical(src,"MEDIAN_OF_INCLUDED_STUDIES")) " Summary-of-findings results per 1,000 people tested were calculated at the median prevalence of the included studies."
+      else if(length(src)) " Summary-of-findings results per 1,000 people tested were calculated at the prevalence recorded by the review team for each analysis." else ""
+    return(paste(rob,paste0("Certainty of evidence was rated with GRADE for diagnostic test accuracy, separately for the sensitivity and the specificity of each approved pooled analysis:",
+      " evidence from cross-sectional or cohort accuracy studies started at high certainty and evidence from case-control (two-gate) designs at low certainty,",
+      " and was assessed for downgrading in five domains (risk of bias, inconsistency, indirectness, imprecision and publication bias), with a recorded reason for each downgrade.",sof)))
+  }
   # A pooled single-group proportion (prevalence) from observational studies
   # starts at high certainty (GRADE for overall prevalence/incidence estimates).
   prev <- vapply(g$entries,function(e)identical(web_c2_9b_one(e$start),"High") &&
@@ -1897,7 +1910,8 @@ web_c2_9b_certainty_results <- function(source) {
   lines <- vapply(g$entries,function(e){
     dn <- Filter(function(k)suppressWarnings(as.integer(e$domains[[k]]$downgrade))>0L,names(lab))
     why <- if(length(dn)) paste0(" (downgraded for ",paste(vapply(dn,function(k)paste0(lab[[k]],if(as.integer(e$domains[[k]]$downgrade)>1L)" by two levels" else ""),character(1)),collapse=", "),")") else ""
-    paste0("- ",web_c2_9b_one(e$outcome),": ",tolower(web_c2_9b_one(e$certainty))," certainty",why,".")
+    comp <- web_c2_9b_one(e$component)
+    paste0("- ",web_c2_9b_one(e$outcome),if(nzchar(comp))paste0(", ",comp) else "",": ",tolower(web_c2_9b_one(e$certainty))," certainty",why,".")
   },character(1))
   paste0("\n\n### Certainty of evidence (GRADE)\n",paste(lines,collapse="\n"))
 }
@@ -1940,6 +1954,79 @@ web_c2_9b_is_single <- function(a) web_c2_9b_measure(a) %in% c("PROP","MEAN","IR
 web_c2_9b_single_group <- function(x) {
   an<-x$source$analyses
   is.list(an) && length(an)>0L && all(vapply(an,web_c2_9b_is_single,logical(1)))
+}
+# Diagnostic test accuracy (DTA): one analysis is a pair, the pooled
+# sensitivity and specificity of a bivariate model, held in result$dta$joint.
+# It has no comparator, effect direction or P value.
+web_c2_9b_is_dta <- function(a) identical(web_c2_9b_measure(a),"DTA") && is.list(a$result$dta$joint)
+web_c2_9b_dta_analyses <- function(an) is.list(an) && length(an)>0L && all(vapply(an,web_c2_9b_is_dta,logical(1)))
+web_c2_9b_dta_review <- function(x) web_c2_9b_dta_analyses(x$source$analyses)
+web_c2_9b_dta_value <- function(j,k) {
+  v<-suppressWarnings(as.numeric(web_c2_9b_one(j[[k]])))
+  if(length(v)!=1L)NA_real_ else v
+}
+# "85.0% (95% CI 78.1-90.3%)"; a ratio (DOR, LR) with two decimals.
+web_c2_9b_dta_est <- function(j,k,dash=intToUtf8(8211L),percent=TRUE) {
+  f<-if(percent)web_c2_pct else web_c2_num2
+  u<-if(percent)"%" else ""
+  paste0(f(j[[k]]),u," (95% CI ",f(j[[paste0(k,"_lower")]]),dash,f(j[[paste0(k,"_upper")]]),u,")")
+}
+web_c2_9b_dta_pi <- function(j,k) {
+  lo<-j[[paste0(k,"_pred_lower")]];hi<-j[[paste0(k,"_pred_upper")]]
+  if(anyNA(c(web_c2_9b_dta_value(j,paste0(k,"_pred_lower")),web_c2_9b_dta_value(j,paste0(k,"_pred_upper")))))"NR" else
+    paste0(web_c2_pct(lo)," to ",web_c2_pct(hi),"%")
+}
+# A review-question element as its first listed value ("Point-of-care HbA1c
+# test"), else its description; a framework element by its label.
+web_c2_9b_element <- function(z) {
+  if(is.list(z) && !is.null(z$values)) {v<-web_c2_9b_plain(z$values);if(nzchar(v))return(v)}
+  web_c2_9b_plain(z)
+}
+web_c2_9b_framework <- function(q,labels) {
+  for(e in q$framework_elements %||b2% list())
+    if(is.list(e) && tolower(web_c2_9b_one(e$label)) %in% tolower(labels))return(web_c2_9b_plain(e$values))
+  ""
+}
+# Population, index test, reference standard and target condition of a DTA
+# review question (PIRD); the target condition falls back to the outcome.
+web_c2_9b_dta_question <- function(x) {
+  q<-x$source$research_question
+  pick<-function(z,labels){v<-web_c2_9b_element(z);if(nzchar(v))v else web_c2_9b_framework(q,labels)}
+  an<-x$source$analyses
+  outcome<-if(is.list(an) && length(an))web_c2_9b_plain(an[[1L]]$plan$outcome) else ""
+  target<-web_c2_9b_framework(q,c("Diagnosis of interest","Target condition"))
+  list(population=pick(q$population %||b2% q$P,"Population"),
+    index=pick(q$intervention %||b2% q$I,"Index test"),
+    reference=pick(q$comparator %||b2% q$comparison %||b2% q$C,"Reference standard"),
+    target=if(nzchar(target))target else outcome)
+}
+# "the point-of-care HbA1c test"; a bare name ("HbA1c") takes no article.
+web_c2_9b_test_phrase <- function(v) {
+  v<-web_c2_lcfirst(v)
+  if(grepl("^(the|a|an)[[:space:]]",v,ignore.case=TRUE) ||
+     !grepl("(test|assay|score|tool|scale|questionnaire|measurement|examination|criteria|rule|standard)$",v,ignore.case=TRUE))v else paste("the",v)
+}
+# The approved GRADE-DTA certainty of each component of one analysis.
+web_c2_9b_dta_certainty <- function(source,v,a) {
+  out<-c(sensitivity="",specificity="")
+  for(e in source$certainty$entries %||b2% list()) {
+    comp<-tolower(web_c2_9b_one(e$component))
+    if(!comp %in% names(out) || !nzchar(web_c2_9b_one(e$certainty)))next
+    av<-web_c2_9b_one(e$analysis_version)
+    same<-if(nzchar(av))identical(av,v) else
+      identical(web_c2_db_key(web_c2_9b_one(e$outcome)),web_c2_db_key(web_c2_9b_one(a$plan$outcome)))
+    if(same)out[[comp]]<-tolower(web_c2_9b_one(e$certainty))
+  }
+  out
+}
+web_c2_9b_dta_methods_sentence <- function(x) {
+  js<-lapply(x$source$analyses,function(a)a$result$dta$joint)
+  has<-function(k)any(vapply(js,function(j)nzchar(web_c2_9b_one(j[[k]])),logical(1)))
+  paste0("Sensitivity and specificity were pooled jointly with a bivariate random-effects binomial model",
+    " (generalized linear mixed model fitted by maximum likelihood) and back-transformed from the logit scale to percentages",
+    if(has("fallback_reason"))"; where the full model could not be used, a reduced model with uncorrelated random effects was fitted" else "",
+    ". ",if(has("sa_model_name"))"The Reitsma bivariate model was fitted as a sensitivity analysis. " else "",
+    "The diagnostic odds ratio and likelihood ratios were derived from the pooled estimates, and a summary receiver operating characteristic (SROC) curve was drawn.")
 }
 web_c2_pct <- function(v) {
   v<-suppressWarnings(as.numeric(v))
@@ -1993,6 +2080,16 @@ web_c2_9b_quant_abstract <- function(x) {
   num <- function(v,d=2L){v<-suppressWarnings(as.numeric(v));if(length(v)!=1L||is.na(v))return("NR");formatC(v,format="f",digits=d)}
   pv <- function(v){v<-suppressWarnings(as.numeric(v));if(length(v)!=1L||is.na(v))return("NR");if(v<0.001)"<0.001" else formatC(v,format="f",digits=3L)}
   one <- function(a,full) {
+    if(web_c2_9b_is_dta(a)) {
+      j <- a$result$dta$joint; out <- web_c2_9b_one(a$plan$outcome); tp <- web_c2_9b_one(a$plan$timepoint)
+      k <- suppressWarnings(as.integer(web_c2_9b_one(j$studies))); n <- suppressWarnings(as.integer(web_c2_9b_one(j$total_n)))
+      few <- if(!is.na(k) && k<3L) " (fewer than three studies)" else ""
+      se <- web_c2_9b_dta_est(j,"sensitivity"); sp <- web_c2_9b_dta_est(j,"specificity")
+      if(full) return(paste0("For ",web_c2_lcfirst(out)," (",web_c2_lcfirst(tp),"; ",k," studies",
+        if(!is.na(n))paste0(", ",n," participants") else "","), the pooled sensitivity was ",se,
+        " and the pooled specificity was ",sp,few,"."))
+      return(paste0(out," (",k," studies): sensitivity ",se,", specificity ",sp,few))
+    }
     s <- a$result$summary; if(!is.list(s)) return("")
     k <- suppressWarnings(as.integer(s$studies)); m <- web_c2_9b_one(s$effect_measure %||b2% a$plan$effect_measure)
     out <- web_c2_9b_one(a$plan$outcome); tp <- web_c2_9b_one(a$plan$timepoint)
@@ -2137,6 +2234,7 @@ web_c2_9b_participants <- function(x,included) {
 web_c2_9b_quant_methods_sentence <- function(x) {
   an<-x$source$analyses
   if(!is.list(an) || !length(an))return(web_c2_author_field("synthesis methods"))
+  if(web_c2_9b_dta_review(x))return(web_c2_9b_dta_methods_sentence(x))
   pick<-function(f)unique(Filter(nzchar,vapply(an,function(a)web_c2_9b_one(f(a$result$summary)),character(1))))
   m<-pick(function(s)s$effect_measure);model<-pick(function(s)s$model_name)
   tau<-pick(function(s)s$tau2_method);ci<-pick(function(s)s$inference_test)
@@ -2161,7 +2259,19 @@ web_c2_9b_quant_conclusion <- function(x) {
   an<-x$source$analyses
   if(!is.list(an) || !length(an))return(web_c2_author_field("conclusion"))
   roles<-vapply(an,function(a)toupper(web_c2_9b_one(a$plan$role)),character(1))
-  a<-an[[if(any(roles=="PRIMARY"))which(roles=="PRIMARY")[[1L]] else 1L]]
+  pos<-if(any(roles=="PRIMARY"))which(roles=="PRIMARY")[[1L]] else 1L
+  a<-an[[pos]]
+  if(web_c2_9b_is_dta(a)) {
+    j<-a$result$dta$joint;dq<-web_c2_9b_dta_question(x)
+    if(anyNA(vapply(c("sensitivity","sensitivity_lower","sensitivity_upper","specificity","specificity_lower","specificity_upper"),
+      web_c2_9b_dta_value,numeric(1),j=j)) || !nzchar(dq$target))return(web_c2_author_field("conclusion"))
+    cc<-web_c2_9b_dta_certainty(x$source,names(an)[[pos]],a)
+    lab<-function(k)if(nzchar(cc[[k]]))paste0(" (",cc[[k]]," certainty of evidence)") else ""
+    return(paste0("Conclusions: In the primary analysis, the pooled sensitivity",
+      if(nzchar(dq$index))paste0(" of ",web_c2_9b_test_phrase(dq$index)) else "",
+      " for ",web_c2_lcfirst(dq$target)," was ",web_c2_9b_dta_est(j,"sensitivity"),lab("sensitivity"),
+      " and the pooled specificity was ",web_c2_9b_dta_est(j,"specificity"),lab("specificity"),"."))
+  }
   s<-a$result$summary
   v<-function(z){z<-suppressWarnings(as.numeric(web_c2_9b_one(z)));if(length(z)!=1L)NA_real_ else z}
   est<-v(s$pooled_effect);lo<-v(s$lower_ci);hi<-v(s$upper_ci)
@@ -2205,6 +2315,11 @@ web_c2_9b_rationale <- function(x) {
     i<-web_c2_9b_one(question$intervention %||b2% question$I)
     comparator<-web_c2_9b_one(question$comparator %||b2% question$comparison %||b2% question$C)
     o<-web_c2_9b_one(question$outcomes %||b2% question$outcome %||b2% question$O)
+    dq<-web_c2_9b_dta_question(x)
+    if(web_c2_9b_dta_review(x) && all(nzchar(c(dq$population,dq$index)))) return(paste0("Among ",web_c2_lcfirst(dq$population),
+      ", the review estimated the diagnostic accuracy (sensitivity and specificity) of ",web_c2_9b_test_phrase(dq$index),
+      if(nzchar(dq$target))paste0(" for ",web_c2_lcfirst(dq$target)) else "",
+      if(nzchar(dq$reference))paste0(", with ",web_c2_9b_test_phrase(dq$reference)," as the reference standard") else "","."))
     if(web_c2_9b_single_group(x) && all(nzchar(c(p,o)))) {
       o<-sub("[.]+$","",web_c2_lcfirst(o))
       measured<-grepl("^(the[[:space:]]+)?(proportion|prevalence|incidence|frequency|rate|percentage|mean|average|correlation|association)\\b",o,ignore.case=TRUE,perl=TRUE)
@@ -2254,7 +2369,13 @@ web_c2_9b_methods <- function(x,narrative=TRUE,original="",extraction_plan=NULL,
   q<-source$research_question
   p<-web_c2_9b_plain(q$population %||b2% q$P);i<-web_c2_9b_plain(q$intervention %||b2% q$I)
   comp<-web_c2_9b_plain(q$comparator %||b2% q$comparison %||b2% q$C)
-  eligible<-if(web_c2_9b_single_group(x) && nzchar(p))paste0("Eligible studies enrolled ",web_c2_lcfirst(p),
+  dq<-web_c2_9b_dta_question(x)
+  eligible<-if(web_c2_9b_dta_review(x) && all(nzchar(c(dq$population,dq$index,dq$reference))))paste0("Eligible studies enrolled ",
+      web_c2_lcfirst(dq$population),", applied ",web_c2_9b_test_phrase(dq$index)," and ",web_c2_9b_test_phrase(dq$reference),
+      " (the reference standard) to the same participants, and reported the 2x2 table of index test results against the reference standard",
+      " or the sensitivity and specificity with the numbers of participants with and without ",
+      if(nzchar(dq$target))web_c2_lcfirst(dq$target) else "the target condition",". ")
+    else if(web_c2_9b_single_group(x) && nzchar(p))paste0("Eligible studies enrolled ",web_c2_lcfirst(p),
       " and reported the outcome of interest. ")
     else if(all(nzchar(c(p,i,comp))))paste0("Eligible studies enrolled ",web_c2_lcfirst(p),
       " and compared ",web_c2_lcfirst(i)," with ",web_c2_lcfirst(comp),". ")
@@ -2812,6 +2933,10 @@ web_c2_auto_draft <- function(x, engine, out, job_id="", scientific_library="", 
     "Do not include a heading, numbered reference list, code fence, or commentary.",
     "Use ordinary paragraphs. Mark author-required information explicitly if unavailable.")
   if(is.list(nma))base_rules<-paste(base_rules,web_nma_manuscript_rules())
+  if(web_c2_9b_dta_review(x))base_rules<-paste(base_rules,
+    "This is a review of diagnostic test accuracy. Describe the index test, the reference standard and the target condition;",
+    "do not describe a treatment effect, an intervention or a comparator, and do not call the pooled sensitivity or specificity statistically significant.",
+    "In the Introduction, state the clinical role and intended use of the index test; in the Discussion, interpret the accuracy for that role.")
   cache <- web_c2_8e_cache_dir(x,engine,paste0(e$model_name,"@",e$reasoning_effort))
   progress<-function(phase,message,cov=NULL,round=NULL)
     web_c2_8g_progress_write(job_id,phase,message,
@@ -3456,7 +3581,7 @@ web_c2_9cd_prepare <- function(root,engine,out,x) {
       list(name="Table 2. Patient and baseline characteristics",file="table2_patient_characteristics.csv"),
       list(name="Table 3. Procedure/intervention characteristics",file="table3_intervention_characteristics.csv"))) {
     # A single-group (prevalence) review has no intervention or comparator to tabulate.
-    if(identical(spec$file,"table3_intervention_characteristics.csv") && web_c2_9b_single_group(x))next
+    if(identical(spec$file,"table3_intervention_characteristics.csv") && (web_c2_9b_single_group(x) || web_c2_9b_dta_review(x)))next
     path<-file.path(stage,"results/manuscript/tables",spec$file)
     tab<-web_c2_9cd_read_tab(path)
     note<-web_c2_9cd_unverified_note(x)
@@ -3668,6 +3793,12 @@ web_c2_coverage_results <- function(results,x,assets,narrative) {
     path<-if(is.list(a))web_c2_r38_forest_path(a) else ""
     if(!nzchar(path))next
     number<-sub("^Figure ([0-9]+)[.].*$","\\1",f$title)
+    if(grepl("(SROC)",f$title,fixed=TRUE)) {
+      lines<-c(lines,paste0("Figure ",number," shows the summary receiver operating characteristic plot for ",
+        web_c2_lcfirst(web_c2_9cd_stem(a$plan$outcome)),", with the summary point and its 95% confidence and prediction regions. ",
+        web_c2_r38_marker(paste0(dirname(path),"/sroc_plot.pdf"))))
+      next
+    }
     lines<-c(lines,paste0("Figure ",number," presents the study-level estimates and the pooled estimate for ",
       web_c2_lcfirst(web_c2_9cd_stem(a$plan$outcome)),", ",web_c2_lcfirst(web_c2_9cd_stem(a$plan$timepoint)),". ",web_c2_r38_marker(path)))
   }
@@ -3925,6 +4056,11 @@ web_c2_9cd_insert_assets <- function(doc,assets,e) {
     doc<-officer::body_add_img(doc,src=fig$path,width=dims[["width"]],height=dims[["height"]])
     doc<-officer::body_add_par(doc,paste0("Source: ",fig$origin,"."),style=e$style_map$normal)
   }
+  for(tab in assets$checklists %||b2% list()) {
+    doc<-officer::body_add_par(doc,tab$title,style=e$style_map$heading2)
+    doc<-flextable::body_add_flextable(doc,web_c2_9cd_word_table(tab$data))
+    doc<-officer::body_add_par(doc,paste0("Source: ",tab$origin,"."),style=e$style_map$normal)
+  }
   doc
 }
 web_c2_9cd_docx_integrity <- function(path,min_figures=1L,min_tables=2L) {
@@ -3959,6 +4095,14 @@ web_c2_9cd_quant_assets <- function(assets,x,root,engine,out) {
   for(v in names(x$source$analyses)) {
     a<-x$source$analyses[[v]]
     if(is.null(a$result$summary))next
+    if(web_c2_9b_is_dta(a)) {
+      for(t in web_c2_9cd_dta_tables(x,v,a,fmt)) {
+        t$title<-paste0("Table ",idx+1L,". ",t$title)
+        assets$tables[[length(assets$tables)+1L]]<-t
+        idx<-idx+1L
+      }
+      next
+    }
     s<-a$result$summary
     k<-suppressWarnings(as.integer(web_c2_9b_one(s$studies)))
     studies<-if(length(k)!=1L || is.na(k))"NR" else as.character(k)
@@ -4005,7 +4149,8 @@ web_c2_9cd_quant_assets <- function(assets,x,root,engine,out) {
     from<-file.path(root,art$path)
     if(!file.exists(from) || !identical(web_c2_9cd_sha(from),art$sha256))
       stop("Selected canonical figure checksum mismatch; no DOCX produced.")
-    dest<-file.path(out,paste0("canonical_forest_",length(assets$figures)+1L,".png"))
+    sroc<-grepl("sroc_plot[.](pdf|png)$",art$path,ignore.case=TRUE)
+    dest<-file.path(out,paste0(if(sroc)"canonical_sroc_" else "canonical_forest_",length(assets$figures)+1L,".png"))
     if(grepl("[.]png$",from,ignore.case=TRUE)) {
       web_assert(isTRUE(file.copy(from,dest,overwrite=TRUE)),
         "Could not stage approved forest figure.","DOCUMENT_GENERATION_FAILED")
@@ -4023,12 +4168,156 @@ web_c2_9cd_quant_assets <- function(assets,x,root,engine,out) {
     n<-n+1L
     a<-x$source$analyses[[as.character(art$analysis_version %||b2% "")]]
     assets$figures[[length(assets$figures)+1L]]<-list(
-      title=paste0("Figure ",n,". Forest plot",if(is.list(a))paste0(": ",web_c2_9cd_stem(a$plan$outcome),
+      title=paste0("Figure ",n,if(sroc)". Summary receiver operating characteristic (SROC) plot" else
+        if(is.list(a) && web_c2_9b_is_dta(a))". Paired forest plot of sensitivity and specificity" else ". Forest plot",if(is.list(a))paste0(": ",web_c2_9cd_stem(a$plan$outcome),
         " (",web_c2_9cd_stem(a$plan$timepoint),")") else ""),
       path=dest,origin="Same-review approved R/26 PDF/PNG artifact (checksum matched)",
       analysis_version=as.character(art$analysis_version %||b2% ""))
   }
+  if(web_c2_9b_dta_review(x))assets$checklists<-list(list(
+    title="Appendix. PRISMA-DTA and PRISMA-DTA for Abstracts: where each item is reported",
+    data=web_c2_9b_prisma_dta_items(x,assets),
+    origin=paste("PRISMA-DTA statement (McInnes et al., JAMA 2018) and PRISMA-DTA for Abstracts (Cohen et al., BMJ 2021);",
+      "locations refer to this generated manuscript")))
   assets
+}
+# The diagnostic-accuracy-specific reporting items. "Reported" names where
+# the generated manuscript reports an item; the others are for the authors
+# (introduction, discussion, funding), never claimed as done.
+web_c2_9b_prisma_dta_items <- function(x,assets) {
+  title<-web_c2_9b_title(x)
+  tabs<-vapply(assets$tables %||b2% list(),function(t)as.character(t$title),character(1))
+  figs<-vapply(assets$figures %||b2% list(),function(f)as.character(f$title),character(1))
+  where<-function(pattern,set)paste(sub("[.].*$","",set[grepl(pattern,set)]),collapse="; ")
+  study<-where("index test results against the reference standard",tabs)
+  pooled<-where("pooled diagnostic accuracy",tabs);sof<-where("Summary of findings",tabs)
+  forest<-where("Paired forest plot",figs);sroc<-where("SROC",figs)
+  ov<-x$source$evidence$tables$Overall_Review
+  quadas<-is.list(ov) && length(ov)>0L && all(vapply(ov,function(r)grepl("^QUADAS",web_c2_9b_one(r$rob_tool)),logical(1)))
+  graded<-length(Filter(function(e)nzchar(web_c2_9b_one(e$component)),x$source$certainty$entries %||b2% list()))>0L
+  done<-function(ok,loc)if(isTRUE(ok) && nzchar(loc))paste("Reported:",loc) else "Author to complete"
+  join<-function(...){v<-c(...);paste(v[nzchar(v)],collapse="; ")}
+  rows<-list(
+    c("Title","Identifies the report as a systematic review (and meta-analysis) of diagnostic test accuracy studies",
+      done(grepl("diagnostic|accuracy|sensitivity",title,ignore.case=TRUE),"Title")),
+    c("Abstract","Objectives: participants, index test and target condition","Reported: Abstract, Background"),
+    c("Abstract","Eligibility criteria","Author to complete"),
+    c("Abstract","Information sources and date of the last search","Reported: Abstract, Methods"),
+    c("Abstract","Methods for assessing risk of bias and applicability","Author to complete"),
+    c("Abstract","Methods of synthesis","Reported: Abstract, Methods"),
+    c("Abstract","Included studies and participants; pooled sensitivity and specificity with confidence intervals","Reported: Abstract, Results"),
+    c("Abstract","Strengths and limitations of the evidence","Author to complete"),
+    c("Abstract","Interpretation and implications","Reported in part: Abstract, Conclusions; the authors add the implications"),
+    c("Abstract","Funding","Author to complete"),
+    c("Abstract","Registration","Reported: Abstract, Registration"),
+    c("Introduction","Clinical role of the index test (intended use; minimally acceptable accuracy where applicable)","Author to complete"),
+    c("Introduction","Objectives in terms of participants, index test and target condition","Reported: Methods, Protocol and registration"),
+    c("Methods","Eligibility criteria","Reported: Methods, Eligibility criteria and study selection"),
+    c("Methods","Definitions used in data extraction (target condition, index test, reference standard, threshold)",
+      done(nzchar(study),join("Methods, Data extraction",study))),
+    c("Methods","Risk of bias and concerns about applicability",done(quadas,"Methods, Risk of bias and certainty assessment (QUADAS-2)")),
+    c("Methods","Diagnostic accuracy measures and unit of assessment","Reported: Methods, Statistical analysis (sensitivity and specificity per participant)"),
+    c("Methods","Handling of multiple thresholds, target condition definitions, readers, indeterminate results or reference standards",
+      "Author to complete: the threshold of each study is shown in the study-level table"),
+    c("Methods","Meta-analysis methods","Reported: Methods, Statistical analysis"),
+    c("Methods","Additional analyses (sensitivity analysis; small-study effects)","Reported: Methods, Statistical analysis"),
+    c("Methods","Certainty of evidence",done(graded,"Methods, Risk of bias and certainty assessment (GRADE-DTA)")),
+    c("Results","Study characteristics (participants, setting, design, target condition, index test, reference standard, sample size, funding)",
+      done(nzchar(study),join(where("^Table 1[.]",tabs),study))),
+    c("Results","Risk of bias and applicability of each study",done(quadas,"Results, Risk of bias in included studies")),
+    c("Results","Results of individual studies: 2x2 data with sensitivity and specificity and their confidence intervals, with a forest or ROC plot",
+      done(nzchar(study),join(study,forest))),
+    c("Results","Synthesis of results with confidence intervals and variability",done(nzchar(pooled),join("Results",pooled,sroc))),
+    c("Results","Additional analyses",done(nzchar(pooled),join("Results",pooled))),
+    c("Results","Certainty of evidence and summary of findings",done(graded,join("Results, Certainty of evidence",sof))),
+    c("Discussion","Summary of the main findings with the strength of evidence","Author to complete"),
+    c("Discussion","Limitations of the studies and of the review","Author to complete"),
+    c("Discussion","Interpretation, including the intended use and clinical role of the index test","Author to complete"),
+    c("Other","Funding","Author to complete"))
+  data.frame(Section=vapply(rows,`[[`,character(1),1L),Item=vapply(rows,`[[`,character(1),2L),
+    `Where reported`=vapply(rows,`[[`,character(1),3L),check.names=FALSE,stringsAsFactors=FALSE)
+}
+
+# A DTA analysis gives three tables: the pooled accuracy (with the derived
+# measures, the model and the sensitivity analysis), the study-level 2x2 data
+# with the index test, reference standard and threshold of each study, and,
+# when GRADE-DTA is approved, the summary of findings per 1,000 people tested.
+web_c2_9cd_dta_tables <- function(x,v,a,fmt) {
+  j<-a$result$dta$joint;num<-function(k)web_c2_9b_dta_value(j,k)
+  label<-paste0(web_c2_lcfirst(web_c2_9cd_stem(a$plan$outcome))," (",web_c2_9cd_stem(a$plan$timepoint),")")
+  int<-function(k){z<-num(k);if(is.na(z))"NR" else format(as.integer(round(z)),big.mark=",")}
+  f3<-function(k){z<-num(k);if(is.na(z))"NR" else formatC(z,format="f",digits=3L)}
+  txt<-function(k)web_c2_9b_one(j[[k]])
+  deeks<-if(identical(txt("deeks_status"),"DONE"))paste0("Slope ",f3("deeks_slope"),"; P=",
+    {p<-num("deeks_p_value");if(is.na(p))"NR" else if(p<0.001)"<0.001" else formatC(p,format="f",digits=3L)}) else
+    if(nzchar(txt("deeks_note")))txt("deeks_note") else "Not done"
+  sa<-nzchar(txt("sa_model_name"))
+  stat<-c("Studies","Participants (with / without the target condition)",
+    "Pooled sensitivity","95% prediction interval, sensitivity","Pooled specificity","95% prediction interval, specificity",
+    "Diagnostic odds ratio","Positive likelihood ratio","Negative likelihood ratio",
+    "Between-study variance, logit sensitivity","Between-study variance, logit specificity","Correlation (rho)",
+    "Model",if(nzchar(txt("fallback_reason")))"Model note",
+    if(sa)c("Sensitivity analysis model","Sensitivity analysis: sensitivity","Sensitivity analysis: specificity"),
+    "Deeks' funnel-plot asymmetry test")
+  value<-c(int("studies"),paste0(int("diseased_n")," / ",int("non_diseased_n")),
+    web_c2_9b_dta_est(j,"sensitivity"),web_c2_9b_dta_pi(j,"sensitivity"),
+    web_c2_9b_dta_est(j,"specificity"),web_c2_9b_dta_pi(j,"specificity"),
+    web_c2_9b_dta_est(j,"dor",percent=FALSE),web_c2_9b_dta_est(j,"lr_positive",percent=FALSE),
+    web_c2_9b_dta_est(j,"lr_negative",percent=FALSE),
+    f3("tau2_logit_sensitivity"),f3("tau2_logit_specificity"),
+    if(is.na(num("rho")))"Not estimated (uncorrelated random effects)" else formatC(num("rho"),format="f",digits=2L),
+    txt("model_name"),if(nzchar(txt("fallback_reason")))txt("fallback_reason"),
+    if(sa)c(paste0(txt("sa_model_name"),if(nzchar(txt("sa_zero_cell_correction")))paste0("; ",txt("sa_zero_cell_correction")) else ""),
+      web_c2_9b_dta_est(j,"sa_sensitivity"),web_c2_9b_dta_est(j,"sa_specificity")),
+    deeks)
+  out<-list(list(title=paste0("Approved ",label," quantitative synthesis: pooled diagnostic accuracy"),
+    data=data.frame(Statistic=stat,Value=value,stringsAsFactors=FALSE),
+    origin="Frozen, approved canonical R/27 bivariate analysis; no Web recalculation"))
+  # Study level: the 2x2 counts with the source records of each study.
+  t<-x$source$evidence$tables
+  pick<-function(r,keys){for(k in keys){z<-web_c2_9b_plain(r[[k]]);if(nzchar(z))return(z)};""}
+  by<-function(rows,key,id)Filter(function(r)identical(web_c2_9b_one(r[[key]]),id),rows %||b2% list())
+  rows<-a$result$study_effects %||b2% list()
+  if(length(rows)) {
+    cell<-function(r,k){z<-suppressWarnings(as.numeric(web_c2_9b_one(r[[k]])));if(length(z)!=1L || is.na(z))"NR" else format(as.integer(round(z)))}
+    pc<-function(r,k)paste0(web_c2_pct(r[[k]])," (",web_c2_pct(r[[paste0(k,"_lower")]]),intToUtf8(8211L),web_c2_pct(r[[paste0(k,"_upper")]]),")")
+    study<-lapply(rows,function(r) {
+      s<-by(t$Target_Study_Verification,"screening_id",web_c2_9b_one(r$screening_id))
+      o<-by(t$Target_Outcome_Verification,"outcome_row_id",web_c2_9b_one(r$outcome_row_id))
+      s<-if(length(s)==1L)s[[1L]] else list();o<-if(length(o)==1L)o[[1L]] else list()
+      src<-web_c2_9b_one(r$table_source)
+      data.frame(Study=web_c2_9b_plain(r$study),
+        `Index test`=pick(s,c("human_verified_index_test","final_index_test","index_test")),
+        Threshold=pick(o,c("human_verified_threshold","final_threshold","threshold")),
+        `Reference standard`=pick(s,c("human_verified_reference_standard","final_reference_standard","reference_standard")),
+        TP=cell(r,"tp"),FP=cell(r,"fp"),FN=cell(r,"fn"),TN=cell(r,"tn"),
+        `Sensitivity, % (95% CI)`=pc(r,"sensitivity"),`Specificity, % (95% CI)`=pc(r,"specificity"),
+        `2x2 table`=if(identical(src,"rebuilt_from_sensitivity_specificity"))"Rebuilt from reported sensitivity and specificity" else
+          if(identical(src,"completed_from_group_sizes"))"Completed from group sizes" else "Reported",
+        check.names=FALSE,stringsAsFactors=FALSE)
+    })
+    out[[length(out)+1L]]<-list(title=paste0("Study-level outcome data: index test results against the reference standard, ",label),
+      data=do.call(rbind,study),origin="Frozen, approved canonical R/27 study table and Human-verified study records",
+      note="Study-level sensitivity and specificity with exact (Clopper-Pearson) 95% confidence intervals.")
+  }
+  # Summary of findings at the approved prevalence (GRADE-DTA).
+  e<-Filter(function(e)identical(web_c2_9b_one(e$analysis_version),v) && nzchar(web_c2_9b_one(e$component)),
+    x$source$certainty$entries %||b2% list())
+  prev<-unique(vapply(e,function(z)web_c2_9b_dta_value(z,"sof_prevalence"),numeric(1)))
+  if(length(prev)==1L && is.finite(prev) && prev>0 && prev<1) {
+    sof<-web_dta_sof(j,prev)
+    cert<-web_c2_9b_dta_certainty(x$source,v,a)
+    out[[length(out)+1L]]<-list(title=paste0("Summary of findings per 1,000 people tested: ",label),
+      data=data.frame(`Test result`=sof$result,
+        `Number per 1,000 (95% CI)`=paste0(sof$per_1000," (",sof$lower," to ",sof$upper,")"),
+        `Certainty of evidence (GRADE)`=vapply(sof$component,function(k)if(nzchar(cert[[k]]))tools::toTitleCase(cert[[k]]) else "Not rated",character(1)),
+        check.names=FALSE,stringsAsFactors=FALSE),
+      origin="Approved GRADE-DTA record and frozen R/27 pooled estimates",
+      note=paste0("At a prevalence of ",formatC(100*prev,format="f",digits=1L),"%",
+        if(identical(web_c2_9b_one(e[[1L]]$sof_prevalence_source),"MEDIAN_OF_INCLUDED_STUDIES"))" (median of the included studies)" else
+          " (recorded by the review team)",". Ranges follow the 95% confidence intervals of the pooled sensitivity and specificity."))
+  }
+  out
 }
 
 web_c2_9cd_require_prisma <- function(assets) {

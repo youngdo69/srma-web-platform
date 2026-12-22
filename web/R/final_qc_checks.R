@@ -220,10 +220,20 @@ web_c3_checks <- function(x,proof,root,engine,check_docx_xml=TRUE) {
    table<-Filter(function(z)z$type=="table",arts);figure<-Filter(function(z)z$type=="figure",arts)
    web_assert(length(table)==1,"Canonical statistical table missing or ambiguous.")
    if(a$plan$role=="PRIMARY")web_assert(length(figure)>0,"Primary canonical figure is required.")
-   t<-web_c1_csv(file.path(root,table[[1]]$path));web_assert(nrow(t)==1,"Unexpected canonical table shape.")
+   t<-web_c1_csv(file.path(root,table[[1]]$path))
+   if(identical(a$result$summary$effect_measure,"DTA")) {
+    # A diagnostic accuracy pair: one table row per component (sensitivity, specificity).
+    parts<-c("sensitivity","specificity");comps<-a$result$dta$components
+    web_assert(nrow(t)==2&&setequal(t$dta_component,parts)&&length(comps)==2,"Unexpected canonical table shape.")
+    dmap<-c(pooled_effect="pooled_effect",lower_ci="pooled_lower_ci",upper_ci="pooled_upper_ci",tau2="heterogeneity_tau2",studies="n_studies")
+    for(cmp in comps){row<-t[t$dta_component==as.character(cmp$dta_component),,drop=FALSE];web_assert(nrow(row)==1,"Unexpected canonical table shape.")
+     for(k in names(dmap))web_assert(isTRUE(all.equal(as.numeric(row[[dmap[[k]]]]),as.numeric(cmp[[k]]),tolerance=1e-12)),paste("Canonical table differs for",cmp$dta_component,k))}
+   } else {
+   web_assert(nrow(t)==1,"Unexpected canonical table shape.")
    for(k in names(map))web_assert(isTRUE(all.equal(as.numeric(t[[map[[k]]]]),as.numeric(a$result$summary[[k]]),tolerance=1e-12)),paste("Canonical table differs for",k))
+   }
    web_assert(identical(a$result$included_studies,a$plan$study_ids)&&identical(a$result$included_rows,a$plan$row_ids)&&identical(a$result$included_reports,a$plan$report_ids),"Analysis study/report/row membership mismatch.")
-   for(f in figure)web_assert(f$sha256==a$result$consistency$figure_sha256&&proof$artifacts[[f$id]]$job==proof$analyses[[v]]$job&&f$path==x$source$artifacts[[f$id]]$path&&a$result$consistency$status=="PASS","Figure lineage differs from its approved table/result job.")
+   for(f in figure)web_assert(f$sha256 %in% c(a$result$consistency$figure_sha256,a$result$consistency$sroc_sha256)&&proof$artifacts[[f$id]]$job==proof$analyses[[v]]$job&&f$path==x$source$artifacts[[f$id]]$path&&a$result$consistency$status=="PASS","Figure lineage differs from its approved table/result job.")
   }
  })
  run("evidence_counts_rob",proof$evidence_version,{

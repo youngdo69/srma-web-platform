@@ -44,6 +44,9 @@ web_c2_facts <- function(source,engine) {
  for(v in names(source$analyses)) {
   a<-source$analyses[[v]]
   for(k in names(a$result$summary))if(is.numeric(a$result$summary[[k]]))add(paste0("A",v,".",k),a$result$summary[[k]],v,paste0("result.summary.",k))
+  # A diagnostic accuracy pair: its pooled and derived values are in the joint summary.
+  j<-a$result$dta$joint
+  if(is.list(j))for(k in names(j))if(is.numeric(j[[k]]))add(paste0("A",v,".dta.",k),j[[k]],v,paste0("result.dta.joint.",k))
  }
  # Approved row-level values may be cited, but never summed or used to recompute a pooled result.
  for(t in names(source$evidence$tables))for(row in source$evidence$tables[[t]])for(k in names(row)) {
@@ -84,6 +87,32 @@ web_c2_prop_result_line <- function(row) {
   if(!is.na(v("q")) && !is.na(v("q_df")))parts<-c(parts,paste0("Cochran's Q=",formatC(v("q"),format="f",digits=2L),
     " with ",as.integer(v("q_df"))," degrees of freedom"))
   paste0(row$analysis_group,": ",paste(parts,collapse="; "))
+}
+# A diagnostic accuracy pair from the joint summary: pooled sensitivity and
+# specificity (percent) with confidence and prediction intervals, the derived
+# ratios, the model used and, when fitted, the Reitsma sensitivity analysis
+# and Deeks' test. No P value is given for the pooled estimates.
+web_c2_dta_result_line <- function(row,a) {
+  j<-a$result$dta$joint;v<-function(k)web_c2_9b_dta_value(j,k);t<-function(k)web_c2_9b_one(j[[k]])
+  whole<-function(k)format(as.integer(round(v(k))),scientific=FALSE)
+  parts<-character()
+  if(!is.na(v("studies")))parts<-c(parts,paste0("k=",as.integer(v("studies"))))
+  if(!anyNA(c(v("total_n"),v("diseased_n"),v("non_diseased_n"))))parts<-c(parts,paste0(whole("total_n")," participants (",
+    whole("diseased_n")," with and ",whole("non_diseased_n")," without the target condition)"))
+  for(k in c("sensitivity","specificity"))parts<-c(parts,paste0("pooled ",k," ",web_c2_9b_dta_est(j,k," to "),
+    if(!identical(web_c2_9b_dta_pi(j,k),"NR"))paste0(", 95% prediction interval ",web_c2_9b_dta_pi(j,k)) else ""))
+  lab<-c(dor="diagnostic odds ratio",lr_positive="positive likelihood ratio",lr_negative="negative likelihood ratio")
+  for(k in names(lab))if(!is.na(v(k)))parts<-c(parts,paste0(lab[[k]]," ",web_c2_9b_dta_est(j,k," to ",percent=FALSE)))
+  out<-paste0(row$analysis_group,": ",paste(parts,collapse="; "),".")
+  if(nzchar(t("model_name")))out<-paste0(out," Model: ",t("model_name"),
+    if(nzchar(t("fallback_reason")))paste0(" (",sub("[.]+$","",t("fallback_reason")),")") else "",".")
+  if(nzchar(t("sa_model_name")) && !anyNA(c(v("sa_sensitivity"),v("sa_specificity"))))out<-paste0(out,
+    " In the sensitivity analysis with the ",t("sa_model_name"),", sensitivity was ",web_c2_9b_dta_est(j,"sa_sensitivity"," to "),
+    " and specificity ",web_c2_9b_dta_est(j,"sa_specificity"," to "),".")
+  if(identical(t("deeks_status"),"DONE") && !is.na(v("deeks_p_value")))out<-paste0(out,
+    " Deeks' funnel-plot asymmetry test: P=",if(v("deeks_p_value")<0.001)"<0.001" else formatC(v("deeks_p_value"),format="f",digits=3L),".")
+  else if(nzchar(t("deeks_note")))out<-paste0(out," ",t("deeks_note"))
+  out
 }
 # A pooled single-group mean or incidence rate with its unit; a rate's
 # tau-squared is on the log scale it was fitted on.
@@ -133,7 +162,7 @@ web_c2_system_blocks <- function(x,engine) {
   a<-x$source$analyses[[v]];row<-as.data.frame(Filter(function(v)length(v)==1,a$result$summary),stringsAsFactors=FALSE)
   # Human-approved role/outcome label replaces only an internal engine group identifier.
   row$analysis_group<-paste(a$plan$role,a$plan$outcome,a$plan$timepoint)
-  line<-if(web_c2_9b_is_prop(a))web_c2_prop_result_line(row) else
+  line<-if(web_c2_9b_is_dta(a))web_c2_dta_result_line(row,a) else if(web_c2_9b_is_prop(a))web_c2_prop_result_line(row) else
     if(web_c2_9b_is_single(a))web_c2_single_result_line(row,a) else paste(e$build_meta_result_sentences(row),collapse="\n")
   line<-gsub("^[-] ","",line);warnings<-unlist(a$result$warnings);technical<-grepl("conversion failure|mbcsToSbcs|font|glyph",warnings,ignore.case=TRUE);display<-c(warnings[!technical],if(any(technical))"Figure-label rendering warnings were recorded; inspect the selected figures before publication.");results<-c(results,line,paste(display,collapse=" "))
   methods<-c(methods,paste(a$plan$role,a$plan$outcome,a$plan$timepoint,":",paste(unlist(a$plan$methods),collapse="; "),paste0(". Executed with ",a$result$R,".")))

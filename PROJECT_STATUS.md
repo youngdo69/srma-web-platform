@@ -30,7 +30,10 @@ model; QUADAS-2; PRISMA-DTA; GRADE-DTA for sensitivity and specificity.
   Low/High/Unclear, figures) and the Web RoB vocabulary; GRADE-DTA rated
   separately for sensitivity and specificity; summary of findings per
   1,000 at the median prevalence (range shown, researcher may change it).
-  R/36 no longer stops on an unclassified design. Next: phase 5 (manuscript).
+  R/36 no longer stops on an unclassified design.
+- Phase 5 done: Web manuscript text, Methods records, tables (pooled accuracy,
+  study 2x2, summary of findings), SROC figure, PRISMA-DTA appendix; Final QC
+  and R/40 handle the pair (test manuscript_dta). Next: phase 6 (Web pilot).
 
 # TABLE2 / AI-REPLAY — Analysed groups in Table 2; AI-response replay test — 2026-12-22
 

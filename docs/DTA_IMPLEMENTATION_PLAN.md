@@ -292,3 +292,29 @@ Done; `dta_engine`, `dta_web` and `b2_ai_replay_dta` extended and passing.
   - The AI used the D1–D4 and A1–A3 domains with Low/Unclear judgements.
   - In this run the AI excluded the no-reference-standard record already at title/abstract. The test accepts this, or exclusion at full text.
 - **Next (phase 5):** the manuscript (methods, results, the summary-of-findings table and figures in R/34, R/38 and the Web manuscript).
+
+## 15. Phase 5 result (2026-12-22)
+
+Done; new test `manuscript_dta` passes (pure-function fixtures, no scientific runtime).
+- **Text (Web manuscript):**
+  - The review question, eligibility, Abstract and conclusion name the population, the index test, the reference standard and the target condition (taken from the PIRD question).
+  - Results give the pooled sensitivity and specificity as percentages with 95% CIs and prediction intervals, the participants with and without the target condition, DOR, LR+ and LR−, the model (and the fallback reason when the reduced model was used), the Reitsma sensitivity analysis and Deeks' test (or why it was not done).
+  - No P value for the pooled estimates and no comparator, effect or "significant" wording. The AI drafting rules for the Introduction and Discussion say the same and ask for the clinical role of the index test.
+  - Conclusion and certainty results state the GRADE-DTA certainty of sensitivity and of specificity separately.
+- **Methods:**
+  - Risk of bias: QUADAS-2 (four risk-of-bias domains, applicability in the first three).
+  - Certainty: GRADE for diagnostic accuracy, rated separately for sensitivity and specificity; how the summary-of-findings prevalence was chosen.
+  - Statistical methods records (for the Methods section and R/40): 2x2 input (and rebuilt or completed tables when used), the bivariate binomial GLMM, Wald CIs on the logit scale, the fallback rule, the delta-method DOR and LRs, heterogeneity from the between-study variances, rho and the prediction region (no Q or I²), the SROC curve, the Reitsma sensitivity analysis, Deeks' test rule, and the lme4 and metafor versions. The plan's default model settings are no longer reported as a conflict for DTA.
+- **Tables and figures:**
+  - Pooled diagnostic accuracy table; study-level table (index test, threshold, reference standard, TP/FP/FN/TN, sensitivity and specificity with exact CIs, and whether the 2x2 table was reported, rebuilt or completed); summary-of-findings table per 1,000 tested at the approved prevalence with the certainty of each component.
+  - The intervention-characteristics table (Table 3) is not produced for DTA.
+  - The SROC plot can be selected as a manuscript figure; figure titles name the paired forest plot and the SROC plot, each with its own Results sentence.
+  - Appendix: PRISMA-DTA and PRISMA-DTA for Abstracts items with where each is reported; items the generator cannot write (clinical role, discussion, funding, abstract eligibility and risk-of-bias methods) are marked "Author to complete".
+- **Checks:**
+  - Final QC compares both canonical table rows (sensitivity, specificity) with the approved result and accepts the SROC figure hash.
+  - R/40 registers the pooled sensitivity and specificity also as percents, every numeric value of the joint summary (DOR, LRs, counts, variances, sensitivity analysis), and each study's 2x2 counts and accuracy (percent).
+  - The renderer registers the joint values as protected facts (`A<version>.dta.<field>`).
+- **Not done here:**
+  - R/34 tables on real DTA data are checked in the phase 6 pilot (R/34 Table 1 and 2 already handle one group per study).
+  - The Web manuscript route has no risk-of-bias figure for any tool (R/37 figures are made only in the toolkit route); a QUADAS-2 figure in the Web manuscript is the same cross-tool gap.
+- **Next (phase 6):** Web UI pilot in `local-data\dta-pilot` (port 3846) with the diabetes and prediabetes PDFs; pooled values must equal the toolkit reference.
