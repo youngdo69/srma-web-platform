@@ -59,6 +59,29 @@ stopifnot(grepl('if(identical(a$effect_measure,"DTA"))row$data_type<-"diagnostic
 an <- paste(readLines("web/R/analysis.R", warn = FALSE), collapse = "\n")
 stopifnot(grepl('"raw_correlation","raw_diagnostic_2x2"', an, fixed = TRUE),
   grepl('"IR","COR","DTA")&&identical(measures,m$effect_measure)', an, fixed = TRUE))
+# Sensitivity and specificity extracted in two rows: the chosen row is completed
+# from exactly one matching row of the same report, never from a different
+# threshold, group or a row that already carries both values.
+mk <- function(id, sens = "", spec = "", thr = ">=5", d = "95", nd = "1320", dt = "diagnostic_accuracy")
+  list(.row_id = id, data_type = dt, reported_sensitivity = sens, reported_specificity = spec,
+       threshold = thr, diseased_n = d, non_diseased_n = nd, timepoint = "Baseline")
+sens_row <- mk("s", sens = "0.80"); spec_row <- mk("p", spec = "0.57")
+cmp <- web_b2_dta_companion(sens_row, list(sens_row, spec_row, mk("q", spec = "0.30", thr = ">=6")), "DTA")
+stopifnot(identical(cmp$field, "reported_specificity"), identical(cmp$row$.row_id, "p"),
+  identical(web_b2_dta_companion(spec_row, list(sens_row, spec_row), "DTA")$field, "reported_sensitivity"),
+  is.null(web_b2_dta_companion(sens_row, list(sens_row, spec_row, mk("p2", spec = "0.56")), "DTA")),
+  is.null(web_b2_dta_companion(sens_row, list(sens_row, mk("p", spec = "0.57", nd = "1000")), "DTA")),
+  is.null(web_b2_dta_companion(sens_row, list(sens_row, mk("p", sens = "0.8", spec = "0.57")), "DTA")),
+  is.null(web_b2_dta_companion(sens_row, list(sens_row, mk("p", spec = "0.57", dt = "reported_effect")), "DTA")),
+  is.null(web_b2_dta_companion(sens_row, list(sens_row, spec_row), "PROP")),
+  is.null(web_b2_dta_companion(mk("s", sens = "0.8", d = ""), list(spec_row), "DTA")))
+stopifnot(grepl("companion<-web_b2_dta_companion(src,g$sources,a$effect_measure)", ev, fixed = TRUE))
+cat("PASS: DTA sensitivity/specificity companion row\n")
+# A set that cannot be pooled says why, so the researcher knows what to change.
+stopifnot(grepl("different operational definitions", web_b2_synthesis_pool_reason(list(study_ids = c("A", "B"),
+    definitions = c("x", "y"), effect_measure = "DTA", role = "Primary", timepoint = "Baseline"))),
+  grepl("only one study", web_b2_synthesis_pool_reason(list(study_ids = "A", definitions = "x"))),
+  identical(web_b2_synthesis_pool_reason(list(quantitative_candidate = TRUE)), ""))
 
 # 5. A real R/27 -> R/33 run, checked by the Web adapter's contract.
 source("web/tests/fixture.R")

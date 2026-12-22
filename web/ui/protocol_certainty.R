@@ -33,9 +33,9 @@ web_pc_server <- function(input, output, session, request, safe, notice, refresh
       shiny::textAreaInput("pc_summary", "Protocol summary (objective, PICO, synthesis approach)", rows = 3, width = "100%"),
       shiny::selectInput("pc_effect_direction", "Effect direction",
         c("Intervention versus comparator" = "INTERVENTION_VS_COMPARATOR",
-          "One group, no comparison (e.g. prevalence, mean, incidence rate, correlation)" = "SINGLE_GROUP"),
+          "No comparison group (e.g. prevalence, mean, incidence rate, correlation, diagnostic accuracy)" = "SINGLE_GROUP"),
         selected = if (length(v$analyses) && all(vapply(v$analyses, function(r)
-          as.character(r$effect_measure) %in% c("PROP", "MEAN", "IR", "COR"), logical(1)))) "SINGLE_GROUP" else "INTERVENTION_VS_COMPARATOR",
+          as.character(r$effect_measure) %in% c("PROP", "MEAN", "IR", "COR", "DTA", "SENS", "SPEC"), logical(1)))) "SINGLE_GROUP" else "INTERVENTION_VS_COMPARATOR",
         width = "100%"),
       shiny::conditionalPanel("input.pc_effect_direction != 'SINGLE_GROUP'",
         shiny::textInput("pc_reference_group", "Reference (comparator) group", width = "100%")),

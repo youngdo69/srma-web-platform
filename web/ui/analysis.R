@@ -41,7 +41,8 @@ web_c1_server <- function(input,output,session,request,safe,notice,refresh) {
  shiny::observeEvent(list(input$page,input$project,input$version),{
   if(!identical(input$page,"Meta-analysis")||!srma_has_text(input$project)||!srma_has_text(input$version))return()
   use_catalog(quiet("analysis_catalog"));packet(quiet("analysis_view"))},priority=-10)
- output$analysis_groups<-shiny::renderTable({x<-catalog();shiny::req(x);x$groups[,intersect(c("analysis_group","meta_analysis_role","study_count","study_design","outcome","timepoint","effect_measure","next_action"),names(x$groups)),drop=FALSE]})
+ output$analysis_groups<-shiny::renderTable({x<-catalog();shiny::req(x);g<-x$groups[,intersect(c("analysis_group","meta_analysis_role","study_count","study_design","outcome","timepoint","effect_measure","next_action"),names(x$groups)),drop=FALSE]
+  if("next_action" %in% names(g))g$next_action<-srma_plain_text(as.character(g$next_action));g})
  shiny::observeEvent(input$analysis_group,{x<-catalog();shiny::req(x,nzchar(input$analysis_group));m<-x$groups[x$groups$analysis_group==input$analysis_group,,drop=FALSE];shiny::req(nrow(m)==1);rows<-x$rows[x$rows$outcome_row_id %in% unlist(x$group_rows[[input$analysis_group]]),,drop=FALSE];shiny::updateSelectInput(session,"analysis_rows",choices=stats::setNames(rows$outcome_row_id,paste(rows$screening_id,rows$outcome_name,rows$timepoint)),selected=character());for(k in c("outcome","timepoint"))shiny::updateTextInput(session,paste0("analysis_",k),value=m[[k]]);shiny::updateTextInput(session,"analysis_design",value=m$study_design)})
  # Saved method settings, described for the researcher (the stored values are unchanged).
  output$analysis_methods<-shiny::renderText({m<-web_c1_methods()
@@ -57,6 +58,10 @@ web_c1_server <- function(input,output,session,request,safe,notice,refresh) {
   # A single-group proportion: the same stored settings, described for one group.
   x<-catalog();g<-input$analysis_group
   measure<-if(!is.null(x) && length(g)==1L && nzchar(g))x$groups$effect_measure[x$groups$analysis_group==g] else character()
+  # A saved plan or result carries its own measure (no study-data list is loaded then).
+  if(!length(measure) || !nzchar(as.character(measure[[1L]]))) {
+   p<-packet();measure<-as.character(p$plan$effect_measure %||b2% "")
+  }
   if(identical(as.character(measure),"PROP")) {
    if(identical(m$binary_correction,"0.5 only0; drop00 FALSE"))value[["binary_correction"]]<-
     "0.5 is added to the event and non-event counts when no participant or every participant has the outcome"

@@ -302,7 +302,12 @@ web_c2_source_layout <- function(assets,out) {
     web_assert(file.copy(fig$path,dest),"Cannot freeze the rendered publication figure.")
     list(id=paste0("figure-",i),file=n,label=label(fig$title),title=fig$title,origin=fig$origin,sha256=web_sha(dest))
   })
-  list(publication=!is.null(assets),tables=tables,figures=figures)
+  out<-list(publication=!is.null(assets),tables=tables,figures=figures)
+  # Optional reporting checklists; omitted when empty so earlier layouts keep their hash.
+  checklists<-lapply(assets$checklists %||b2% list(),function(tab)
+    list(title=tab$title,origin=tab$origin,columns=lapply(tab$data,function(col)as.list(as.character(col)))))
+  if(length(checklists))out$checklists<-checklists
+  out
 }
 
 web_c2_source_write <- function(out,x,layout) {
@@ -342,7 +347,13 @@ web_c2_source_assets <- function(layout,files,out) {
     web_assert(file.copy(files[[fig$file]],dest) && identical(web_sha(dest),fig$sha256),"Cannot stage the frozen figure.")
     list(title=fig$title,path=dest,origin=fig$origin)
   })
-  list(tables=tables,figures=figures)
+  out<-list(tables=tables,figures=figures)
+  checklists<-lapply(layout$checklists %||b2% list(),function(tab) {
+    values<-lapply(tab$columns,function(col)vapply(col,function(v)if(is.null(v))NA_character_ else v,character(1)))
+    list(title=tab$title,data=as.data.frame(values,check.names=FALSE),origin=tab$origin)
+  })
+  if(length(checklists))out$checklists<-checklists
+  out
 }
 
 web_c2_render_word <- function(markdown,engine,dest,publication_assets=NULL) {

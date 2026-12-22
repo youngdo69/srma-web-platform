@@ -120,7 +120,7 @@ web_stat_report <- function(x,evidence,profiles,protocol,verified_analyses=chara
           comparison_method=narrative_plan$comparison_method)
         required(fields,id)
         if(all(vapply(fields,function(v)nzchar(web_stat_text(v)),logical(1))))
-          add(id,"narrative",paste0(a$common_variable," at ",a$timepoint," was synthesized without pooling. ",
+          add(id,"narrative",paste0(a$common_variable," at ",web_stat_lcfirst(a$timepoint)," was synthesized without pooling. ",
             fields$no_pooling_reason," Study-level results were grouped by the approved outcome and time point. ",
             "The protocol specified the following comparison approach. ",fields$comparison_method),c(witness,list(group=id)))
         if(!identical(narrative_plan$missing_data,"PRESERVE_UNREPORTED"))gap(id,"missing_data") else

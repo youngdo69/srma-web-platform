@@ -212,3 +212,47 @@ mr<-paste(readLines("web/R/manuscript.R",warn=FALSE),collapse="\n")
 stopifnot(grepl("as.character(result$sroc_path %||b2% character())",mr,fixed=TRUE),
   grepl("This is a review of diagnostic test accuracy.",mr,fixed=TRUE))
 cat("manuscript_dta: PASS\n")
+
+# The manuscript worker loads the module that defines the DTA summary of
+# findings (it runs in the engine entry, not in the app).
+entry<-paste(readLines("web/adapter/engine_entry.R",warn=FALSE),collapse="\n")
+defs<-vapply(parse("web/R/protocol_certainty.R",keep.source=FALSE),function(e)
+  if(is.call(e)&&identical(as.character(e[[1]]),"<-")&&is.name(e[[2]]))as.character(e[[2]]) else "",character(1))
+stopifnot("web_dta_sof" %in% defs,grepl('"web/R/protocol_certainty.R"',entry,fixed=TRUE),
+  grepl("web_dta_sof(",paste(readLines("web/R/manuscript.R",warn=FALSE),collapse="\n"),fixed=TRUE))
+cat("PASS: manuscript worker loads the DTA summary of findings\n")
+
+# Pilot findings (2026-12-22):
+# - the SROC figure is recognised by its artifact name (staged paths are hashed);
+# - the summary-of-findings table is named as such in the figures/tables sentence;
+# - a proper-name test ("American Diabetes Association ...") keeps its capital;
+# - the PRISMA-DTA appendix survives the frozen layout and reaches the Word file.
+ms<-paste(readLines("web/R/manuscript.R",warn=FALSE),collapse="\n")
+stopifnot(grepl('basename(c(as.character(art$name %||b2% ""),art$path))',ms,fixed=TRUE),
+  any(grepl("^sroc.*[.](pdf|png)$|sroc_plot[.](pdf|png)$",basename(c("sroc_primary_type_2_diabetes_bbef6d0b.png","config/generated/manuscript_assets/ab12.png")),ignore.case=TRUE)),
+  !any(grepl("^sroc.*[.](pdf|png)$|sroc_plot[.](pdf|png)$",basename(c("forest_primary_type_2_diabetes_bbef6d0b.png","config/generated/manuscript_assets/ab12.png")),ignore.case=TRUE)))
+stopifnot(identical(web_c2_table_sentence(c("Table 1. Study characteristics","Table 2. Approved type 2 diabetes (at testing) quantitative synthesis",
+  "Table 3. Study-level 2x2 data","Table 4. Summary of findings: type 2 diabetes")),
+  "Study characteristics are presented in Tables 1 and 3, the approved pooled analyses in Table 2 and the summary of findings in Table 4."))
+stopifnot(identical(web_c2_lcfirst("American Diabetes Association risk test"),"American Diabetes Association risk test"),
+  identical(web_c2_lcfirst("Fasting glucose"),"fasting glucose"),identical(web_c2_lcfirst("Postoperative AKI"),"postoperative AKI"),
+  identical(web_stat_lcfirst("Single test visit (cross-sectional)"),"single test visit (cross-sectional)"))
+lay<-web_c2_source_layout(list(tables=list(),figures=list(),checklists=list(list(title="Appendix. PRISMA-DTA",
+  data=data.frame(Section="Title",Item="Identify as DTA",`Where reported`="Reported: Title",check.names=FALSE),origin="PRISMA-DTA"))),tempdir())
+back<-web_c2_source_assets(jsonlite::fromJSON(jsonlite::toJSON(lay,auto_unbox=TRUE,null="null"),simplifyVector=FALSE),list(),tempdir())
+stopifnot(length(back$checklists)==1L,identical(back$checklists[[1]]$data$`Where reported`,"Reported: Title"),
+  is.null(web_c2_source_layout(list(tables=list(),figures=list()),tempdir())$checklists))
+if(all(vapply(c("officer","flextable"),requireNamespace,logical(1),quietly=TRUE))) {
+  e<-list(style_map=list(heading1="heading 1",normal="Normal"))
+  doc<-web_c2_9e_append_endmatter(officer::read_docx(),back,e)
+  txt<-officer::docx_summary(doc)$text
+  stopifnot(any(txt=="Appendix. PRISMA-DTA"),any(grepl("Identify as DTA",txt,fixed=TRUE)))
+}
+# A Discussion may name the verified positivity threshold of the index test.
+np<-web_c2_defs(getwd(),40);xt<-x
+xt$source$evidence$tables$Target_Outcome_Verification<-list(list(.verified_by="reviewer",threshold="Risk score \u22655"))
+txt5<-"Referral at the threshold of 5 or more changes the yield."
+stopifnot(isTRUE(tryCatch({web_c2_9f_numeric_source_gate(txt5,"Discussion",xt,np);TRUE},error=function(e)FALSE)))
+xt$source$evidence$tables$Target_Outcome_Verification[[1]]$.verified_by<-""
+stopifnot(!isTRUE(tryCatch({web_c2_9f_numeric_source_gate(txt5,"Discussion",xt,np);TRUE},error=function(e)FALSE)))
+cat("PASS: DTA manuscript pilot findings\n")

@@ -1205,6 +1205,30 @@ web_b2_verified_row_label <- function(row) {
   out<-one(row$outcome_name)
   paste0(if(nzchar(id))id else "one row",if(nzchar(out))paste0(" (",out,")") else "")
 }
+# DTA: an AI extraction may give the sensitivity and the specificity of the
+# same index test, threshold and groups in two rows. Find the one row of this
+# report that supplies the missing value: same data type, threshold, group
+# sizes, timepoint and index/reference test, carrying only the missing value.
+# Returns NULL unless exactly one such row exists (no guessing); Human numeric
+# verification still checks both values against the PDF.
+web_b2_dta_companion <- function(src,sources,measure) {
+  v<-function(r,k)trimws(as.character(r[[k]] %||b2% ""))
+  if(!identical(measure,"DTA")||!identical(tolower(v(src,"data_type")),"diagnostic_accuracy"))return(NULL)
+  cells<-c("true_positive","false_positive","false_negative","true_negative")
+  if(all(nzchar(vapply(cells,function(k)v(src,k),character(1)))))return(NULL)
+  if(!nzchar(v(src,"diseased_n"))||!nzchar(v(src,"non_diseased_n")))return(NULL)
+  have<-c(nzchar(v(src,"reported_sensitivity")),nzchar(v(src,"reported_specificity")))
+  if(sum(have)!=1L)return(NULL)
+  need<-if(have[[1L]])"reported_specificity" else "reported_sensitivity"
+  other<-setdiff(c("reported_sensitivity","reported_specificity"),need)
+  keys<-c("threshold","diseased_n","non_diseased_n","timepoint","index_test","reference_standard")
+  hits<-Filter(function(r)is.list(r)&&!identical(v(r,".row_id"),v(src,".row_id"))&&
+    identical(tolower(v(r,"data_type")),"diagnostic_accuracy")&&
+    nzchar(v(r,need))&&!nzchar(v(r,other))&&
+    all(vapply(keys,function(k)identical(v(r,k),v(src,k)),logical(1))),sources %||b2% list())
+  if(length(hits)!=1L)return(NULL)
+  list(row=hits[[1L]],field=need)
+}
 web_b2_save_human_harmonization <- function(con,settings,actor,project_id,version_id,values) {
   c<-web_b2_context(con,settings,actor,project_id,version_id);x<-c$packet
   web_assert(identical(x$stage,"EXTRACTION")&&
@@ -1316,7 +1340,12 @@ web_b2_save_human_harmonization <- function(con,settings,actor,project_id,versio
   base_rows<-x$tables$Target_Outcome_Verification %||b2% list()
   locked<-Filter(function(r)isTRUE(r$.web_harmonized_result)&&
     as.character(r$verification_status %||b2% "") %in% c("Verified","Corrected"),base_rows)
-  web_assert(!length(locked),"Harmonization edits require explicit review of previously verified rows.","USER_ACTION_REQUIRED")
+  # Verified numbers are never discarded silently: each verified row is
+  # reopened explicitly by the researcher first.
+  web_assert(!length(locked),paste0("These common-outcome rows are already verified: ",
+    paste(vapply(locked,web_b2_verified_row_label,character(1)),collapse="; "),
+    ". To change the common outcomes, open each of these rows in Step 5, write why it is reopened in \"human outcome notes\" and save it (it returns to Needs clarification). Then save the common outcomes again and verify the new rows."),
+    "USER_ACTION_REQUIRED")
   base_rows<-Filter(function(r)!isTRUE(r$.web_harmonized_result),base_rows)
   # Existing independent verified included rows cannot be silently displaced.
   old_approved<-Filter(function(r)as.character(r$screening_id %||b2% "") %in%
@@ -1355,6 +1384,11 @@ web_b2_save_human_harmonization <- function(con,settings,actor,project_id,versio
       "false_negative","true_negative","reported_sensitivity","reported_specificity",
       "diseased_n","non_diseased_n"))
       if(is.null(row[[k]]))row[[k]]<-as.character(src[[k]] %||b2% "")
+    companion<-web_b2_dta_companion(src,g$sources,a$effect_measure)
+    if(!is.null(companion)) {
+      row[[companion$field]]<-as.character(companion$row[[companion$field]])
+      row$.source_ai_companion_row_id<-as.character(companion$row$.row_id)
+    }
     row$screening_id<-g$screening_id
     # Never use the shared protocol label as the paper's original name.
     row$outcome_definition<-g$reported_definition
@@ -1385,7 +1419,7 @@ web_b2_save_human_harmonization <- function(con,settings,actor,project_id,versio
     numeric_keys<-c("intervention_events","comparator_events","intervention_mean","comparator_mean",
       "effect_estimate","lower_ci","upper_ci","true_positive","false_positive","false_negative",
       "true_negative","reported_sensitivity","reported_specificity")
-    has_source_value<-any(vapply(numeric_keys,function(k)nzchar(trimws(as.character(src[[k]] %||b2% ""))),logical(1)))
+    has_source_value<-any(vapply(numeric_keys,function(k)nzchar(trimws(as.character(row[[k]] %||b2% ""))),logical(1)))
     row$value_status<-if(has_source_value)"REPORTED" else "MISSING"
     row$.row_id<-web_id()
     # Mark the Human mapping author; preserve independent subsequent numerical
@@ -1567,6 +1601,17 @@ web_b2_synthesis_catalog <- function(x) {
     out[[i]]$strata[[j]]<-z
   }
   out
+}
+# Why a synthesis set cannot be pooled, in words the researcher can act on.
+web_b2_synthesis_pool_reason <- function(z) {
+  if(isTRUE(z$quantitative_candidate))return("")
+  if(length(z$study_ids)<2L)return("Pooling not selectable: only one study reports this result.")
+  if(length(z$definitions)!=1L)return("Pooling not selectable: the studies have different operational definitions. To pool them, give them the same definition in Step 3 (Common outcomes).")
+  if(!nzchar(as.character(z$effect_measure %||b2% "")))return("Pooling not selectable: choose an effect measure in Step 3 (Common outcomes).")
+  if(identical(z$role,"Narrative only"))return("Pooling not selectable: the analysis role is Narrative only.")
+  if(tolower(as.character(z$timepoint %||b2% "")) %in% c("not reported","unknown","unreported","not stated"))
+    return("Pooling not selectable: the analysis timepoint is not reported. Set it in Step 3 (Common outcomes).")
+  "Pooling not selectable: fewer than two compatible studies or unresolved definition/timepoint."
 }
 web_b2_synthesis_plan_values <- function(values) {
   web_assert(is.list(values)&&identical(names(values),"decisions_json")&&
@@ -2217,6 +2262,15 @@ web_b2_upload <- function(con,settings,actor,project_id,version_id,row_id,upload
  source<-web_inside(upload$datapath[[1]],upload_root);web_assert(!nzchar(Sys.readlink(upload$datapath[[1]])),"Symlink uploads are not accepted.")
  size<-file.info(source)$size;web_assert(is.finite(size)&&size>0&&size<=20*1024^2&&identical(as.numeric(upload$size[[1]]),as.numeric(size)),"The PDF must be nonempty and at most 20 MB.")
  f<-file(source,"rb");sig<-readBin(f,"raw",5);close(f);web_assert(identical(sig,charToRaw("%PDF-")),"The file does not have a valid PDF signature.")
+ # One PDF belongs to one report. An identical file already attached to a
+ # different report almost always means the wrong report was selected (e.g. the
+ # selection moved back after the previous save); refuse instead of attaching
+ # it twice or silently replacing that report's PDF.
+ incoming_sha<-web_sha(source)
+ same<-Filter(function(a)!identical(a$.row_id,row_id)&&identical(as.character(a$.pdf_sha256 %||b2% ""),incoming_sha),x$tables$Author_Final_Review)
+ web_assert(!length(same),paste0("This PDF is already attached to another report (",same[[1]]$screening_id %||b2% "",
+   if(nzchar(as.character(same[[1]]$study_id %||b2% "")))paste0(", ",same[[1]]$study_id) else "",
+   "). Select the report this PDF belongs to and choose its PDF again. Nothing was saved."))
  root<-tempfile("pdf-version-",settings$data_root);dir.create(root);on.exit(unlink(root,recursive=TRUE));web_copy_version(con,settings,actor,project_id,version_id,root)
  row<-x$tables$Author_Final_Review[[i]];dest<-web_inside(file.path(root,row$.pdf_relative),root,exists=FALSE);dir.create(dirname(dest),recursive=TRUE,showWarnings=FALSE);web_assert(file.copy(source,dest,overwrite=TRUE),"PDF upload failed.")
  row$pdf_status<-"Available";row$retrieval_status<-"Available";row$pdf_path<-row$.pdf_relative;row$.pdf_sha256<-web_sha(dest);row$author_final_decision<-"";row$author_final_exclusion_reason<-"";row$.actor<-NULL;row$.source<-"SYSTEM OUTPUT";row$.uploaded_by<-actor;row$.uploaded_at<-web_now()

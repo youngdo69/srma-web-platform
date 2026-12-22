@@ -33,7 +33,11 @@ model; QUADAS-2; PRISMA-DTA; GRADE-DTA for sensitivity and specificity.
   R/36 no longer stops on an unclassified design.
 - Phase 5 done: Web manuscript text, Methods records, tables (pooled accuracy,
   study 2x2, summary of findings), SROC figure, PRISMA-DTA appendix; Final QC
-  and R/40 handle the pair (test manuscript_dta). Next: phase 6 (Web pilot).
+  and R/40 handle the pair (test manuscript_dta).
+- Phase 6 done (2026-12-23): Web UI pilot in local-data\dta-pilot; pooled
+  sensitivity 62.4% and specificity 70.7% (k = 2, reduced GLMM) equal the
+  independent lme4/metafor reference; Word manuscript version 59. Generic
+  fixes and findings are in plan section 16. Next: phase 7 (regression, PR).
 
 # TABLE2 / AI-REPLAY — Analysed groups in Table 2; AI-response replay test — 2026-12-22
 

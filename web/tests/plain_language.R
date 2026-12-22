@@ -14,6 +14,11 @@ p <- srma_plain_text(c(
 stopifnot(!any(grepl("Worker|operator|CANONICAL|R/[0-9]|[0-9a-f]{16}|_", p)),
   grepl("your administrator", p[[1]]), grepl("PRISMA: passed", p[[2]], fixed = TRUE),
   identical(p[[5]], "Evidence package - Not prepared"), grepl("needs your action", p[[6]]))
+# Report identifiers shown in the record list stay readable; codes still become words.
+stopifnot(identical(srma_plain_text("Full-text PDF saved for SCR_000396 (Woo 2017). State: USER_ACTION_REQUIRED"),
+  "Full-text PDF saved for SCR_000396 (Woo 2017). State: needs your action"))
+stopifnot(identical(srma_plain_text("Proceed to R/27 after confirming clinical compatibility."),
+  "Proceed to meta-analysis after confirming clinical compatibility."))
 # Scientific text is left alone.
 stopifnot(identical(srma_plain_text("RR 0.67 (95% CI 0.25 to 1.78); eGFR <30."),
   "RR 0.67 (95% CI 0.25 to 1.78); eGFR <30."))

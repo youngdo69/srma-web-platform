@@ -318,3 +318,29 @@ Done; new test `manuscript_dta` passes (pure-function fixtures, no scientific ru
   - R/34 tables on real DTA data are checked in the phase 6 pilot (R/34 Table 1 and 2 already handle one group per study).
   - The Web manuscript route has no risk-of-bias figure for any tool (R/37 figures are made only in the toolkit route); a QUADAS-2 figure in the Web manuscript is the same cross-tool gap.
 - **Next (phase 6):** Web UI pilot in `local-data\dta-pilot` (port 3846) with the diabetes and prediabetes PDFs; pooled values must equal the toolkit reference.
+
+## 16. Phase 6 result (2026-12-23)
+
+Web UI pilot in `local-data\dta-pilot` (port 3846), run through the visible web app; question: ADA diabetes risk test for undiagnosed type 2 diabetes and prediabetes.
+- **Exit criterion met.** Pooled values equal an independent lme4/metafor reference computed from the same 2x2 tables:
+  - GLMM, reduced model (k = 2, uncorrelated random effects): sensitivity 62.4% (30.0–86.5), specificity 70.7% (50.1–85.3); prediction intervals 15.3–93.9 and 35.3–91.4; DOR 3.99 (0.80–20.07), LR+ 2.13 (0.95–4.74), LR− 0.53 (0.22–1.29).
+  - Reitsma sensitivity analysis: 61.4% (19.5–91.3) and 70.9% (41.6–89.3).
+  - 2x2 tables: Doddamani 2021 reported (7/25/12/116); Woo 2017 rebuilt from reported 0.80/0.57 (76/568/19/752).
+- **Path covered:** search, screening, full text (3 included), AI extraction, harmonisation, human verification, QUADAS-2 (AI drafts accepted), analysis plan and result, protocol amendment, GRADE-DTA (both very low), summary of findings at the median prevalence 9.3% (range 6.7–11.9%), manuscript (Word file, version 59, "Manuscript for approval"). R/40 release check not run (paid; run only when asked).
+- **Toolkit fixes from the pilot (all generic, with tests):**
+  - A PDF already attached to another report is refused; an upload is refused when the selected report changed after the file was chosen; the saved notice names the report.
+  - A DTA source row with only sensitivity or only specificity is completed from exactly one matching companion row (same threshold, group sizes, timepoint, index test and reference standard).
+  - Step 4 says why a set cannot be pooled (one study, different definitions, no measure, narrative only, no timepoint); Step 3 says what must match for pooling; the harmonisation lock message says how to reopen verified rows.
+  - The no-comparison option names diagnostic accuracy; DTA, SENS and SPEC are in the default single-group list.
+  - DTA methods text on plan and result versions; plain-language next action; record IDs (SCR_000396) kept in plain text.
+  - The manuscript worker loads `web/R/protocol_certainty.R` (summary of findings).
+  - Manuscript: SROC figure recognised by its artifact name; the summary-of-findings table named in the tables sentence; proper names such as "American Diabetes Association" keep their capital; the PRISMA-DTA appendix is carried in the frozen layout and printed after the figures; verified test thresholds ("score of 5 or more") count as approved numbers in the AI Discussion; the narrative-synthesis timepoint is lower-cased mid-sentence.
+- **Findings (not fixed; need a decision or are outside DTA):**
+  - The PubMed search missed three benchmark studies that call the test a "screening score/tool"; there is no import from other sources.
+  - Woo: the AI took 0.57 from Table 3, not 56.7% from Table 2, so TN is 752 rather than the benchmark's 749. By design there is no manual number entry.
+  - Narrative-only sets in a quantitative manuscript are not reported in Results (Scanlan prediabetes 77.8% / 41.7%); the AI Discussion asks the author for them. This is a mixed-synthesis limitation for every measure.
+  - Scanlan (narrative only) has no QUADAS-2 rows.
+  - The manuscript start says "about a minute" but took about 2 minutes with no progress; raw column names (version_id, analysis_id, stage) show on the analysis results page.
+  - AI search generation is not deterministic (first run needed review).
+  - Tests: `manuscript_revision` fails also on main ("archived section cannot be isolated"); `c1_fixture` needs C1_TEST_LIBRARY; `numeric_source_locations` passes only under R 4.6 (the runner starts it under R 4.3.3).
+- **Next (phase 7):** regression, PROJECT_STATUS, PR; merge only on PM approval.

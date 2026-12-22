@@ -929,8 +929,14 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     shiny::updateSelectInput(session,"evidence_table",selected=restore$table)
     shiny::updateSelectInput(session,"evidence_row",selected=restore$row_id)
    },once=TRUE)
-   if(identical(target$return_kind,"PDF"))
-    notice("Full-text PDF saved. The new Evidence Version is loaded; select the next report to upload another PDF.")
+   if(identical(target$return_kind,"PDF")){
+    hit<-Filter(function(a)identical(a$.row_id,restore$row_id),x$tables$Author_Final_Review %||b2% list())
+    sid<-if(length(hit))as.character(hit[[1]]$screening_id %||b2% "") else ""
+    study<-if(length(hit))as.character(hit[[1]]$study_id %||b2% "") else ""
+    if(nzchar(sid)&&nzchar(study))sid<-paste0(sid," (",study,")")
+    notice(if(nzchar(sid))paste0("Full-text PDF saved for ",sid,". The new Evidence Version is loaded; select the next report to upload another PDF.")
+      else "Full-text PDF saved. The new Evidence Version is loaded; select the next report to upload another PDF.")
+   }
    else if(identical(target$return_kind,"OUTCOME_ADD"))
     notice("Blank outcome/timepoint row added and selected. Only report identity was retained; no AI numbers, outcome name, or Human approval was inherited. Enter a single outcome name, then select an AI source explicitly.")
    else
@@ -1532,6 +1538,8 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
       "Effect measures are suggested automatically from PDF-reported statistics or labelled analysis candidates. ",
       "Choose the analysis effect measure under Definition and analysis settings when results should be pooled ",
       "(for example RR from event counts); results with a different measure or timepoint stay in separate sets."),
+    shiny::tags$p(style="color:#92400e;",
+      "Results you want to pool need the same common outcome name, timepoint, effect measure and operational definition. Set these before you verify the numbers in Step 5."),
     advisory_panel,
     cards,
     shiny::checkboxInput("evidence_harm_confirm",
@@ -1577,7 +1585,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
               if(n==1L)" contributing study; no pooling." else " contributing studies; quantitative eligibility pending verification.")),
             shiny::tags$ul(style="padding-left:20px;margin:6px 0;",names_text),
             if(!possible)shiny::tags$small(style="display:block;color:#92400e;margin-bottom:5px;",
-              "Pooling not selectable: fewer than two compatible studies or unresolved definition/timepoint."),
+              web_b2_synthesis_pool_reason(s)),
             shiny::tags$div(style="color:#475569;font-size:.9em;margin:5px 0;",
               shiny::tags$strong("Toolkit suggested route: "),
               if(identical(initial,"QUANTITATIVE_CANDIDATE"))
@@ -2331,7 +2339,16 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
      shiny::textInput("evidence_single_reviewer_reason","Reason no second reviewer is available")),
    shiny::actionButton("evidence_verify","Verify extraction as a second reviewer"))
  })
+ # The PDF is bound to the report that was selected when the file was chosen.
+ # After a save the page moves back to the saved report, so a file chosen for
+ # one report must never be attached to whichever report is selected later.
+ pdf_target<-shiny::reactiveVal(NULL)
+ pdf_controls_reset<-shiny::reactiveVal(0L)
+ shiny::observeEvent(input$evidence_pdf,{
+  pdf_target(as.character(shiny::isolate(input$evidence_row) %||b2% ""))
+ },ignoreInit=TRUE)
  output$evidence_pdf_controls<-shiny::renderUI({
+  pdf_controls_reset()
   if(!isTRUE(control_visibility()$pdf))return(NULL)
   shiny::tagList(
    shiny::fileInput("evidence_pdf","Full-text PDF for selected report",accept=".pdf"),
@@ -2528,6 +2545,11 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
  shiny::observeEvent(input$evidence_upload,{
   shiny::req(input$project,input$version,input$evidence_row,input$evidence_pdf)
   report_id<-input$evidence_row
+  if(!identical(pdf_target(),as.character(report_id))){
+   notice("The selected report changed after this PDF was chosen. Choose the PDF again for the selected report. Nothing was saved.")
+   return()
+  }
+  pdf_target(NULL);pdf_controls_reset(pdf_controls_reset()+1L)
   result<-safe(request("evidence_upload",list(project_id=input$project,
     version_id=input$version,row_id=report_id,upload=input$evidence_pdf)))
   saved(result,auto_load=TRUE,return_table="Author_Final_Review",return_row=report_id,return_kind="PDF")

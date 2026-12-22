@@ -81,11 +81,14 @@ stopifnot(!fails(web_protocol_validate(list(statistical_methods = list(analyses 
 pc_src <- paste(readLines("web/R/protocol_certainty.R", warn = FALSE), collapse = "\n")
 stopifnot(grepl('as.character(s$effect_measure) %in% c("PROP", "MEAN", "IR", "COR")', pc_src, fixed = TRUE),
   grepl('"SINGLE_GROUP"', paste(readLines("web/ui/protocol_certainty.R", warn = FALSE), collapse = "\n"), fixed = TRUE),
+  # A review of diagnostic accuracy has no comparison group either.
+  grepl('c("PROP", "MEAN", "IR", "COR", "DTA", "SENS", "SPEC")', paste(readLines("web/ui/protocol_certainty.R", warn = FALSE), collapse = "\n"), fixed = TRUE),
   grepl("pooled proportion %.1f%%", paste(readLines("web/ui/protocol_certainty.R", warn = FALSE), collapse = "\n"), fixed = TRUE))
 ms <- new.env()
 for (e in parse("web/R/manuscript.R", keep.source = FALSE))
   if (is.call(e) && identical(as.character(e[[1]]), "<-") && is.name(e[[2]]) &&
-      as.character(e[[2]]) %in% c("web_c2_9b_one", "web_c2_9b_measure", "web_c2_9b_rob_certainty_methods")) eval(e, ms)
+      as.character(e[[2]]) %in% c("web_c2_9b_one", "web_c2_9b_measure", "web_c2_9b_rob_certainty_methods",
+        "web_c2_9b_is_dta", "web_c2_9b_dta_analyses")) eval(e, ms)
 g_prev <- list(certainty = list(entries = list(list(start = "High", design = "Observational"))))
 g_mix <- list(certainty = list(entries = list(list(start = "High", design = "RCT"), list(start = "Low", design = "Observational"))))
 t_prev <- ms$web_c2_9b_rob_certainty_methods(g_prev)

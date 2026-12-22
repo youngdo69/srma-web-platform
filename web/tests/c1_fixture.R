@@ -33,7 +33,9 @@ for(i in 1:4){edit("Reviewer_1",i,list(decision="Include",notes="Human screening
 step("finalize_screening")
 # Real small PDF signature fixture; no real paper or provider-generated content.
 pdf<-file.path(upload_root,"synthetic.pdf");writeLines(c("%PDF-1.4","1 0 obj << /Type /Catalog >> endobj","trailer << /Root 1 0 R >>","%%EOF"),pdf)
-for(i in 1:4){x<-context();v<-web_b2_upload(con,s,actor,v$project_id,v$version_id,x$tables$Author_Final_Review[[i]]$.row_id,data.frame(name="synthetic.pdf",datapath=pdf,size=file.info(pdf)$size),upload_root)
+# One distinct PDF per report: the upload refuses a file already attached to another report.
+for(i in 1:4){pdf_i<-file.path(upload_root,paste0("synthetic_",i,".pdf"));writeLines(c(readLines(pdf),paste0("% synthetic report ",i)),pdf_i)
+ x<-context();v<-web_b2_upload(con,s,actor,v$project_id,v$version_id,x$tables$Author_Final_Review[[i]]$.row_id,data.frame(name=basename(pdf_i),datapath=pdf_i,size=file.info(pdf_i)$size),upload_root)
  edit("Author_Final_Review",i,list(author_final_decision=if(i==4)"Exclude" else "Include",author_final_exclusion_reason=if(i==4)"Ineligible" else "",author_notes="Explicit synthetic full-text review",study_id=paste0("STUDY_",i)))}
 step("register_fulltext");step("finalize_included_studies");stopifnot(length(context()$included_reports)==3)
 step("prepare_extraction")

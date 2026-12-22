@@ -2142,7 +2142,10 @@ web_c2_month_year <- function(d) {
 web_c2_lcfirst <- function(s) {
   # Lower-case the first letter of ordinary words only; acronyms and mixed-case
   # terms such as "HbA1c" or "LDL-C" stay as written.
-  if(grepl("^[A-Z][a-z]*([^A-Za-z0-9]|$)",s))paste0(tolower(substr(s,1L,1L)),substr(s,2L,nchar(s))) else s
+  # A capitalised word followed by another capitalised word (not an acronym) is
+  # taken as a proper name ("American Diabetes Association risk test") and kept;
+  # "Postoperative AKI" still becomes "postoperative AKI".
+  if(grepl("^[A-Z][a-z]*([^A-Za-z0-9]|$)",s) && !grepl("^[A-Z][a-z]*[[:space:]]+[A-Z][a-z]",s))paste0(tolower(substr(s,1L,1L)),substr(s,2L,nchar(s))) else s
 }
 web_c2_db_key <- function(x) gsub("[^a-z0-9]","",tolower(x))
 # Databases enabled in the protocol configuration. Accepts both `pubmed: true`
@@ -2738,6 +2741,15 @@ web_c2_9f_approved_numeric_sources <- function(x,parser) {
     if(length(sig))facts[[length(facts)+1L]]<-sig
   }
   if(!is.list(analyses))return(facts)
+  # A diagnostic-accuracy review may name the test's positivity threshold
+  # ("a score of 5 or more"); thresholds of human-verified outcome rows count.
+  if(web_c2_9b_dta_analyses(analyses)) {
+    for(r in (x$source$evidence$tables %||b2% list())$Target_Outcome_Verification %||b2% list()) {
+      if(!is.list(r) || !nzchar(web_c2_9b_one(r$.verified_by)))next
+      sig<-web_c2_9f_numeric_signature(web_c2_9b_one(r$threshold),parser)
+      if(length(sig))facts[[length(facts)+1L]]<-sig
+    }
+  }
   for(a in analyses) {
     summary<-a$result$summary
     if(is.null(summary))next
@@ -3769,8 +3781,9 @@ web_c2_table_sentence <- function(titles) {
   # Network tables: "Treatments in the network", "League table of all treatment
   # pairs", "Treatment ranking by P-score" and the network estimates/consistency.
   kind<-ifelse(grepl("network|league table|treatment ranking|P-score",titles,ignore.case=TRUE),"the network meta-analysis",
+    ifelse(grepl("summary of findings",titles,ignore.case=TRUE),"the summary of findings",
     ifelse(grepl("quantitative synthesis",titles,ignore.case=TRUE),"the approved pooled analyses",
-    ifelse(grepl("outcome",titles,ignore.case=TRUE),"verified study-level outcome data","study characteristics")))
+    ifelse(grepl("outcome",titles,ignore.case=TRUE),"verified study-level outcome data","study characteristics"))))
   span<-function(n) {
     n<-sort(n)
     if(length(n)==1L)return(paste("Table",n))
@@ -3964,6 +3977,13 @@ web_c2_9e_append_endmatter <- function(doc,assets,e) {
     note<-web_c2_9e_abbrev_note(character(),fig$title,defined)
     if(nzchar(note))doc<-officer::body_add_par(doc,note,style=e$style_map$normal)
   }
+  # Reporting checklists (for example PRISMA-DTA) follow the figures.
+  for(tab in assets$checklists %||b2% list()) {
+    doc<-officer::body_add_break(doc)
+    doc<-web_c2_9e_caption(doc,tab$title,e)
+    doc<-flextable::body_add_flextable(doc,web_c2_9e_word_table(tab$data,width))
+    if(nzchar(web_c2_9b_one(tab$origin)))doc<-officer::body_add_par(doc,paste0("Source: ",tab$origin,"."),style=e$style_map$normal)
+  }
   doc
 }
 # Modify only Word presentation XML; no scientific calculations, tables or images.
@@ -4149,7 +4169,9 @@ web_c2_9cd_quant_assets <- function(assets,x,root,engine,out) {
     from<-file.path(root,art$path)
     if(!file.exists(from) || !identical(web_c2_9cd_sha(from),art$sha256))
       stop("Selected canonical figure checksum mismatch; no DOCX produced.")
-    sroc<-grepl("sroc_plot[.](pdf|png)$",art$path,ignore.case=TRUE)
+    # Staged paths are content-addressed; the artifact's logical name says what it is.
+    sroc<-any(grepl("^sroc.*[.](pdf|png)$|sroc_plot[.](pdf|png)$",
+      basename(c(as.character(art$name %||b2% ""),art$path)),ignore.case=TRUE))
     dest<-file.path(out,paste0(if(sroc)"canonical_sroc_" else "canonical_forest_",length(assets$figures)+1L,".png"))
     if(grepl("[.]png$",from,ignore.case=TRUE)) {
       web_assert(isTRUE(file.copy(from,dest,overwrite=TRUE)),

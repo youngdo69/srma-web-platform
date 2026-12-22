@@ -4,9 +4,10 @@
 .libPaths(c(file.path(getwd(),"renv/library/windows/R-4.6/x86_64-w64-mingw32"),.libPaths()))
 web_assert<-function(ok,msg,code=NULL){if(!isTRUE(all(ok)))stop(code,": ",msg)}
 source("web/adapter/evidence.R")
+`%||b2%`<-function(x,y)if(is.null(x)||!length(x)||is.na(x[1]))y else x
 ex<-parse("web/R/manuscript.R",keep.source=FALSE)
 for(e in ex) if(is.call(e)&&identical(as.character(e[[1]]),"<-")&&
-  grepl("^web_c2_(defs|9b_one|9b_verified_rows|9f_)",as.character(e[[2]])))eval(e,globalenv())
+  grepl("^web_c2_(defs|9b_one|9b_verified_rows|9b_dta_analyses|9b_is_dta|9b_measure|9f_)",as.character(e[[2]])))eval(e,globalenv())
 n<-web_c2_defs(getwd(),40)
 summary<-list(analysis_group="primary | Postoperative period (up to 7 days)",studies=3,
   pooled_effect=0.6726,lower_ci=0.2534,upper_ci=1.785,i2=84.78,

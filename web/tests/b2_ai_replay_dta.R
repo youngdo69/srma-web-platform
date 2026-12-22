@@ -98,6 +98,16 @@ stopifnot(all(c("SCR_000001","SCR_000002") %in% fulltext),all(fulltext %in% name
 for(i in seq_along(rows)){id<-rows[[i]]$screening_id;p<-file.path(upload_root,paste0(id,".pdf"));file.copy(file.path(fixture,"pdfs",pdf_of[[id]]),p,overwrite=TRUE)
  x<-context();v<-web_b2_upload(con,s,actor,v$project_id,v$version_id,x$tables$Author_Final_Review[[i]]$.row_id,
   data.frame(name=paste0(id,".pdf"),datapath=p,size=file.info(p)$size),upload_root)}
+# A PDF already attached to one report is refused for a different report (the
+# web page can move the selection back to the previous report after a save),
+# and the refused attempt saves nothing.
+x<-context();rows<-x$tables$Author_Final_Review;p1<-file.path(upload_root,paste0(rows[[1]]$screening_id,".pdf"))
+before<-v$version_id
+e<-reject(web_b2_upload(con,s,actor,v$project_id,v$version_id,rows[[2]]$.row_id,
+  data.frame(name="again.pdf",datapath=p1,size=file.info(p1)$size),upload_root))
+stopifnot(grepl("already attached to another report",conditionMessage(e)),grepl(rows[[1]]$screening_id,conditionMessage(e),fixed=TRUE),
+  identical(context()$tables$Author_Final_Review[[2]]$.pdf_sha256,rows[[2]]$.pdf_sha256),identical(v$version_id,before))
+cat("PASS: identical PDF refused for a second report\n")
 step("register_fulltext")
 step("recommend_eligibility")
 x<-context();ai<-x$tables$AI_Eligibility
