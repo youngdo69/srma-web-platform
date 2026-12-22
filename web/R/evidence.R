@@ -1055,7 +1055,7 @@ web_b2_result_inventory <- function(x) {
 # Historical v1 PDF discoveries lack this field and must remain usable without
 # new AI calls. Human numerical verification remains a separate, mandatory gate.
 web_b2_resolve_effect_measure <- function(g, source_row_id="") {
-  measures<-c("RR","OR","HR","RD","MD","SMD","PROP","MEAN","IR","COR")
+  measures<-c("RR","OR","HR","RD","MD","SMD","PROP","MEAN","IR","COR","DTA")
   as_one<-function(v) {
     z<-as.character(v %||b2% "")
     if(length(z)!=1L||is.na(z))return("")
@@ -1123,6 +1123,11 @@ web_b2_resolve_effect_measure <- function(g, source_row_id="") {
       fields=c("effect_estimate","intervention_n"))))
     return(list(measure="COR",status="ANALYSIS_CANDIDATE",
       detail="Correlation coefficient from R/25 r and N, NOT PDF-reported. Verify r, the number of participants and the two variables before analysis."))
+  if(identical(kind,"diagnostic_accuracy")&&(any(vapply(raw_rows,has_fields,logical(1),
+      fields=c("true_positive","false_positive","false_negative","true_negative")))||
+      any(vapply(raw_rows,has_fields,logical(1),fields=c("reported_sensitivity","reported_specificity")))))
+    return(list(measure="DTA",status="ANALYSIS_CANDIDATE",
+      detail="Diagnostic accuracy from R/25 2x2 counts or reported sensitivity/specificity, NOT PDF-reported as a pooled measure. Verify the counts, the group sizes and the threshold before analysis."))
   if(identical(kind,"continuous")&&any(vapply(raw_rows,has_fields,logical(1),
       fields=c("intervention_mean","intervention_sd","intervention_n","comparator_mean","comparator_sd","comparator_n"))))
     return(list(measure="MD",status="ANALYSIS_CANDIDATE",
@@ -1212,7 +1217,7 @@ web_b2_save_human_harmonization <- function(con,settings,actor,project_id,versio
     "Harmonization must cover every Human-selected result exactly once.","VALIDATION_FAILED")
   mappings<-mappings[match(names(groups),mids)]
   allowed_roles<-c("Primary","Secondary","Sensitivity","Exploratory","Narrative only")
-  measures<-c("RR","OR","HR","RD","MD","SMD","PROP","MEAN","IR","COR")
+  measures<-c("RR","OR","HR","RD","MD","SMD","PROP","MEAN","IR","COR","DTA")
   group_study_keys<-character()
   used_source_ids<-character()
   catalog<-web_b2_final_study_catalog(x)
@@ -1270,10 +1275,17 @@ web_b2_save_human_harmonization <- function(con,settings,actor,project_id,versio
       web_assert(identical(a$effect_measure,"COR"),"A correlation needs the correlation-coefficient measure.","USER_ACTION_REQUIRED")
     if(identical(a$effect_measure,"COR")&&nzchar(kind))
       web_assert(identical(kind,"correlation"),"The correlation-coefficient measure is only for a correlation between two measurements.","USER_ACTION_REQUIRED")
+    # Diagnostic accuracy (sensitivity and specificity) has exactly one measure.
+    if(nzchar(a$effect_measure)&&identical(kind,"diagnostic_accuracy"))
+      web_assert(identical(a$effect_measure,"DTA"),"A diagnostic accuracy result needs the diagnostic accuracy measure.","USER_ACTION_REQUIRED")
+    if(identical(a$effect_measure,"DTA")&&nzchar(kind))
+      web_assert(identical(kind,"diagnostic_accuracy"),"The diagnostic accuracy measure is only for an index test against a reference standard.","USER_ACTION_REQUIRED")
     dt<-tolower(as.character(src$data_type %||b2% ""))
+    if(identical(dt,"diagnostic_accuracy")&&nzchar(a$effect_measure))
+      web_assert(identical(a$effect_measure,"DTA"),"A diagnostic accuracy result needs the diagnostic accuracy measure.","USER_ACTION_REQUIRED")
     if(identical(dt,"proportion")&&nzchar(a$effect_measure))
       web_assert(identical(a$effect_measure,"PROP"),"Single-group counts require the proportion measure.","USER_ACTION_REQUIRED")
-    single_dt<-dt %in% c("single_mean","incidence_rate","correlation")
+    single_dt<-dt %in% c("single_mean","incidence_rate","correlation","diagnostic_accuracy")
     if(identical(dt,"correlation")&&nzchar(a$effect_measure))
       web_assert(identical(a$effect_measure,"COR"),"A correlation needs the correlation-coefficient measure.","USER_ACTION_REQUIRED")
     if(identical(dt,"single_mean")&&nzchar(a$effect_measure))
@@ -1339,7 +1351,9 @@ web_b2_save_human_harmonization <- function(con,settings,actor,project_id,versio
       "effect_estimate","lower_ci","upper_ci","intervention_events",
       "intervention_total","comparator_events","comparator_total",
       "intervention_mean","intervention_sd","intervention_n","comparator_mean",
-      "comparator_sd","comparator_n"))
+      "comparator_sd","comparator_n","threshold","true_positive","false_positive",
+      "false_negative","true_negative","reported_sensitivity","reported_specificity",
+      "diseased_n","non_diseased_n"))
       if(is.null(row[[k]]))row[[k]]<-as.character(src[[k]] %||b2% "")
     row$screening_id<-g$screening_id
     # Never use the shared protocol label as the paper's original name.
@@ -1369,7 +1383,8 @@ web_b2_save_human_harmonization <- function(con,settings,actor,project_id,versio
     row$verification_status<-"Needs clarification"
     row$human_verified_effect_measure<-a$effect_measure
     numeric_keys<-c("intervention_events","comparator_events","intervention_mean","comparator_mean",
-      "effect_estimate","lower_ci","upper_ci")
+      "effect_estimate","lower_ci","upper_ci","true_positive","false_positive","false_negative",
+      "true_negative","reported_sensitivity","reported_specificity")
     has_source_value<-any(vapply(numeric_keys,function(k)nzchar(trimws(as.character(src[[k]] %||b2% ""))),logical(1)))
     row$value_status<-if(has_source_value)"REPORTED" else "MISSING"
     row$.row_id<-web_id()
@@ -1408,6 +1423,7 @@ web_b2_save_human_harmonization <- function(con,settings,actor,project_id,versio
     if(identical(a$effect_measure,"MEAN"))row$data_type<-"single_mean"
     if(identical(a$effect_measure,"IR"))row$data_type<-"incidence_rate"
     if(identical(a$effect_measure,"COR"))row$data_type<-"correlation"
+    if(identical(a$effect_measure,"DTA"))row$data_type<-"diagnostic_accuracy"
     row$original_ai_source_row_id<-a$source_row_id
     source_report<-Filter(function(r)identical(as.character(r$screening_id %||b2% ""),g$screening_id),authors)
     web_assert(length(source_report)==1L,"Result source report identity is not unique.","USER_ACTION_REQUIRED")
@@ -1545,7 +1561,7 @@ web_b2_synthesis_catalog <- function(x) {
     z<-out[[i]]$strata[[j]]
     z$quantitative_candidate<-length(z$study_ids)>=2L &&
       length(z$definitions)==1L && nzchar(z$effect_measure) &&
-      z$effect_measure %in% c("RR","OR","HR","RD","MD","SMD","PROP","MEAN","IR","COR") &&
+      z$effect_measure %in% c("RR","OR","HR","RD","MD","SMD","PROP","MEAN","IR","COR","DTA") &&
       !identical(z$role,"Narrative only") &&
       !tolower(z$timepoint) %in% c("not reported","unknown","unreported","not stated")
     out[[i]]$strata[[j]]<-z
@@ -1654,6 +1670,19 @@ web_b2_verified_numerical_summary <- function(r) {
     pt<-get("intervention_person_time")
     if(nzchar(a[[1L]])&&nzchar(pt))
       return(trimws(paste0(a[[1L]]," events / ",pt," ",get("unit"))))
+  }
+  # Diagnostic accuracy: the 2x2 counts, or the reported sensitivity and
+  # specificity with the group sizes (R/26 settles the table).
+  if(identical(measure,"DTA")) {
+    cells<-vapply(c("true_positive","false_positive","false_negative","true_negative"),get,character(1))
+    if(all(nzchar(cells)))
+      return(paste0("TP ",cells[[1L]],", FP ",cells[[2L]],", FN ",cells[[3L]],", TN ",cells[[4L]]))
+    se<-get("reported_sensitivity");sp<-get("reported_specificity")
+    nd<-get("diseased_n");nn<-get("non_diseased_n")
+    if(nzchar(se)||nzchar(sp))
+      return(paste0("Sensitivity ",if(nzchar(se))se else "not reported"," (with condition n=",
+        if(nzchar(nd))nd else "?","); specificity ",if(nzchar(sp))sp else "not reported",
+        " (without condition n=",if(nzchar(nn))nn else "?",")"))
   }
   # Correlation: one coefficient and the number of participants.
   if(identical(measure,"COR")) {
@@ -2089,6 +2118,10 @@ web_b2_edit <- function(con,settings,actor,project_id,version_id,table,row_id,va
      "human_verified_intervention_sd","human_verified_intervention_n",
      "human_verified_comparator_mean","human_verified_comparator_sd",
      "human_verified_comparator_n","human_verified_intervention_person_time","human_verified_unit",
+     "human_verified_threshold","human_verified_true_positive","human_verified_false_positive",
+     "human_verified_false_negative","human_verified_true_negative",
+     "human_verified_reported_sensitivity","human_verified_reported_specificity",
+     "human_verified_diseased_n","human_verified_non_diseased_n",
      "human_verified_effect_measure","human_verified_effect_estimate",
      "human_verified_lower_ci","human_verified_upper_ci",
      "human_verified_adjusted","human_verified_adjustment_variables",

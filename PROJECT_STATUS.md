@@ -20,8 +20,13 @@ model; QUADAS-2; PRISMA-DTA; GRADE-DTA for sensitivity and specificity.
 - Phase 1 done: R/26 2x2 rules, R/utils/dta_engine.R, R/27 DTA pair
   (test dta_engine).
 - Phase 2 done: Deeks' test (k >= 10), paired forest plot, SROC plot;
-  R/28, R/28B and R/33 handle the sensitivity/specificity pair. Next:
-  phase 3 (extraction schema, R/25 prompt, Web verification and plan).
+  R/28, R/28B and R/33 handle the sensitivity/specificity pair.
+- Phase 3 done: R/25 prompt v5 and schema DTA fields, PDF discovery kind
+  diagnostic_accuracy, Web harmonisation/verification labels, analysis
+  adapter contract for the pair with SROC, result screen, Korean text;
+  tests dta_web and b2_ai_replay_dta (synthetic DTA fixture, live-recorded
+  once; correlation fixture re-recorded). Next: phase 4 (QUADAS-2 in R/36
+  and R/37, GRADE-DTA and summary of findings).
 
 # TABLE2 / AI-REPLAY — Analysed groups in Table 2; AI-response replay test — 2026-12-22
 

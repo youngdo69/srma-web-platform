@@ -225,3 +225,43 @@ Done; `dta_engine` extended and passing.
   - Copies the SROC plot (`R/27_CANONICAL_SROC`).
   - Counts analysis groups, not rows.
 - **Regression:** baseline, correlation/proportion/single-group engines, statistical_methods, manuscript_acceptance, b2_e2e, format_num_trailing_point, r28b_group_dir and analysis_artifact_paths pass. c1_operator_acceptance fails as before this work (screening on-page edit policy).
+
+## 13. Phase 3 result (2026-12-22)
+
+Done; new tests `dta_web` and `b2_ai_replay_dta` pass.
+- **Extraction (R/25 prompt v5, schema):**
+  - Study fields: index test, reference standard, target condition.
+  - Outcome fields: threshold, TP, FP, FN, TN, reported sensitivity and specificity, and the numbers with and without the condition.
+  - Rule 7g: copy counts only when the PDF reports them, and percentages as written. Never calculate counts, and never use AUC or predictive values.
+- **PDF result discovery:**
+  - New result kind `diagnostic_accuracy`.
+  - Sensitivity and specificity of one test at one threshold are one result. AUC and predictive values are "other".
+- **Web evidence:**
+  - DTA is suggested when the source row has the four counts or both percentages.
+  - Harmonisation accepts DTA only for diagnostic accuracy results and copies the DTA fields.
+  - The verification screen has plain labels, for example "People with the condition who tested positive (TP)".
+  - The verified summary reads "TP 45, FP 20, FN 5, TN 180" or "Sensitivity 80.0% (with condition n=60); …".
+- **Web analysis:**
+  - The plan accepts DTA rows (`raw_diagnostic_2x2`).
+  - The adapter runs R/27 for the pair (lme4 in the scientific runtime). Its own numerical contract checks:
+    - both estimates in the publication table and workbook;
+    - the 2x2 study table;
+    - the forest and SROC figures.
+  - The result keeps both components and the joint summary (`result$dta`). The single `summary` row carries no pooled value.
+  - The result screen shows:
+    - sensitivity and specificity in % with 95% CIs and prediction intervals;
+    - DOR, LR+ and LR−;
+    - tau² on the logit scale and the correlation;
+    - the sensitivity-analysis model;
+    - the rebuilt and completed table counts;
+    - Deeks' test;
+    - the SROC plot.
+  - Korean text added for every new label and engine message.
+- **AI replay fixture** `web/tests/fixtures/ai_replay_dta`:
+  - Synthetic records and PDFs (`make_pdfs.R`): SYN_D reports the 2x2 table; SYN_E reports only percentages and group sizes; SYN_F has no reference standard.
+  - The live recording (11 calls) showed the AI copied counts for SYN_D and percentages for SYN_E without calculating, and excluded SYN_F.
+  - R/26 kept SYN_D as reported and rebuilt SYN_E as 48/35/12/105.
+  - The correlation fixture was re-recorded (13 calls) because the extraction prompt changed.
+- **Open for phase 4:**
+  - R/36 cannot classify a cross-sectional accuracy study and stops (design class NA). QUADAS-2 is added there.
+  - `b2_ai_replay_dta` stops before risk of bias until then.

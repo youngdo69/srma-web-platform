@@ -365,6 +365,10 @@ web_b2_canonical <- function(request,config,paths,root,input_manifest) {
     "human_verified_intervention_events","human_verified_intervention_total",
     "human_verified_comparator_events","human_verified_comparator_total",
     "human_verified_intervention_person_time","human_verified_unit",
+    "human_verified_threshold","human_verified_true_positive","human_verified_false_positive",
+    "human_verified_false_negative","human_verified_true_negative",
+    "human_verified_reported_sensitivity","human_verified_reported_specificity",
+    "human_verified_diseased_n","human_verified_non_diseased_n",
     "human_verified_effect_measure","human_verified_effect_estimate",
     "human_verified_lower_ci","human_verified_upper_ci","human_verified_adjusted",
     "human_verified_adjustment_variables","human_verified_source_location","human_outcome_notes")

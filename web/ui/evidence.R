@@ -1,3 +1,22 @@
+# Plain labels for the diagnostic accuracy (2x2) fields; other fields keep
+# their field name with spaces.
+web_b2_field_label <- function(k) {
+  plain<-c(threshold="Threshold (cut-off) of the index test",
+    true_positive="People with the condition who tested positive (TP)",
+    false_positive="People without the condition who tested positive (FP)",
+    false_negative="People with the condition who tested negative (FN)",
+    true_negative="People without the condition who tested negative (TN)",
+    reported_sensitivity="Sensitivity as reported",
+    reported_specificity="Specificity as reported",
+    diseased_n="Number with the condition (reference standard)",
+    non_diseased_n="Number without the condition (reference standard)",
+    index_test="Index test", reference_standard="Reference standard",
+    target_condition="Target condition")
+  base<-sub("^human_verified_","",k)
+  if(base %in% names(plain))
+    return(if(startsWith(k,"human_verified_"))paste0("Verified: ",plain[[base]]) else plain[[base]])
+  gsub("_"," ",k)
+}
 # Pure display summaries for the selected immutable evidence version.
 # An AI proposal must never be counted as a human reviewer decision.
 web_b2_screening_counts <- function(rows, human_only=FALSE, decision_field="decision") {
@@ -1460,6 +1479,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     if(!nzchar(measure_guess)&&identical(as.character(g$result_kind %||b2% ""),"single_mean"))measure_guess<-"MEAN"
     if(!nzchar(measure_guess)&&identical(as.character(g$result_kind %||b2% ""),"incidence_rate"))measure_guess<-"IR"
     if(!nzchar(measure_guess)&&identical(as.character(g$result_kind %||b2% ""),"correlation"))measure_guess<-"COR"
+    if(!nzchar(measure_guess)&&identical(as.character(g$result_kind %||b2% ""),"diagnostic_accuracy"))measure_guess<-"DTA"
     measure_label<-if(nzchar(measure_guess))measure_guess else "Pending numeric verification"
     measure_detail<-if(nzchar(as.character(p$effect_measure %||b2% "")))
       "Previously saved mapping; source and numerical verification remain required." else measure_info$detail
@@ -1494,13 +1514,14 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
             "Proportion, one group (e.g. prevalence)"="PROP",
             "Mean, one group"="MEAN",
             "Incidence rate, one group (events per person-time)"="IR",
-            "Correlation coefficient (r) between two measurements"="COR"),
+            "Correlation coefficient (r) between two measurements"="COR",
+            "Diagnostic accuracy (sensitivity and specificity)"="DTA"),
           selected=measure_guess),
         shiny::selectInput(paste0("evidence_harm_role_",key),"Analysis role",
           choices=c(Primary="Primary",Secondary="Secondary",Sensitivity="Sensitivity",
             Exploratory="Exploratory","Narrative only"="Narrative only"),
           selected=as.character(p$meta_analysis_role %||b2%
-            if(g$result_kind %in% c("binary","continuous","proportion","single_mean","incidence_rate","correlation","time_to_event"))"Exploratory" else "Narrative only")),
+            if(g$result_kind %in% c("binary","continuous","proportion","single_mean","incidence_rate","correlation","diagnostic_accuracy","time_to_event"))"Exploratory" else "Narrative only")),
         shiny::textInput(paste0("evidence_harm_parent_",key),"Sensitivity parent (optional)",
           value=as.character(p$parent_analysis_group %||b2% "")),
         shiny::tags$small(style="color:#64748b;","Numerical data remain unverified until Human review.")))
@@ -1795,7 +1816,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     }
     # Missing reported measures stay pending until Human Numeric Verification.
     # Never force the reviewer to invent an effect measure or choose Narrative only.
-    if(nzchar(measure)&&!measure %in% c("RR","OR","HR","RD","MD","SMD","PROP","MEAN","IR","COR")){
+    if(nzchar(measure)&&!measure %in% c("RR","OR","HR","RD","MD","SMD","PROP","MEAN","IR","COR","DTA")){
       done("error",paste0("Unsupported source effect measure for: ",label))
       return()
     }
@@ -2105,6 +2126,10 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
       "human_verified_intervention_sd","human_verified_intervention_n",
       "human_verified_comparator_mean","human_verified_comparator_sd",
       "human_verified_comparator_n","human_verified_intervention_person_time","human_verified_unit",
+      "human_verified_threshold","human_verified_true_positive","human_verified_false_positive",
+      "human_verified_false_negative","human_verified_true_negative",
+      "human_verified_reported_sensitivity","human_verified_reported_specificity",
+      "human_verified_diseased_n","human_verified_non_diseased_n",
       "human_verified_effect_measure","human_verified_effect_estimate",
       "human_verified_lower_ci","human_verified_upper_ci",
       "human_verified_adjusted","human_verified_adjustment_variables",
@@ -2347,9 +2372,9 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
    if(k=="human_response")choices<-c("Y","PY","PN","N","NI","NA")
    width<-if(outcome_editor)"100%" else NULL
    if(!is.null(choices))
-    shiny::selectInput(paste0("evf_",i),gsub("_"," ",k),
+    shiny::selectInput(paste0("evf_",i),web_b2_field_label(k),
       c("Choose explicitly"="",choices),selected=val,width=width)
-   else shiny::textAreaInput(paste0("evf_",i),gsub("_"," ",k),val,
+   else shiny::textAreaInput(paste0("evf_",i),web_b2_field_label(k),val,
      rows=if(outcome_editor && k %in% c(
       "outcome_name","outcome_definition","source_location","source_evidence",
       "extraction_notes","adjustment_variables","human_outcome_notes",

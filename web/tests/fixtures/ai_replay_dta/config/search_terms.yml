@@ -1,0 +1,42 @@
+project:
+  id: synthetic-ai-replay-dta
+  title: 'Accuracy of a point-of-care HbA1c test for type 2 diabetes: a synthetic test review'
+  short_name: synthetic-ai-replay-dta
+search:
+  concepts:
+  - concept_id: index_test
+    label: Point-of-care HbA1c
+    role: Index test
+    required: yes
+    free_text_terms:
+    - HbA1c
+    - glycated haemoglobin
+    - glycated hemoglobin
+    - point-of-care
+    abbreviations: [POC]
+    spelling_variants: []
+    controlled_vocabulary:
+      pubmed_mesh_candidates:
+      - Glycated Hemoglobin
+      - Point-of-Care Testing
+      embase_emtree_candidates: glycosylated hemoglobin
+  - concept_id: target_condition
+    label: Type 2 diabetes
+    role: Target condition
+    required: yes
+    free_text_terms:
+    - diabetes
+    - type 2 diabetes
+    abbreviations: [T2D]
+    spelling_variants: []
+    controlled_vocabulary:
+      pubmed_mesh_candidates: Diabetes Mellitus, Type 2
+      embase_emtree_candidates: non insulin dependent diabetes mellitus
+  combination:
+    operator_between_concepts: AND
+    notes: Index test AND target condition; accuracy terms are not required.
+  outcome_terms_policy: Sensitivity and specificity terms are not mandatory search
+    concepts because reporting and indexing vary.
+validation:
+  known_relevant_ids: []
+  controlled_vocabulary_requires_verification: yes

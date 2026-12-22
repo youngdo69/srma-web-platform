@@ -38,6 +38,9 @@ study_characteristics:
     - intervention_or_exposure
     - exposure_timing
     - comparator
+    - index_test
+    - reference_standard
+    - target_condition
     - follow_up
     - funding
     - conflicts_of_interest
@@ -66,6 +69,7 @@ outcome_data:
     - single_mean
     - incidence_rate
     - correlation
+    - diagnostic_accuracy
     - time_to_event
     - reported_effect
     - other
@@ -96,6 +100,15 @@ outcome_data:
     - source_location
     - source_evidence
     - source_group_index
+    - threshold
+    - true_positive
+    - false_positive
+    - false_negative
+    - true_negative
+    - reported_sensitivity
+    - reported_specificity
+    - diseased_n
+    - non_diseased_n
     - extraction_notes
 
 missing_value_policy:

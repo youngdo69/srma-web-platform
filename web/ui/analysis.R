@@ -24,7 +24,7 @@ web_c1_ui <- function() shiny::tabPanel("Meta-analysis",
   shiny::actionButton("analysis_run","Run analysis",class="btn-primary"),
   shiny::selectInput("analysis_job","Finished run",character()),shiny::actionButton("analysis_accept","Save result")),
  srma_step(5,"Review and approve the results",
-  shiny::tableOutput("analysis_results"),shiny::uiOutput("analysis_warnings"),shiny::uiOutput("analysis_forest"),shiny::tableOutput("analysis_linked"),
+  shiny::tableOutput("analysis_results"),shiny::uiOutput("analysis_warnings"),shiny::uiOutput("analysis_forest"),shiny::uiOutput("analysis_sroc"),shiny::tableOutput("analysis_linked"),
   shiny::selectInput("analysis_artifact","Result file (table or figure)",character()),shiny::downloadButton("analysis_download","Download"),
   shiny::checkboxInput("analysis_result_confirm","I checked the studies, outcome, time point, warnings and analysis role",FALSE),
   shiny::textAreaInput("analysis_result_rationale","Reason"),shiny::actionButton("analysis_approve","Approve results",class="btn-primary")))
@@ -76,6 +76,14 @@ web_c1_server <- function(input,output,session,request,safe,notice,refresh) {
    value[["binary_correction"]]<-"not applicable (correlations)"
    value[["transformation"]]<-"correlation coefficients are pooled as Fisher's z and back-transformed to r"
   }
+  # Diagnostic accuracy: one bivariate model for sensitivity and specificity.
+  if(identical(as.character(measure),"DTA")) {
+   value[["model"]]<-"bivariate random-effects model for sensitivity and specificity together (binomial GLMM); the Reitsma bivariate model is a sensitivity analysis"
+   value[["estimator"]]<-"maximum likelihood (Laplace approximation)"
+   value[["inference"]]<-"Wald intervals on the logit scale"
+   value[["binary_correction"]]<-"none in the main model; the sensitivity analysis adds 0.5 to every cell of a study with a zero cell"
+   value[["transformation"]]<-"sensitivity and specificity are modelled on the logit scale and back-transformed to percentages"
+  }
   label<-ifelse(names(value) %in% names(plain),plain[names(value)],names(value))
   paste(label,value,sep=": ",collapse="\n")})
  shiny::observeEvent(input$analysis_save,{
@@ -106,6 +114,9 @@ web_c1_server <- function(input,output,session,request,safe,notice,refresh) {
   shiny::updateSelectInput(session,"analysis_job",choices=stats::setNames(j$id,j$created_at),selected=sel)})
  shiny::observeEvent(input$analysis_accept,saved(safe(request("analysis_accept",c(args(),list(job_id=input$analysis_job))))))
  output$analysis_results<-shiny::renderTable({x<-packet();shiny::req(x$result)
+  # Diagnostic accuracy: the linked pair and the measures derived from it.
+  if(identical(as.character(x$result$summary$effect_measure),"DTA")&&is.list(x$result$dta$joint))
+   return(srma_dta_result_table(x$result$dta$joint))
   labels<-c(studies="Number of studies",effect_measure="Effect measure",model_name="Model",tau2_method="Between-study variance method",
    inference_test="Confidence interval method",pooled_effect="Pooled effect",lower_ci="95% CI, lower",upper_ci="95% CI, upper",
    p_value="P value",tau2="Tau²",i2="I²",q="Cochran's Q",q_df="Q, degrees of freedom",q_p_value="Q test, P value",
@@ -154,6 +165,7 @@ web_c1_server <- function(input,output,session,request,safe,notice,refresh) {
  output$analysis_linked<-shiny::renderTable({x<-packet();shiny::req(x);x$linked})
  shiny::observe({x<-packet();shiny::req(x);a<-x$artifacts;shiny::updateSelectInput(session,"analysis_artifact",choices=if(length(a$id))stats::setNames(a$id,a$logical_name) else character())})
  output$analysis_download<-shiny::downloadHandler(filename=function(){x<-packet();shiny::req(x);x$artifacts$logical_name[match(input$analysis_artifact,x$artifacts$id)]},content=function(file){shiny::req(!is.null(safe(request("download",list(project_id=input$project,artifact_id=input$analysis_artifact,destination=file)))))})
+ output$analysis_sroc<-shiny::renderUI({x<-packet();shiny::req(x$result$sroc_path);a<-x$artifacts;hit<-which(a$logical_name==basename(x$result$sroc_path));shiny::req(length(hit)==1);f<-tempfile(fileext=".pdf");on.exit(unlink(f));shiny::req(!is.null(safe(request("download",list(project_id=input$project,artifact_id=a$id[hit],destination=f)))));shiny::tags$iframe(title="Summary ROC plot",src=paste0("data:application/pdf;base64,",base64enc::base64encode(f)),width="100%",height="650")})
  output$analysis_forest<-shiny::renderUI({x<-packet();shiny::req(x$result$forest_path);a<-x$artifacts;hit<-which(a$logical_name==basename(x$result$forest_path));shiny::req(length(hit)==1);f<-tempfile(fileext=".pdf");on.exit(unlink(f));shiny::req(!is.null(safe(request("download",list(project_id=input$project,artifact_id=a$id[hit],destination=f)))));shiny::tags$iframe(title="Forest plot",src=paste0("data:application/pdf;base64,",base64enc::base64encode(f)),width="100%",height="650")})
  # In-page approval of the saved analysis plan (previously only reachable from
  # another page). The service still enforces stage, current evidence and an
@@ -193,4 +205,40 @@ web_c1_server <- function(input,output,session,request,safe,notice,refresh) {
  shiny::observeEvent(input$analysis_plan_approve,decide_plan("APPROVED"))
  shiny::observeEvent(input$analysis_plan_reject,decide_plan("REJECTED"))
  shiny::observeEvent(input$analysis_approve,saved(safe(request("analysis_approve",c(args(),list(confirmed=isTRUE(input$analysis_result_confirm),rationale=input$analysis_result_rationale))))))
+}
+
+# Result table for a diagnostic accuracy analysis (one row of
+# dta_joint_summary.csv from R/27). Percentages for sensitivity and
+# specificity; ratios to two decimals; variances on the logit scale.
+srma_dta_result_table <- function(j) {
+ n<-function(k){v<-suppressWarnings(as.numeric(j[[k]] %||b2% NA));if(length(v)==1L)v else NA_real_}
+ txt<-function(k){v<-j[[k]];if(is.null(v)||length(v)!=1L||is.na(v))"" else as.character(v)}
+ pct<-function(k)if(is.finite(n(k)))sprintf("%.1f",100*n(k)) else "not available"
+ pci<-function(k,lo=paste0(k,"_lower"),hi=paste0(k,"_upper"))if(is.finite(n(k)))paste0(pct(k)," (",pct(lo),"\u2013",pct(hi),")") else "not available"
+ r2<-function(k)if(is.finite(n(k)))sprintf("%.2f",n(k)) else "not available"
+ rci<-function(k)if(is.finite(n(k)))paste0(r2(k)," (",r2(paste0(k,"_lower")),"\u2013",r2(paste0(k,"_upper")),")") else "not available"
+ v3<-function(k)if(is.finite(n(k)))sprintf("%.3f",n(k)) else "not available"
+ rows<-c("Number of studies"=srma_format_number(n("studies")),
+  "People with the condition"=srma_format_number(n("diseased_n")),
+  "People without the condition"=srma_format_number(n("non_diseased_n")),
+  "Model"=txt("model_name"))
+ if(nzchar(txt("fallback_reason")))rows<-c(rows,"Why the simpler model was used"=txt("fallback_reason"))
+ rows<-c(rows,
+  "Pooled sensitivity, % (95% CI)"=pci("sensitivity"),
+  "Pooled specificity, % (95% CI)"=pci("specificity"),
+  "Sensitivity, 95% prediction interval (%)"=if(is.finite(n("sensitivity_pred_lower")))paste0(pct("sensitivity_pred_lower"),"\u2013",pct("sensitivity_pred_upper")) else "not available",
+  "Specificity, 95% prediction interval (%)"=if(is.finite(n("specificity_pred_lower")))paste0(pct("specificity_pred_lower"),"\u2013",pct("specificity_pred_upper")) else "not available",
+  "Diagnostic odds ratio (95% CI)"=rci("dor"),
+  "Positive likelihood ratio (95% CI)"=rci("lr_positive"),
+  "Negative likelihood ratio (95% CI)"=rci("lr_negative"),
+  "Tau\u00b2 of sensitivity (logit scale)"=v3("tau2_logit_sensitivity"),
+  "Tau\u00b2 of specificity (logit scale)"=v3("tau2_logit_specificity"),
+  "Correlation of sensitivity and specificity (logit scale)"=v3("rho"),
+  "Sensitivity analysis model"=if(nzchar(txt("sa_model_name")))txt("sa_model_name") else txt("sa_fallback_reason"),
+  "Sensitivity analysis: pooled sensitivity, % (95% CI)"=pci("sa_sensitivity"),
+  "Sensitivity analysis: pooled specificity, % (95% CI)"=pci("sa_specificity"),
+  "2\u00d72 tables rebuilt from reported sensitivity and specificity"=srma_format_number(n("rebuilt_tables")),
+  "2\u00d72 tables completed from group sizes"=srma_format_number(n("completed_tables")),
+  "Deeks' funnel plot asymmetry test"=if(identical(txt("deeks_status"),"DONE"))paste0("P = ",srma_format_number(n("deeks_p_value"),p_value=TRUE)) else txt("deeks_note"))
+ data.frame(Statistic=names(rows),Value=unname(rows),check.names=FALSE)
 }

@@ -9,7 +9,7 @@ web_ai_base_url <- function(configured="https://api.openai.com/v1") {
 
 # One list for the AI response schema and for validating its rows, so a kind
 # offered to the model is never rejected afterwards.
-web_pdf_result_kinds <- function() c("binary","continuous","proportion","single_mean","incidence_rate","correlation","time_to_event","ordinal","count","other")
+web_pdf_result_kinds <- function() c("binary","continuous","proportion","single_mean","incidence_rate","correlation","diagnostic_accuracy","time_to_event","ordinal","count","other")
 
 web_b2_pdf_discover <- function(engine, root, x) {
   needed <- c("yaml", "jsonlite", "httr2", "curl", "digest", "readr")
@@ -130,7 +130,8 @@ web_b2_pdf_discover <- function(engine, root, x) {
         "Use result_kind 'proportion' for the number of participants with an outcome among ONE group, without comparing groups (for example a prevalence, cumulative incidence or complication rate reported as n/N or %); use 'binary' when the result compares two or more groups. ",
         "Use result_kind 'single_mean' for the mean of a measurement in ONE group without comparing groups (for example mean HbA1c of a cohort), and 'incidence_rate' for events per person-time in ONE group (for example 12 per 1,000 person-years); use 'continuous' when means of two or more groups are compared. ",
         "Use result_kind 'correlation' for a correlation coefficient between two measurements within ONE sample (for example Pearson r between serum vitamin D and HbA1c); name both variables in the result name. ",
-        "For each outcome, record its reported_effect_measure (RR, OR, HR, RD, MD or SMD) ONLY when explicitly stated for that outcome in the PDF; a single-group proportion, mean, incidence rate or correlation has no reported_effect_measure (leave it empty). ",
+        "Use result_kind 'diagnostic_accuracy' for how well an index test identifies a target condition against a reference standard (sensitivity and specificity, or a 2x2 table of true/false positives and negatives); name the index test, its threshold and the target condition in the result name. Sensitivity and specificity of the same index test at the same threshold against the same reference standard are ONE diagnostic_accuracy result, never two. The area under the ROC curve and predictive values are not diagnostic_accuracy results (use 'other'). ",
+        "For each outcome, record its reported_effect_measure (RR, OR, HR, RD, MD or SMD) ONLY when explicitly stated for that outcome in the PDF; a single-group proportion, mean, incidence rate, correlation or diagnostic accuracy result has no reported_effect_measure (leave it empty). ",
         "Record effect_measure_location (table/figure/page) supporting the exact reported measure. ",
         "If absent, ambiguous or multiple incomparable measures, set both strings to empty; do not choose RR or MD as a paper-reported fact. ",
         "Do not extract numerical treatment effects or calculate missing numbers in this stage. ",

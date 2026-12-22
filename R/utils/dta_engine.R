@@ -55,6 +55,11 @@ dta_counts <- function(data, labels) {
       as.character(data$dta_table_source) else NA_character_,
     stringsAsFactors = FALSE
   )
+  # Row identity travels with the study so downstream outputs stay bound
+  # to the exact verified extraction rows.
+  for (id in c("outcome_row_id", "screening_id")) {
+    d[[id]] <- if (id %in% names(data)) as.character(data[[id]]) else NA_character_
+  }
   counts <- as.matrix(d[, c("tp", "fp", "fn", "tn")])
   if (anyNA(counts)) {
     return(list(ok = FALSE, reason = "Every study needs all four 2x2 counts (TP, FP, FN, TN)."))
@@ -220,6 +225,7 @@ dta_study_table <- function(d) {
   s <- t(mapply(cp, d$tp, d$tp + d$fn))
   p <- t(mapply(cp, d$tn, d$tn + d$fp))
   data.frame(
+    outcome_row_id = d$outcome_row_id, screening_id = d$screening_id,
     study = d$study, tp = d$tp, fp = d$fp, fn = d$fn, tn = d$tn,
     diseased_n = d$tp + d$fn, non_diseased_n = d$fp + d$tn,
     sensitivity = s[, 1], sensitivity_lower = s[, 2], sensitivity_upper = s[, 3],
