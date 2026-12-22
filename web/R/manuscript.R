@@ -3438,7 +3438,15 @@ web_c2_9cd_prepare <- function(root,engine,out,x) {
     dir.create(file.path(stage,"config"),recursive=TRUE,showWarnings=FALSE)
     file.copy(cfg,file.path(stage,"config/project_config.yml"))
   }
+  analysed_groups<-NULL
   if(file.exists(r34) && file.exists(file.path(stage,"config/project_config.yml"))) {
+    # Table 2 shows only the groups whose results were analysed, where every
+    # analysed row of a study names its source group.
+    analysed_groups<-web_c2_9cd_analysed_groups(x)
+    if(nrow(analysed_groups)) {
+      dir.create(file.path(stage,"config/generated"),recursive=TRUE,showWarnings=FALSE)
+      utils::write.csv(analysed_groups,file.path(stage,"config/generated/table2_analysed_groups.csv"),row.names=FALSE)
+    }
     run34<-web_c2_9cd_run_script(r34,stage,"Canonical R/34 tables")
     result$r34_status<-if(run34$ok)"CANONICAL_R34_PASS" else "R34_UNAVAILABLE"
     if(!run34$ok)result$messages<-c(result$messages,run34$error)
@@ -3451,9 +3459,12 @@ web_c2_9cd_prepare <- function(root,engine,out,x) {
     if(identical(spec$file,"table3_intervention_characteristics.csv") && web_c2_9b_single_group(x))next
     path<-file.path(stage,"results/manuscript/tables",spec$file)
     tab<-web_c2_9cd_read_tab(path)
+    note<-web_c2_9cd_unverified_note(x)
+    if(identical(spec$file,"table2_patient_characteristics.csv") && !is.null(analysed_groups) && nrow(analysed_groups))
+      note<-trimws(paste(note,"Only the study groups whose results were analysed are shown."))
     if(!is.null(tab))result$tables[[length(result$tables)+1L]]<-list(
       title=spec$name,data=tab,origin="Canonical R/34 from same-version staged inputs",
-      note=web_c2_9cd_unverified_note(x))
+      note=note)
   }
   if(!any(vapply(result$tables,function(t)startsWith(t$title,"Table 1."),logical(1)))) {
     tab<-web_c2_9cd_study_table(x)
@@ -3477,6 +3488,39 @@ web_c2_9cd_prepare <- function(root,engine,out,x) {
 # Tables 1-3 come from the extracted study and group characteristics. When
 # some of those records are AI extractions that nobody verified against the
 # report, the table says so instead of presenting them as checked data.
+# The extracted groups (by group number) whose results each analysed study
+# contributed. A study is listed only when every analysed row names its group
+# (source_group_index, from the row or its source AI row); otherwise Table 2
+# keeps all of that study's groups rather than guess.
+web_c2_9cd_analysed_groups <- function(x) {
+  none<-data.frame(screening_id=character(),group_index=character(),stringsAsFactors=FALSE)
+  t<-x$source$evidence$tables
+  rows<-t$Target_Outcome_Verification %||b2% list();ai<-t$AI_outcome_data %||b2% list()
+  ids<-unique(as.character(unlist(lapply(x$source$analyses %||b2% list(),function(a)a$plan$row_ids),use.names=FALSE)))
+  if(!length(ids) || !length(rows))return(none)
+  val<-function(r,k)trimws(as.character(web_c2_9b_one(r[[k]] %||b2% "")))
+  ai_by<-function(k,v)if(nzchar(v))Filter(function(z)identical(val(z,k),v),ai) else list()
+  per<-list();unknown<-character()
+  for(id in ids) {
+    hit<-Filter(function(r)identical(val(r,"outcome_row_id"),id),rows)
+    if(length(hit)!=1L)return(none)
+    r<-hit[[1L]];sid<-val(r,"screening_id")
+    g<-val(r,"source_group_index")
+    if(!nzchar(g)) {
+      src<-c(ai_by(".row_id",val(r,".source_ai_row_id")),ai_by(".row_id",val(r,"original_ai_source_row_id")),
+        ai_by("outcome_row_id",id))
+      src<-Filter(function(z)identical(val(z,"screening_id"),sid),src)
+      gs<-unique(vapply(src,val,character(1),k="source_group_index"))
+      g<-if(length(gs)==1L)gs else ""
+    }
+    parts<-trimws(strsplit(g,";",fixed=TRUE)[[1L]])
+    if(!nzchar(g) || !length(parts) || !all(grepl("^[1-9][0-9]*$",parts))) {unknown<-c(unknown,sid);next}
+    per[[sid]]<-unique(c(per[[sid]],parts))
+  }
+  per<-per[setdiff(names(per),unknown)]
+  if(!length(per))return(none)
+  data.frame(screening_id=rep(names(per),lengths(per)),group_index=unlist(per,use.names=FALSE),stringsAsFactors=FALSE)
+}
 web_c2_9cd_unverified_note <- function(x) {
   t<-x$source$evidence$tables
   rows<-c(t$AI_study_characteristics,t$AI_group_characteristics)

@@ -326,6 +326,18 @@ repo_root <- normalizePath(
   mustWork = TRUE
 )
 
+# Optional: the extracted groups (screening_id, group_index) whose results were
+# analysed, written by the web manuscript step. Table 2 then shows only those
+# groups for the listed studies; other studies keep all their groups.
+analysed_groups_file <- file.path(
+  repo_root, "config", "generated", "table2_analysed_groups.csv"
+)
+analysed_groups <- if (file.exists(analysed_groups_file)) {
+  utils::read.csv(analysed_groups_file, colClasses = "character", check.names = FALSE)
+} else {
+  data.frame(screening_id = character(), group_index = character())
+}
+
 config_file <- file.path(
   repo_root,
   "config",
@@ -1543,7 +1555,7 @@ group_rows_for_role <- function(study_rows, role) {
 
 # Every extracted arm of one study, in arm order, with its baseline values.
 # Used for the per-arm Table 2 when a study has more than two arms.
-study_arms <- function(study_rows) {
+study_arms <- function(study_rows, keep_groups = character()) {
 
   if (is.null(study_rows) || nrow(study_rows) == 0L) {
     return(list())
@@ -1584,6 +1596,10 @@ study_arms <- function(study_rows) {
   numeric_keys <- suppressWarnings(as.numeric(keys))
   if (!anyNA(numeric_keys)) {
     keys <- keys[order(numeric_keys)]
+  }
+  # Only the analysed groups, when every one of them is an extracted group.
+  if (length(keep_groups) && !is.na(index_col) && all(keep_groups %in% keys)) {
+    keys <- keys[keys %in% keep_groups]
   }
 
   lapply(keys, function(k) {
@@ -2148,6 +2164,13 @@ if (nrow(extraction_pool) == 0L) {
 # 9. Resolve one canonical row per included study
 # ============================================================
 
+analysed_groups_for <- function(study_rows) {
+  sid <- if ("screening_id" %in% names(study_rows)) unique(clean_value(study_rows$screening_id)) else character()
+  sid <- sid[!is.na(sid)]
+  if (length(sid) != 1L || !nrow(analysed_groups)) return(character())
+  unique(analysed_groups$group_index[analysed_groups$screening_id == sid])
+}
+
 resolved_rows <- lapply(
   included_keys,
   function(key_i) {
@@ -2355,7 +2378,8 @@ resolved_rows <- lapply(
         group_source_has_baseline_values(intervention_group) ||
         group_source_has_baseline_values(comparator_group),
       .source_intervention_present = !is.na(source_intervention),
-      .arms = list(study_arms(study_rows))
+      .arms = list(study_arms(study_rows, analysed_groups_for(study_rows))),
+      .arms_all = length(study_arms(study_rows))
     )
   }
 )
@@ -2469,8 +2493,10 @@ table2_row_study <- resolved$.study_key
 # meta-analysis) cannot be shown as intervention versus comparator columns:
 # Table 2 then has one row per study arm, named as extracted.
 table2_arm_counts <- vapply(resolved$.arms, length, integer(1))
+# Studies whose Table 2 rows were limited to the analysed groups.
+table2_filtered <- table2_arm_counts < resolved$.arms_all
 
-if (any(table2_arm_counts > 2L)) {
+if (any(table2_arm_counts > 2L) || (any(table2_filtered) && any(table2_arm_counts == 2L))) {
   table2_long <- lapply(seq_len(nrow(resolved)), function(i) {
     arms <- resolved$.arms[[i]]
     if (!length(arms)) {
@@ -2504,6 +2530,7 @@ if (any(table2_arm_counts > 2L)) {
   col <- function(k) to_nr(vapply(seq_len(nrow(resolved)), one_arm, character(1), k = k))
   table2 <- tibble::tibble(
     `Study` = to_nr(resolved$study_label),
+    `Group` = if (any(table2_filtered)) col("arm") else NULL,
     `N` = col("n"),
     `Age` = col("age"),
     `Female (%)` = col("female"),

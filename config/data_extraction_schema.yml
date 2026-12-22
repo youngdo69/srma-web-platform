@@ -95,6 +95,7 @@ outcome_data:
     - adjustment_variables
     - source_location
     - source_evidence
+    - source_group_index
     - extraction_notes
 
 missing_value_policy:

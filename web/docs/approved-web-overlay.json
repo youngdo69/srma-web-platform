@@ -1,7 +1,7 @@
 {
   "schema_version": "SRMA_WEB_DEV_OVERLAY_V1",
   "release_label": "RC28.19_PDF_DISCOVERY_SIMPLE_UI",
-  "base_manifest_sha256": "2208e1e6a5266767b322c5958553ba156c02cb75aa436d32f569b7f157b7f660",
+  "base_manifest_sha256": "3cf95bb68c736333144c280bf1774444200bef9ef67b68bc3140b9fee44b675e",
   "files": {
     "web/adapter/evidence.R": "e2f206e46d1da409ea262b9aa2c31fd622079ee855126135ecc815efcdb56b4f",
     "web/adapter/pdf_results.R": "3c900be89298ad2b545ec6503f3903723a15c92460dda262a35e073aa45474fe",
@@ -17,7 +17,7 @@
     "web/R/narrative_batch_review.R": "1ba7586f7d6c142bf249d4b49e40fc460cbc169fea6f8e467f3048a351efdf84",
     "web/ui/narrative_batch_review.R": "47c545bd3f78d5007d4e2a08d239d67d934e41a217bf2a81237eaac3fa835a64",
     "web/R/narrative_pdf_numbers.R": "4dcce8c5946759cf7bf9181d616a89e2e02177e9242d1c26e22071d5d1857d6e",
-    "web/R/manuscript.R": "56a384cd32b6a528dc64685bec6050829bcd2647ab15bedd8d4feb4f72e4ddf4",
+    "web/R/manuscript.R": "11588de965b5daccec6c9eef78204e9224d74a7e3be96521994e3ff26870798e",
     "web/R/manuscript_render.R": "474c8717ba4b13b7ae78de495527d79a8a8e4b2fc91174c9db931dc0b59b424e",
     "web/R/manuscript_revision.R": "e517e2d04ef8e6dc7ecde7361f0b635232bcc144723bc159bf19046b69be9327",
     "web/R/statistical_methods.R": "be9937236f3c039cfa87159f61c270e4a1ae50c4be17e22348d0bc119c7aeb80",
