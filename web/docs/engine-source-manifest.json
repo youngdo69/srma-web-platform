@@ -21,7 +21,7 @@
     "R/09_verify_search_strategy.R":  "677834f8da4a504c989b0f77115e200741ce94c1b874093df279bacdab220159",
     "R/10_collect_search_terms.R":  "e7e9a4bf61a33a5d36b1af2906935a1f19640de1e15ad6d88d2dc682dd382661",
     "R/11_generate_search_strategies.R":  "8ac3e1813d5f694e9eb47b7f71b24a224dec591a8529b46b1a4752f13f83adb3",
-    "R/12_validate_search_strategies.R":  "d90b6806663fb10d2277ded1ca0abdc2f18b913a8f14bcdbb2f4cbf0cc5ff1a4",
+    "R/12_validate_search_strategies.R":  "f5c7fd66516c6208f0d264476e5dba2ab5e6c79b2bb134b96de9d5b22a5a8dd3",
     "R/13_search_pubmed.R":  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "R/13_test_pubmed_search.R":  "8521b010d3d8e59cb670eb06ce8eaced3a77ae9ead251701ce1be01bfa9820c7",
     "R/14_search_embase.R":  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
