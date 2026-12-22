@@ -706,7 +706,7 @@ validate_central <- function(text) {
 
   has_free_text_query <- has_regex(
     text,
-    "SEARCH_TEXT:\s*\("
+    "SEARCH_TEXT:\\s*\\("
   )
 
   checks$free_text_guidance <- list(
@@ -744,7 +744,7 @@ validate_central <- function(text) {
       ) &&
         has_regex(
           text,
-          "COMBINE:\s*#[0-9]+(?:\s+AND\s+#[0-9]+)+"
+          "COMBINE:\\s*#[0-9]+(?:\\s+AND\\s+#[0-9]+)+"
         )
     ),
     message = paste(

@@ -1,3 +1,36 @@
+# CLEANUP — Known defects and failing tests — 2026-12-22
+
+**Scope.** Branch `fix/cleanup` (from main b7c8684, after COR was merged as
+PR #10). Clears the follow-ups left by the PROP, MEAN/IR and COR pilots and
+the tests that also failed on main. No paid AI.
+- `baseline` failed on main: it compared four Web files (evidence x3,
+  service.R) with the frozen engine manifest, but the app pins them by the
+  approved development overlay (`web_register_engine`). The test now uses
+  the same rule; scientific files stay pinned by the manifest itself.
+- R/12 (search-strategy check, "Check search strategies") did not parse
+  since c2dd769 (2026-10-09): two CENTRAL regex strings used `\s` for
+  `\\s`. Fixed, with a regression test in `baseline`.
+- Edit review wizard: Save (last step only) did not read the last step's
+  inputs, so edits to databases or search dates were dropped from the new
+  version. Save now captures the current step. `b1_ui` rewritten for the
+  current topic-seed New Review and a multi-step edit (fails without the
+  fix).
+- `b2_e2e` ran canonical B2 units in the app library (no tidyr/purrr) and
+  edited screening rows on the page, which the current flow refuses. It now
+  uses the scientific runtime and checks the refusals; later B2 stages need
+  an AI-provider test seam (not built).
+- A correlation bound inside (-1, 1) that rounds to 1 gets more decimals
+  (0.9999) or ">0.9999" in the manuscript, Table 3 and the results page.
+- Not fixed (design change): Table 2 lists every extracted group of a
+  study, also groups not analysed. Outcome rows do not record which group
+  they come from, so the analysed group cannot be picked without guessing.
+  Needs a group link in AI extraction and verification.
+- Not addressed: older tests outside the standard set (a full run on
+  2026-12-22 had 38 failures, e.g. operator-acceptance scripts that need
+  arguments, PostgreSQL, Word packages in the app runtime, older UI flows).
+  The PM decided a full run is not needed; standard set and related tests
+  pass.
+
 # COR — Correlation-coefficient meta-analysis — 2026-12-22
 
 **Scope.** Branch `feature/correlation` (from origin/main b746450) adds the

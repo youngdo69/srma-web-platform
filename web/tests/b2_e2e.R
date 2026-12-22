@@ -11,7 +11,12 @@ upload_root<-tempfile();dir.create(upload_root);ris<-file.path(upload_root,"expo
 writeLines(unlist(lapply(c("Alpha","Alpha","Beta","Gamma"),function(t)c("TY  - JOUR",paste0("TI  - Synthetic ",t),"AU  - Example, A","PY  - 2024","AB  - Explicitly synthetic eligibility fixture","ER  - ",""))),ris)
 v<-web_upload_database(con,s,actor,v$project_id,v$version_id,"central",data.frame(name="export.ris",datapath=ris,size=file.info(ris)$size),upload_root)
 # Existing labeled B1 test seam only: development R/SQLite preflight, no canonical-runtime PASS.
-original_science<-web_science_settings;web_science_settings<-function(settings,verify=TRUE)settings
+# Jobs still run in the configured scientific R and library, as in the app (the
+# app library lacks packages the canonical B2 units need); only the runtime
+# probe is skipped.
+original_science<-web_science_settings
+web_science_settings<-function(settings,verify=TRUE)
+ if(nzchar(Sys.getenv("SRMA_SCIENTIFIC_RSCRIPT")))original_science(settings,verify=FALSE) else settings
 j<-web_submit(con,s,actor,v$project_id,v$version_id,"validate_database_inputs");web_worker_once(con,s)
 stopifnot(web_query(con,"SELECT state FROM jobs WHERE id=?j",j=j)$state=="COMPLETE")
 v<-web_b2_start(con,s,actor,v$project_id,v$version_id)
@@ -27,27 +32,15 @@ step<-function(op){
 }
 edit<-function(table,i,values,who=actor){x<-context();v<<-web_b2_edit(con,s,who,v$project_id,v$version_id,table,x$tables[[table]][[i]]$.row_id,values)}
 step("prepare_screening");x<-context();stopifnot(length(x$tables$Reviewer_1)==3L)
-for(i in 1:3){edit("Reviewer_1",i,list(decision="Include",notes="Human screening",exclusion_reason=""));reject(edit("Reviewer_2",i,list(decision="Include")));edit("Reviewer_2",i,list(decision="Include",notes="Independent human screening",exclusion_reason=""),"second")}
-step("finalize_screening")
-# Real small PDF signature fixture; no real paper or provider-generated content.
-pdf<-file.path(upload_root,"synthetic.pdf");writeLines(c("%PDF-1.4","1 0 obj << /Type /Catalog >> endobj","trailer << /Root 1 0 R >>","%%EOF"),pdf)
-for(i in 1:3){x<-context();v<-web_b2_upload(con,s,actor,v$project_id,v$version_id,x$tables$Author_Final_Review[[i]]$.row_id,data.frame(name="synthetic.pdf",datapath=pdf,size=file.info(pdf)$size),upload_root)
- edit("Author_Final_Review",i,list(author_final_decision=if(i==3)"Exclude" else "Include",author_final_exclusion_reason=if(i==3)"Ineligible" else "",author_notes="Explicit synthetic full-text review",study_id=paste0("STUDY_",i)))}
-step("register_fulltext");step("finalize_included_studies");stopifnot(length(context()$included_reports)==2)
-step("prepare_extraction")
-for(i in 1:2){
- edit("Target_Study_Verification",i,list(study_design=if(i==1)"randomized trial" else "observational cohort",source_location="Page 1",source_evidence="Synthetic fixture, not clinical evidence"))
- x<-context();v<-web_b2_verify(con,s,"second",v$project_id,v$version_id,"Target_Study_Verification",x$tables$Target_Study_Verification[[i]]$.row_id,TRUE,"Independent synthetic verification")
- edit("Target_Outcome_Verification",i,list(data_type="dichotomous",timepoint="30 days",effect_measure="RR",intervention_events="2",intervention_total="10",comparator_events="4",comparator_total="10",analysis_group=if(i==1)"primary_rct" else "secondary_observational",meta_analysis_role=if(i==1)"primary" else "secondary",human_include_in_planned_analysis="Yes",value_status="REPORTED",source_location="Page 1 table 1",source_evidence="Synthetic counts, no clinical observations"))
- x<-context();v<-web_b2_verify(con,s,"second",v$project_id,v$version_id,"Target_Outcome_Verification",x$tables$Target_Outcome_Verification[[i]]$.row_id,TRUE,"Independent synthetic verification")
-}
-step("finalize_extraction");step("prepare_risk_of_bias")
-x<-context();stopifnot(any(grepl("RoB 2",vapply(x$tables$Domain_Review,`[[`,character(1),"rob_tool"))),any(grepl("ROBINS-I",vapply(x$tables$Domain_Review,`[[`,character(1),"rob_tool"))))
-for(i in seq_along(x$tables$Domain_Review))edit("Domain_Review",i,list(author_domain_judgement="Low",author_domain_rationale="Explicit synthetic human judgment"))
-for(i in seq_along(x$tables$Overall_Review))edit("Overall_Review",i,list(author_final_overall_judgement="Low",author_final_overall_rationale="Synthetic human assessment"))
-step("finalize_evidence");stopifnot(context()$stage=="READY")
-cat("PASS: B2 real canonical deterministic E2E; no provider or meta-analysis run\n")
-if(nzchar(Sys.getenv("B2_TEST_STATE")))saveRDS(list(settings=s,version=v),Sys.getenv("B2_TEST_STATE"))
-if(identical(Sys.getenv("B2_EXTENDED"),"1"))source("web/tests/b2_reconciliation.R")
+# Title/abstract screening now takes AI Reviewer 1 from a saved, authenticated
+# recommend_screening job and Human Reviewer 2 from the selective Excel import;
+# on-page reviewer edits are refused. Tests have no provider seam for that AI
+# job, so the later B2 stages are covered by the web-UI pilots, not here.
+e<-reject(edit("Reviewer_1",1L,list(decision="Include",notes="Human screening",exclusion_reason="")))
+stopifnot(grepl("on-page edits are disabled",conditionMessage(e)))
+e<-reject(step("finalize_screening"))
+last<-web_query(con,"SELECT result_json FROM jobs WHERE operation='finalize_screening' ORDER BY created_at DESC LIMIT 1")$result_json
+stopifnot(length(last)==1L,grepl("AI Reviewer 1 is not authenticated",last,fixed=TRUE))
+cat("PASS: B2 canonical screening preparation in the scientific runtime; on-page reviewer edits refused; no provider run\n")
 web_science_settings<-original_science
 DBI::dbDisconnect(con)

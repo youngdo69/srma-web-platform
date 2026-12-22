@@ -143,6 +143,8 @@ web_c1_server <- function(input,output,session,request,safe,notice,refresh) {
    lab<-c(pooled_effect="Pooled correlation (r)",prediction_lower="95% prediction interval, lower",
     prediction_upper="95% prediction interval, upper",tau2="Tau² (Fisher's z scale)")
    for(k in intersect(names(lab),keys))labels[[k]]<-lab[[k]]
+   for(k in intersect(c("pooled_effect","lower_ci","upper_ci","prediction_lower","prediction_upper"),keys))
+    value[[k]]<-web_c2_cor_num(x$result$summary[[k]],digits=3L)
    labels[["effect_measure"]]<-"Effect measure (correlation coefficient)"
    keep<-keys!="p_value";keys<-keys[keep];value<-value[keep]
   }

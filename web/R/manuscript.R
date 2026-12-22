@@ -1949,6 +1949,16 @@ web_c2_num2 <- function(v) {
   v<-suppressWarnings(as.numeric(web_c2_9b_one(v)))
   if(length(v)!=1L || is.na(v))"NR" else formatC(v,format="f",digits=2L)
 }
+# A correlation coefficient. A value inside (-1, 1) that rounds to +/-1 would
+# read as a perfect correlation, so it gets more decimals (up to 4), and
+# ">0.9999" / "<-0.9999" beyond that.
+web_c2_cor_num <- function(v,digits=2L) {
+  v<-suppressWarnings(as.numeric(web_c2_9b_one(v)))
+  if(length(v)!=1L || is.na(v))return("NR")
+  if(abs(v)>=1)return(formatC(v,format="f",digits=digits))
+  for(d in seq.int(digits,4L)){x<-formatC(v,format="f",digits=d);if(abs(as.numeric(x))<1)return(x)}
+  if(v>0)">0.9999" else "<-0.9999"
+}
 # The unit of a pooled mean, or the scale of a rate ("per 1,000 person-years").
 web_c2_9b_unit <- function(a) web_c2_9b_one(a$result$summary$effect_unit)
 web_c2_with_unit <- function(value,unit)
@@ -1962,8 +1972,8 @@ web_c2_9b_single_est <- function(a,dash=intToUtf8(8211L)) {
   if(identical(m,"MEAN"))return(c(label="mean",value=paste0(web_c2_with_unit(web_c2_num2(s$pooled_effect),u),
     " (95% CI ",web_c2_num2(s$lower_ci),dash,web_c2_with_unit(web_c2_num2(s$upper_ci),u),")")))
   # A correlation may be negative, so its interval is written with "to".
-  if(identical(m,"COR"))return(c(label="correlation coefficient",value=paste0(web_c2_num2(s$pooled_effect),
-    " (95% CI ",web_c2_num2(s$lower_ci)," to ",web_c2_num2(s$upper_ci),")")))
+  if(identical(m,"COR"))return(c(label="correlation coefficient",value=paste0(web_c2_cor_num(s$pooled_effect),
+    " (95% CI ",web_c2_cor_num(s$lower_ci)," to ",web_c2_cor_num(s$upper_ci),")")))
   c(label="incidence rate",value=paste0(web_c2_with_unit(web_c2_num2(s$pooled_effect),u),
     " (95% CI ",web_c2_num2(s$lower_ci),dash,web_c2_num2(s$upper_ci),")"))
 }
@@ -3912,14 +3922,15 @@ web_c2_9cd_quant_assets <- function(assets,x,root,engine,out) {
     tab<-if(web_c2_9b_measure(a) %in% c("MEAN","IR","COR")) {
       u<-web_c2_9b_unit(a);lab<-if(nzchar(u))paste0(" (",u,")") else ""
       what<-switch(web_c2_9b_measure(a),MEAN="Pooled mean",IR="Pooled incidence rate",COR="Pooled correlation coefficient (r)")
+      num<-if(identical(web_c2_9b_measure(a),"COR"))web_c2_cor_num else web_c2_num2
       pi<-if(is.null(s$prediction_lower) || is.null(s$prediction_upper))"NR" else
-        paste0(web_c2_num2(s$prediction_lower)," to ",web_c2_num2(s$prediction_upper))
+        paste0(num(s$prediction_lower)," to ",num(s$prediction_upper))
       data.frame(Statistic=c("Studies",paste0(what,lab),"Lower 95% CI","Upper 95% CI",
         "95% prediction interval","I-squared (%)",
         if(identical(web_c2_9b_measure(a),"IR"))"Tau-squared (log scale)" else
           if(identical(web_c2_9b_measure(a),"COR"))"Tau-squared (Fisher's z scale)" else "Tau-squared",
         "Cochran's Q (degrees of freedom)"),
-        Value=c(studies,web_c2_num2(s$pooled_effect),web_c2_num2(s$lower_ci),web_c2_num2(s$upper_ci),
+        Value=c(studies,num(s$pooled_effect),num(s$lower_ci),num(s$upper_ci),
           pi,val("i2"),val("tau2"),{q<-suppressWarnings(as.numeric(web_c2_9b_one(s$q)));df<-suppressWarnings(as.integer(web_c2_9b_one(s$q_df)))
             if(length(q)!=1L || length(df)!=1L || is.na(q) || is.na(df))"NR" else paste0(formatC(q,format="f",digits=2L)," (",df,")")}),
         stringsAsFactors=FALSE)
