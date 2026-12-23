@@ -1,7 +1,9 @@
 # Analysis summaries record file locations next to results. A job folder name
 # such as 56261428e683976403 must not be read as a number (it overflowed and
 # stopped every manuscript draft); result values must still be kept.
-.libPaths(c(file.path(getwd(),"renv/library/windows/R-4.6/x86_64-w64-mingw32"),.libPaths()))
+# The renv library of the running R version only (an R 4.6 library cannot load in R 4.3).
+lib<-file.path(getwd(),"renv/library/windows",paste0("R-",R.version$major,".",sub("[.].*$","",R.version$minor)),"x86_64-w64-mingw32")
+if(dir.exists(lib)).libPaths(c(lib,.libPaths()))
 web_assert<-function(ok,msg,code=NULL){if(!isTRUE(all(ok)))stop(code,": ",msg)}
 source("web/adapter/evidence.R")
 `%||b2%`<-function(x,y)if(is.null(x)||!length(x)||is.na(x[1]))y else x
