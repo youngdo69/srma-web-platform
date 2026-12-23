@@ -365,6 +365,7 @@ srma_job_progress_ui <- function(job) {
 
   shiny::div(
     class = "srma-job-progress",
+    if (isTRUE(active)) srma_running_note(state_label),
     shiny::div(
       class = "srma-job-progress-head",
       shiny::span(state_label),
@@ -710,18 +711,58 @@ web_app <- function(settings) {
     ),
     # Shown while the server works for more than a moment (Shiny marks the page
     # shiny-busy), so a slow screen never looks frozen. Short polls stay hidden.
+    # A moving bar and the elapsed time show it is still working; after 8 s a
+    # note says the wait is expected (2026-12-23).
     shiny::tags$style(shiny::HTML("
       .srma-busy { position:fixed; top:0; left:50%; transform:translateX(-50%); z-index:2000; display:none;
-        align-items:center; gap:10px; background:#1f5f8b; color:#fff; padding:9px 20px; border-radius:0 0 12px 12px;
-        font-weight:600; font-size:16px; box-shadow:0 6px 18px rgba(15,23,42,.18); }
+        align-items:center; gap:10px; background:#1f5f8b; color:#fff; padding:9px 20px 13px; border-radius:0 0 12px 12px;
+        font-weight:600; font-size:16px; box-shadow:0 6px 18px rgba(15,23,42,.18); max-width:92vw; overflow:hidden; }
       html.shiny-busy .srma-busy { display:flex; opacity:0; animation:srma-busy-in .2s ease 1.5s forwards; }
-      .srma-busy-dot { width:15px; height:15px; border:2px solid rgba(255,255,255,.4); border-top-color:#fff;
+      .srma-busy-dot { width:15px; height:15px; flex:none; border:2px solid rgba(255,255,255,.4); border-top-color:#fff;
         border-radius:50%; animation:srma-spin .8s linear infinite; }
+      .srma-busy-long { display:none; font-weight:500; }
+      html.srma-busy-slow .srma-busy-short { display:none; }
+      html.srma-busy-slow .srma-busy-long { display:inline; }
+      .srma-busy-time { font-variant-numeric:tabular-nums; opacity:.85; font-weight:500; }
+      .srma-busy-bar { position:absolute; left:0; right:0; bottom:0; height:4px; background:rgba(255,255,255,.25); overflow:hidden; }
+      .srma-busy-bar::after { content:''; position:absolute; top:0; bottom:0; width:35%; background:#fff;
+        border-radius:2px; animation:srma-slide 1.4s ease-in-out infinite; }
+      .action-button.srma-clicked { pointer-events:none; opacity:.7; }
+      .action-button.srma-clicked::after { content:''; display:inline-block; width:12px; height:12px; margin-left:8px;
+        vertical-align:-1px; border:2px solid currentColor; border-top-color:transparent; border-radius:50%;
+        animation:srma-spin .8s linear infinite; }
+      .srma-running { display:flex; gap:12px; align-items:flex-start; background:#eef6ff; border:1px solid #a9cef2;
+        color:#15558a; border-radius:8px; padding:10px 14px; margin:8px 0 12px; }
+      .srma-running p { margin:2px 0 0; color:#1f2937; }
+      .srma-running-dot { width:18px; height:18px; flex:none; margin-top:2px; border:3px solid #a9cef2;
+        border-top-color:#2474a8; border-radius:50%; animation:srma-spin .8s linear infinite; }
       @keyframes srma-busy-in { to { opacity:1; } }
       @keyframes srma-spin { to { transform:rotate(360deg); } }
+      @keyframes srma-slide { from { left:-35%; } to { left:100%; } }
     ")),
     shiny::div(class = "srma-busy", role = "status", `aria-live` = "polite",
-      shiny::span(class = "srma-busy-dot"), "Working... please wait"),
+      shiny::span(class = "srma-busy-dot"),
+      shiny::span(class = "srma-busy-short", "Working... please wait"),
+      shiny::span(class = "srma-busy-long", "This is taking a while. Please keep this page open; you do not need to click again."),
+      shiny::span(class = "srma-busy-time", `data-srma-no-i18n` = "true"),
+      shiny::span(class = "srma-busy-bar")),
+    # One click is enough: a pressed button waits (circle, not clickable) until
+    # the server is done; it is released after 1.5 s when nothing started.
+    shiny::tags$script(shiny::HTML("(function(){var start=0,timer=null,busy=false,clickAt=0;
+      var root=document.documentElement;
+      function clock(){var s=Math.floor((Date.now()-start)/1000),el=document.querySelector('.srma-busy-time');
+        if(el)el.textContent=Math.floor(s/60)+':'+('0'+(s%60)).slice(-2);
+        if(s>=8)root.classList.add('srma-busy-slow');}
+      function release(){var b=document.querySelectorAll('.srma-clicked');for(var i=0;i<b.length;i++){
+        b[i].classList.remove('srma-clicked');if(b[i].getAttribute('data-srma-held')){b[i].disabled=false;b[i].removeAttribute('data-srma-held');}}}
+      document.addEventListener('click',function(ev){var b=ev.target&&ev.target.closest?ev.target.closest('.action-button'):null;
+        if(!b)return;if(b.classList.contains('srma-clicked')){ev.preventDefault();ev.stopImmediatePropagation();return;}
+        clickAt=Date.now();setTimeout(function(){b.classList.add('srma-clicked');if(b.tagName==='BUTTON'&&!b.disabled){b.disabled=true;b.setAttribute('data-srma-held','1');}},0);
+        setTimeout(function(){if(!busy&&Date.now()-clickAt>=1400)release();},1500);},true);
+      function on(){if(!window.jQuery){return setTimeout(on,100);}
+        jQuery(document).on('shiny:busy',function(){if(busy)return;busy=true;start=Date.now();clock();timer=setInterval(clock,1000);});
+        jQuery(document).on('shiny:idle',function(){busy=false;clearInterval(timer);root.classList.remove('srma-busy-slow');release();});}
+      on();})();")),
     shiny::div(
       class = "srma-shell",
       shiny::div(
@@ -821,10 +862,10 @@ web_app <- function(settings) {
         message("[SRMA WEB DIAGNOSTIC] ", e$diagnostic)
       }
 
-      message_text <- if (inherits(e, "srma_web_error"))
+      message_text <- srma_failed_notice(if (inherits(e, "srma_web_error"))
           srma_plain_error(conditionMessage(e), e$code)
         else
-          "The request could not finish. Ask your administrator to check it."
+          "Try again; if it happens again, ask your administrator.")
       notice_error(message_text)
       notice(message_text)
 

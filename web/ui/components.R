@@ -45,6 +45,24 @@ srma_plain_error <- function(message, code = "") {
   plain
 }
 
+# A step that runs in the background: a spinning circle and a plain note that
+# the wait is expected, so the researcher does not click again.
+srma_long_wait_text <- "This can take several minutes. Keep this page open; the result appears here by itself. You do not need to click again."
+srma_running_note <- function(title, detail = srma_long_wait_text) {
+  shiny::div(class = "srma-running", role = "status", `aria-live` = "polite",
+    shiny::span(class = "srma-running-dot"),
+    shiny::div(shiny::strong(title), shiny::p(detail)))
+}
+
+# Every error on screen says that the step did not finish and what to do next.
+srma_failed_notice <- function(message) {
+  message <- trimws(paste(as.character(message), collapse = " "))
+  if (!nzchar(message)) message <- "Try again; if it happens again, ask your administrator."
+  if (!grepl("try again|administrator|reload|wait", message, ignore.case = TRUE))
+    message <- paste(message, "Then try again.")
+  paste("This step did not finish.", message)
+}
+
 # Why a processing run stopped and what to do, by the kind of failure the
 # processing step recorded. Unknown kinds fall back to the plain message.
 srma_job_failure_messages <- c(

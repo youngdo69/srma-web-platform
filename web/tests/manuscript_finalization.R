@@ -6,6 +6,7 @@ for(module in c("core","evidence","manuscript","manuscript_render","manuscript_r
 source("web/qc/runtime.R",encoding="UTF-8")
 if("--web" %in% commandArgs(TRUE)) local({
   .libPaths(c(file.path(engine,"web/.library"),.libPaths()))
+  source("web/ui/components.R",encoding="UTF-8")
   source("web/ui/manuscript.R",encoding="UTF-8")
   ready<-FALSE;approved<-FALSE;last<-list()
   view<-list(versions=data.frame(id=c("original","approved"),version=1:2),jobs=data.frame())
@@ -52,6 +53,27 @@ if("--web" %in% commandArgs(TRUE)) local({
     stopifnot(grepl("approved Word file",output$manuscript_production_download$html,fixed=TRUE))
   })
   cat("Shiny section compare, first R/40 action, approval unlock and approved download PASS\n")
+  # The approval panel reuses the check status just shown; it asks the server only
+  # when that status does not decide (checks not required by the shown status).
+  for(case in list(list(done=TRUE,required=TRUE,asks=0L,open=TRUE),list(done=FALSE,required=TRUE,asks=0L,open=FALSE),
+                   list(done=FALSE,required=FALSE,asks=1L,open=TRUE))) {
+    asked<-0L
+    request<-function(action,args)switch(action,view=view,manuscript_view=packet_fixture,
+      r40_status=list(bound_ready=TRUE,bound_worker=list(execution="COMPLETE"),
+        integration=list(R40_VALIDATION_COMPLETE=case$done,standalone_required=case$required)),
+      manuscript_author_ready={asked<<-asked+1L;TRUE},list())
+    shiny::testServer(function(input,output,session) {
+      safe<-identity;notice<-function(...)NULL;refresh<-shiny::reactiveVal(0L)
+      eval(body(web_c2_server),environment())
+    },{
+      session$setInputs(page="Manuscript",project="p",version="original")
+      packet(packet_fixture);packet_version("original");session$flushReact()
+      invisible(output$manuscript_revision_validation);session$flushReact()
+      stopifnot(identical(grepl("Approve author-reviewed manuscript",output$manuscript_author_review$html,fixed=TRUE),case$open),
+        identical(asked,case$asks))
+    })
+  }
+  cat("Approval panel reuses the shown check status PASS\n")
   # T6: preparing state, a question left open before a reconnect, cancel, failed polls.
   pending<-TRUE;flags<-new.env();flags$fail<-FALSE;last<-list();starts<-0L
   request<-function(action,args) {

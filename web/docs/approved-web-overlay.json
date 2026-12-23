@@ -9,7 +9,7 @@
     "web/ui/evidence.R": "ae57c4f0797e1e446c248e05d23da4b57fab701547153287df5164f71f5c58fd",
     "web/R/service.R": "80698b2e85eb324a9c73e71195171f18ca1b761fa842c88d5188c956a6dd20ec",
     "web/R/adapter.R": "1360ecc7323126f14b542b423e16ee90c2e13d1470cbdf52f4099bf1917a1d59",
-    "web/ui/app.R": "6ba4cffe59a99f180f9f13a334b70bb4dad27e768c9255598d16f9db244a5b2c",
+    "web/ui/app.R": "7b73ec8a82c9cb558175e5b88be6e814f3d2efe27bc266d2a9bac2c544cb28bc",
     "web/ui/synthesis_nav.R": "799bebe3611462a9d3e1e70f8cc522d780fc0ce0ac1dd4fc0c34c6eb50b2a515",
     "web/R/narrative_analysis.R": "03265f0c7a422307223cd4ac1c6afa9316254644308e6195deb40d105acc3c6c",
     "web/R/narrative_source_review.R": "698db041412e45f5994dff8643be73d4362681b9784e6d91dbae35f7d8312b13",
@@ -17,12 +17,12 @@
     "web/R/narrative_batch_review.R": "1ba7586f7d6c142bf249d4b49e40fc460cbc169fea6f8e467f3048a351efdf84",
     "web/ui/narrative_batch_review.R": "47c545bd3f78d5007d4e2a08d239d67d934e41a217bf2a81237eaac3fa835a64",
     "web/R/narrative_pdf_numbers.R": "4dcce8c5946759cf7bf9181d616a89e2e02177e9242d1c26e22071d5d1857d6e",
-    "web/R/manuscript.R": "80979cd0fb279f77189843d9ea422799d0a69d53589b078114efaf6e2d208817",
+    "web/R/manuscript.R": "43f8ba485b96f3f385bc4a9cdf507d4304a105261941b2694fe976d8f712c871",
     "web/R/manuscript_render.R": "8348fbd62457e670303a62d727bf6edb97ac95fef6e0cb59e493af213bce190f",
     "web/R/manuscript_revision.R": "70f82ca29f7b41d6c183cb994f6878e5449e69b419f65a833df586458d1a42a9",
     "web/R/statistical_methods.R": "541790b57b73c0fcec3b7f2f529347444e12d07a81b8d56fed6bc2f2a5caedbc",
     "web/adapter/manuscript.R": "a3811e3b6fb503ee228f2d252b2f818c020185ee0f1cc5962d6f8169ae9cabb3",
-    "web/ui/manuscript.R": "706f4b07c8b4427f96b37d952ee4d8cd9249c2678bd60be909099d87aecd4f20"
+    "web/ui/manuscript.R": "30c2407dd7baff7f08f4558b71a5bc8fc6b21c9b77cfef3622ebeff5d098f682"
   },
   "patch_label": "RC28.25.9BCD.6_UNIVERSAL_SCIENTIFIC_QC",
   "description": "9BCD.6: policy-locked, source-bound Scientific QC with simple Final QC and clickable Results artifacts."

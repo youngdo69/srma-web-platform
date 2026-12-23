@@ -1597,7 +1597,7 @@ web_c2_ai_bind <- function(e,ai) {
   e$model_name<-ai$model;e$reasoning_effort<-ai$effort
   log<-new.env(parent=emptyenv());log$calls<-list();e$ai_log<-log
   e$call_openai<-function(system_prompt,user_prompt,raw_name,max_output_tokens=12000L) {
-    response<-httr2::request("https://api.openai.com/v1/responses") |>
+    response<-httr2::request(web_ai_responses_url()) |>
       httr2::req_headers(Authorization=paste("Bearer",e$openai_api_key),`Content-Type`="application/json") |>
       httr2::req_body_json(web_c2_ai_payload(ai,system_prompt,user_prompt,max_output_tokens),auto_unbox=TRUE) |>
       httr2::req_retry(max_tries=3) |> httr2::req_timeout(seconds=900) |> httr2::req_perform()
