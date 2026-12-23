@@ -19,10 +19,10 @@
     "web/R/narrative_pdf_numbers.R": "4dcce8c5946759cf7bf9181d616a89e2e02177e9242d1c26e22071d5d1857d6e",
     "web/R/manuscript.R": "80979cd0fb279f77189843d9ea422799d0a69d53589b078114efaf6e2d208817",
     "web/R/manuscript_render.R": "39559c95338bb4b45f78b322df75c607af67925a176aeea48e1497dbd4f02158",
-    "web/R/manuscript_revision.R": "e517e2d04ef8e6dc7ecde7361f0b635232bcc144723bc159bf19046b69be9327",
+    "web/R/manuscript_revision.R": "70f82ca29f7b41d6c183cb994f6878e5449e69b419f65a833df586458d1a42a9",
     "web/R/statistical_methods.R": "541790b57b73c0fcec3b7f2f529347444e12d07a81b8d56fed6bc2f2a5caedbc",
     "web/adapter/manuscript.R": "b6c11c0801009e3d4c0fc3206e639cb68b0a73617d55f08a160df91d1968c41f",
-    "web/ui/manuscript.R": "1f5f8217fd79de49ad4205304eb81ee2a9975ab6d75d8bf01990125368aee9f4"
+    "web/ui/manuscript.R": "706f4b07c8b4427f96b37d952ee4d8cd9249c2678bd60be909099d87aecd4f20"
   },
   "patch_label": "RC28.25.9BCD.6_UNIVERSAL_SCIENTIFIC_QC",
   "description": "9BCD.6: policy-locked, source-bound Scientific QC with simple Final QC and clickable Results artifacts."

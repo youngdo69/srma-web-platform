@@ -48,7 +48,10 @@ web_revision_citation_order <- function(text) {
 # reference list and its numbering (order of first citation) stay unchanged,
 # so the archived citation map remains valid.
 web_revision_apply <- function(markdown,revision) {
-  parts<-web_revision_markdown(markdown,if(is.null(revision$section))"Methods" else revision$section)
+  # Exact lookup: `revision$section` would partially match `section_sha256`
+  # in an older revision record that has no section name.
+  target<-revision[["section"]]
+  parts<-web_revision_markdown(markdown,if(is.null(target))"Methods" else target)
   web_assert(identical(web_c2_hash(parts$section),revision$original_section_sha256) &&
     identical(web_c2_hash(revision$text),revision$section_sha256),
     "The revision does not match the archived source.","STALE_UPSTREAM_VERSION")
@@ -182,7 +185,7 @@ web_revision_save <- function(con,settings,actor,project_id,version_id,expected_
   web_revision_apply(markdown,r)
   r$at<-web_now()
   x$revision<-r
-  id<-r$section
+  id<-r[["section"]]
   sec<-x$sections[[id]]
   x$sections[[id]]<-list(id=id,original=parts$section,text=text,source_sha256=x$source_sha256,
     source="HUMAN",status="REVIEW_REQUIRED",actor=actor,at=r$at,rationale=rationale,history=if(is.list(sec))
@@ -262,7 +265,7 @@ web_revision_docx <- function(source,dest,parts,text) {
 
 web_revision_render <- function(root,out,x,result,engine=NULL) {
   r<-x$revision
-  target<-if(is.null(r$section))"Methods" else r$section
+  target<-if(is.null(r[["section"]]))"Methods" else r[["section"]]
   web_assert(identical(x$stage,"HUMAN_EDITED") && identical(r$source_sha256,x$source_sha256) &&
     identical(r$reference_sha256,x$reference_sha256) && identical(r$text,x$sections[[target]]$text),
     "The saved revision is inconsistent.","ARTIFACT_INTEGRITY_FAILED")
@@ -309,10 +312,12 @@ web_revision_binding <- function(con,settings,actor,pid,x) {
   facts<-function(z)lapply(z,function(a)a[c("id","sha256")])
   old_markdown<-web_revision_read_md(original[["manuscript.md"]]$path)
   new_markdown<-web_revision_read_md(revised[["manuscript.md"]]$path)
-  old<-web_revision_markdown(old_markdown,r$section)
-  current<-web_revision_markdown(new_markdown,r$section)
+  # Older revision records have no section name; they revised the Methods.
+  target<-r[["section"]] %||b2% "Methods"
+  old<-web_revision_markdown(old_markdown,target)
+  current<-web_revision_markdown(new_markdown,target)
   parent_markdown<-web_revision_read_md(prior[["manuscript.md"]]$path)
-  parent_section<-web_revision_markdown(parent_markdown,r$section)
+  parent_section<-web_revision_markdown(parent_markdown,target)
   web_assert(identical(facts(original),r$origin$archive) && identical(facts(prior),r$parent_archive) &&
     identical(original[["citation_map.json"]]$sha256,revised[["citation_map.json"]]$sha256) &&
     identical(new_markdown,web_revision_apply(parent_markdown,r)) &&
@@ -328,8 +333,8 @@ web_revision_binding <- function(con,settings,actor,pid,x) {
   }
   list(origin_version=r$origin$version_id,origin_docx=r$origin$docx[c("job_id","version_id","artifact_id","docx_sha256")],
     origin_archive=facts(original),revised_archive=facts(revised),parent_version=r$parent_version,
-    prior_sha256=r$original_section_sha256,section_sha256=r$section_sha256,section=current$section,target=r$section,
-    whole_manuscript=!identical(r$section,"Methods") || !identical(old[c("before","after")],current[c("before","after")]),
+    prior_sha256=r$original_section_sha256,section_sha256=r$section_sha256,section=current$section,target=target,
+    whole_manuscript=!identical(target,"Methods") || !identical(old[c("before","after")],current[c("before","after")]),
     original_section=old$section,unchanged_sections_sha256=web_c2_hash(old[c("before","after")]),
     results=web_c3_r40(settings$engine_root)$extract_section(old_markdown,"Results"),
     source_sha256=x$source_sha256,evidence_version=x$evidence_version,reference_sha256=x$reference_sha256,
