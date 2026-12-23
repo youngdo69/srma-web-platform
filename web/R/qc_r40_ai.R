@@ -1,5 +1,12 @@
 # Operator-controlled approval and append-only call journal. An unresolved
 # reservation can have reached the provider and must never be sent again.
+# Responses endpoint of the AI provider. The engine rule also accepts a local
+# recording/replay server (SRMA_AI_REPLAY_URL, loopback only) for tests.
+web_ai_responses_url <- function() {
+  root<-get0("web_root",ifnotfound=Sys.getenv("SRMA_ENGINE_ROOT",getwd()))
+  e<-new.env();sys.source(file.path(root,"R","utils","ai_endpoint_utils.R"),envir=e)
+  paste0(e$srma_ai_base_url(),"/responses")
+}
 web_r40_ai_steps <- function() c("01_numeric_claim_mapping","02_cross_section_consistency")
 
 web_r40_ai_write <- function(value,path) {
@@ -366,7 +373,7 @@ web_r40_ai_openai <- function(body) {
   key<-Sys.getenv("OPENAI_API_KEY","")
   web_assert(nzchar(key),"R/40 provider credential is unavailable.","DEPENDENCY_FAILED")
   payload<-web_r40_ai_payload(body)
-  ans<-httr2::request("https://api.openai.com/v1/responses") |>
+  ans<-httr2::request(web_ai_responses_url()) |>
     httr2::req_headers(Authorization=paste("Bearer",key)) |>
     httr2::req_options(followlocation=FALSE) |>
     httr2::req_body_json(payload,auto_unbox=TRUE) |>
