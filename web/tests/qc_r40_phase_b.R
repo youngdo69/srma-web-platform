@@ -101,6 +101,8 @@ local({
   }
   scope$web_c3_collect_inputs<-function(...)list()
   scope$web_r40_inspect<-function(...)list(verification="PASS",checks=list(numerics="PASS"))
+  # The Word structure check runs first; this test covers the missing canonical runtime, so the Word archive passes.
+  scope$web_r40_check_word<-function(...)web_r40_rule("DOCUMENT_STRUCTURE","Synthetic Word archive","PASS","EXECUTED",list())
   scope$web_science_settings<-function(...)stop("No canonical runtime configured")
   scope$web_engine_call<-function(...)stop("Wrong engine adapter")
   scope$web_r40_full_preflight<-function(...)list(packet=list(),publication=pending)

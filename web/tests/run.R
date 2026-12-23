@@ -14,7 +14,10 @@ reject <- function(expr, pattern = NULL) {
 }
 settings <- web_settings(data_root = tempfile("srma-tests-"))
 con <- web_db(settings)
-check("schema creation and migration idempotence", {web_migrate(con, settings); web_migrate(con, settings); stopifnot(length(DBI::dbListTables(con)) == 15L, all(c("version_origins","job_sources") %in% DBI::dbListTables(con)), identical(sort(DBI::dbGetQuery(con,"SELECT version FROM schema_migrations")$version),1:5))})
+check("schema creation and migration idempotence", {web_migrate(con, settings); first <- sort(DBI::dbListTables(con)); migrations <- sort(DBI::dbGetQuery(con,"SELECT version FROM schema_migrations")$version); web_migrate(con, settings)
+  # A second migration changes nothing; every migration is recorded once, in order (no fixed count: later releases add tables).
+  stopifnot(identical(sort(DBI::dbListTables(con)), first), all(c("projects","project_versions","jobs","gates","version_origins","job_sources") %in% first),
+    identical(sort(DBI::dbGetQuery(con,"SELECT version FROM schema_migrations")$version), migrations), identical(migrations, seq_along(migrations)), length(migrations) >= 5L)})
 web_local_identity(con)
 actor <- "local-researcher"
 fixture <- web_fixture(tempfile("input-"))

@@ -17,6 +17,7 @@ local({
     "CREATE TABLE evidence_versions(version_id TEXT,project_id TEXT,parent_version_id TEXT,stage TEXT)",
     "CREATE TABLE analysis_versions(version_id TEXT)",
     "CREATE TABLE manuscript_versions(version_id TEXT,project_id TEXT,evidence_version_id TEXT)",
+    "CREATE TABLE nma_versions(version_id TEXT,project_id TEXT,evidence_version_id TEXT,stage TEXT)",
     "CREATE TABLE artifacts(id TEXT,project_id TEXT,version_id TEXT,logical_name TEXT,status TEXT,checksum TEXT,approval_state TEXT,job_id TEXT,storage_locator TEXT)",
     "INSERT INTO projects VALUES('p','canonical')",
     "INSERT INTO manuscript_versions VALUES('original','p','source'),('next','p','ready')",

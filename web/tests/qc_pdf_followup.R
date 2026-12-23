@@ -57,6 +57,7 @@ local({
     "CREATE TABLE evidence_versions(version_id,project_id,parent_version_id,stage,source_job_id,actor_id,created_at)",
     "CREATE TABLE analysis_versions(version_id,project_id,evidence_version_id,stage,parent_version_id,source_job_id)",
     "CREATE TABLE manuscript_versions(version_id,project_id,evidence_version_id,stage,parent_version_id,source_job_id)",
+    "CREATE TABLE nma_versions(version_id,project_id,nma_id,parent_version_id,evidence_version_id,stage,source_job_id,created_at)",
     "CREATE TABLE gates(id,project_id,workspace_id,version_id,gate_type,required_operation,status,created_at)",
     "CREATE TABLE jobs(id,version_id,project_id,operation,state,created_at)",
     "INSERT INTO projects VALUES('p','Fixture')",
