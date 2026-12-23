@@ -1,7 +1,7 @@
 {
   "schema_version": "SRMA_WEB_DEV_OVERLAY_V1",
   "release_label": "RC28.19_PDF_DISCOVERY_SIMPLE_UI",
-  "base_manifest_sha256": "3399a969c84d2eac37c3c64ac3229c8da277fbb77c47507fff596a9f9cf885f7",
+  "base_manifest_sha256": "f2e229c436644aad8076bbbeeac492fa8b457f0e13877b3ebb96085208ac2081",
   "files": {
     "web/adapter/evidence.R": "9ba0081443766d01200aa96b146a61f12681e76b926b9e64033fc4b1c2f6607e",
     "web/adapter/pdf_results.R": "a64bbe95dc76d56c9a2dee0b8f7b37ed9504892e8c52f600eca0944c9734e0c6",
