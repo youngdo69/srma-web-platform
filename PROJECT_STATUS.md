@@ -1,3 +1,30 @@
+# TEST SUITE — Tests follow the current product; five defects fixed — 2026-12-23
+
+**Scope.** Branch `fix/test-suite`, merged as PR #15 (96de5a7). The full
+test run `Test-SRMA-NMA.ps1 -All` now passes: 123 passed, 0 failed, 25
+scripts listed in `web/tests/not_standalone.txt` are not run on their own.
+- Real defects fixed: revision section lookup used a partial match; the
+  download label showed a name; gate decisions saved without a reason; a
+  manually drafted manuscript had no way to reach review; section-editing
+  Word manuscripts had no tables or figures (one table per analysis and the
+  figures with their legends are added again).
+- C1 fixture screens through AI Reviewer 1 with the replay server
+  (`web/tests/ai_replay_start.R`; synthetic answers authored by
+  `web/tests/fixtures/c1_screening/author_responses.R`, not model output)
+  and Human Reviewer 2 via the Excel round trip.
+- C2/C3 chain ends at the R/40 approval guard (approval without R/40 is
+  refused). Invalidation after a changed analysis or extraction is still
+  checked, including the DOWNSTREAM_MANUSCRIPT_INVALIDATED audit rows.
+  c2_ui, c3_invalidation, c3_reconciliation and c3_ui need an approved
+  quantitative manuscript and are not run until R/40 can be replayed.
+- Local app library (`web/.library`, not versioned): officer, flextable,
+  xml2, rentrez, dotenv and purrr added for R 4.3.3, so the Word and
+  PubMed guard tests run in the app runtime.
+- The earlier paid R/40 result predates these toolkit changes.
+
+**Next.** R/40 AI replay so the approval and Final QC chain is tested
+without paid calls; then one paid R/40 check; then Final QC speed.
+
 # DTA — Diagnostic test accuracy meta-analysis — 2026-12-22
 
 **Scope.** Branch `feature/dta` (from main 5f354ac). One index test against
@@ -2831,7 +2858,7 @@ Expected functions:
 
 ## Last Updated
 
-2026-12-22
+2026-12-23
 
 ## Updated By
 
