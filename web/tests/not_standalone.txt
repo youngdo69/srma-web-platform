@@ -10,10 +10,10 @@ smoke_app            starts an app server that does not exit
 c1_reconciliation    sourced by c1_fixture
 c1_extended          sourced by c1_reconciliation
 c2_reconciliation    sourced by c1_extended
-c2_ui                sourced by c2_reconciliation
-c3_invalidation      sourced by c2_reconciliation
-c3_reconciliation    sourced by c2_reconciliation
-c3_ui                sourced by c3_reconciliation
+c2_ui                needs an approved quantitative manuscript (paid R/40 check); not run by the C2/C3 chain
+c3_invalidation      needs an approved quantitative manuscript (paid R/40 check); not run by the C2/C3 chain
+c3_reconciliation    needs an approved quantitative manuscript (paid R/40 check); not run by the C2/C3 chain
+c3_ui                needs an approved quantitative manuscript (paid R/40 check); not run by the C2/C3 chain
 c3_fixture_labels    sourced by c1_fixture (C3_VALID_FIXTURE=1)
 qc_researcher_review_rc1  sourced by qc_researcher_review
 b2_reconciliation    needs the state of a completed B2 evidence run

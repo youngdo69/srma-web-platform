@@ -83,23 +83,28 @@ cat("PASS: DOCX DEVELOPMENT SMOKE — actual worker, editable paragraphs/tables,
 reject(web_c2_approve(con,s,actor,mv$project_id,mv$version_id,FALSE,"not confirmed"))
 # Approval waits for the R/40 scientific validation of this exact Word file (no paid AI in tests).
 reject(web_c2_approve(con,s,actor,mv$project_id,mv$version_id,TRUE,"Before R/40 validation"))
-approved_ms<-web_c2_approve(con,s,actor,mv$project_id,mv$version_id,TRUE,"Reviewed text, primary/sensitivity, real reference, warnings and matching Word document; not Final QC")
-x<-web_c2_view(con,s,actor,approved_ms$project_id,approved_ms$version_id);stopifnot(x$stage=="APPROVED",x$current)
-msroot<-web_c2_context(con,s,actor,approved_ms$project_id,approved_ms$version_id)$version$root;mshash<-web_sha(file.path(msroot,"config/generated/web_manuscript.json"))
-source("web/tests/c2_ui.R")
-if(identical(Sys.getenv("C3_TEST"),"1"))source("web/tests/c3_reconciliation.R")
-# A new plan from identical sources is a separate version; it is refused below once its evidence is stale.
+cat("PASS: author approval is refused until R/40 validation of this exact Word file is complete\n")
+# Approval, its screen (c2_ui.R) and Final QC (c3_*.R) need the paid R/40 semantic
+# check and are not run in this chain. The narrative route covers them without cost
+# in manuscript_acceptance.R; R/40 itself is covered by the qc_r40_* tests.
+# Test-only: this draft approved once with the R/40 readiness check switched off, so that the
+# real upstream revisions below must write the audit event for approved manuscripts.
+ready_original<-web_qc_author_review_ready;web_qc_author_review_ready<-function(...)TRUE # test-only, this one approval
+approved_copy<-tryCatch(web_c2_approve(con,s,actor,mv$project_id,mv$version_id,TRUE,"Test-only approval without R/40")$version_id,finally=web_qc_author_review_ready<-ready_original)
+stopifnot(identical(web_query(con,"SELECT stage FROM manuscript_versions WHERE version_id=?v",v=approved_copy)$stage,"APPROVED"))
+audits<-function()web_query(con,"SELECT detail_json FROM audit_events WHERE event_type='DOWNSTREAM_MANUSCRIPT_INVALIDATED' AND project_id=?p",p=primary$project_id)$detail_json
 mp2<-web_c2_plan(con,s,actor,ready$project_id,ready$version_id,mspec)
-if(identical(Sys.getenv("C3_TEST"),"1"))source("web/tests/c3_invalidation.R")
+# A new analysis version: earlier manuscripts are no longer current; the audit names the approved one.
 revision<-web_c1_plan(con,s,actor,ready$project_id,ready$version_id,spec)
-if(identical(Sys.getenv("C3_TEST"),"1"))source("web/tests/c3_invalidation.R")
-stopifnot(!web_c2_view(con,s,actor,approved_ms$project_id,approved_ms$version_id)$current,web_c2_view(con,s,actor,approved_ms$project_id,approved_ms$version_id)$stage=="APPROVED",web_sha(file.path(msroot,"config/generated/web_manuscript.json"))==mshash)
+n_audit<-length(audits());stopifnot(!web_c2_view(con,s,actor,mv$project_id,mv$version_id)$current,n_audit>=1L,all(grepl(approved_copy,audits(),fixed=TRUE)))
 reject(web_c2_begin(con,s,actor,mp2$project_id,mp2$version_id))
-stopifnot(nrow(web_query(con,"SELECT id FROM audit_events WHERE event_type='DOWNSTREAM_MANUSCRIPT_INVALIDATED' AND project_id=?p",p=primary$project_id))>0)
+# A new evidence version: analyses and manuscripts are stale and new plans are refused.
 up<-web_b2_context(con,s,actor,ready$project_id,ready$version_id)$packet
 new_evidence<-web_b2_edit(con,s,actor,ready$project_id,ready$version_id,"Target_Outcome_Verification",up$tables$Target_Outcome_Verification[[1]]$.row_id,list(intervention_events="1"))
-stopifnot(!web_c1_view(con,s,actor,primary$project_id,primary$version_id)$current,!web_c2_view(con,s,actor,approved_ms$project_id,approved_ms$version_id)$current)
-reject(web_c2_plan(con,s,actor,ready$project_id,ready$version_id,mspec))
-if(identical(Sys.getenv("C3_TEST"),"1"))source("web/tests/c3_invalidation.R")
+draft<-web_c2_view(con,s,actor,mv$project_id,mv$version_id)
+stopifnot(!web_c1_view(con,s,actor,primary$project_id,primary$version_id)$current,!draft$current,draft$precheck$status=="FAIL",
+ length(audits())>n_audit,all(grepl(approved_copy,audits(),fixed=TRUE)))
+reject(web_c2_plan(con,s,actor,ready$project_id,ready$version_id,mspec));reject(web_c2_begin(con,s,actor,mp2$project_id,mp2$version_id))
+cat("PASS: new analysis or evidence versions make manuscripts stale, block new plans and audit the invalidated approved manuscript\n")
 web_c2_fetch_references<-fetch_original;web_c2_pubmed_child_main<-child_original;Sys.unsetenv("SRMA_TEST_PUBMED_XML")
-cat("PASS: Human manuscript approval; plan non-inheritance; analysis revision invalidates current use while preserving historical bytes\n")
+cat("PASS: C2 manuscript sources, section drafts, Word file, approval guard and upstream invalidation\n")
