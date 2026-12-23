@@ -190,9 +190,14 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
  output$manuscript_author_review<-shiny::renderUI({
    if(!identical(input$page,"Manuscript") || !identical(packet()$stage,"REVIEW_REQUIRED") ||
       !identical(packet_version(),input$version))return(NULL)
-   validation_finished()
-   ready<-tryCatch(request("manuscript_author_ready",list(project_id=input$project,version_id=input$version)),
-     error=function(e)FALSE)
+   done<-validation_finished()
+   # Waits for the check status panel next to it, which answers this in most
+   # cases; the server is asked only when that status does not decide
+   # (approval itself is always re-checked there).
+   same<-identical(done$key,list(project_id=input$project,version_id=input$version))
+   ready<-if(!same || isTRUE(done$required))isTRUE(done$ready) && same else if(isTRUE(done$ready))TRUE else
+     tryCatch(request("manuscript_author_ready",list(project_id=input$project,version_id=input$version)),
+       error=function(e)FALSE)
    if(!isTRUE(ready))return(shiny::p("Final author approval opens after the required scientific checks pass."))
    shiny::tagList(shiny::checkboxInput("manuscript_confirm",
      "I reviewed text, analyses, citations, warnings and the matching Word document",FALSE),
@@ -489,7 +494,8 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
    pending<-sum(vapply(checks,function(r)identical(r$result,"NOT_ASSESSED"),logical(1)))
    content_ready<-isTRUE(status$integration$R40_VALIDATION_COMPLETE)
    latest_check<-status$bound_worker$execution
-   validation_finished(list(key=key,ready=content_ready,execution=latest_check))
+   validation_finished(list(key=key,ready=content_ready,execution=latest_check,
+     required=isTRUE(status$integration$standalone_required)))
    open<-Filter(function(r)r$result %in% c("FAIL","NOT_ASSESSED"),checks)
    shiny::tagList(shiny::p(if(content_ready)
      "Required content checks passed." else

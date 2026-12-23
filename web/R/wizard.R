@@ -5,17 +5,65 @@
 # change re-hashes it, and the manifest comparison still runs every time.
 # SRMA_WEB_REHASH_SAVED=1 re-hashes on every check.
 web_saved_sha_memo <- new.env(parent = emptyenv())
-web_saved_sha <- function(path) {
-  if (identical(Sys.getenv("SRMA_WEB_REHASH_SAVED"), "1")) return(web_sha(path))
+web_saved_sha_state <- new.env(parent = emptyenv()); web_saved_sha_state$loaded <- list()
+# The memo is also kept in the data folder, so the first view after an app
+# start does not hash every saved file again (2026-12-23). Entries carry the
+# same size and modification-time stamp and are reused under the same rule.
+web_saved_sha_load <- function(cache_file) {
+  if (is.null(cache_file) || isTRUE(web_saved_sha_state$loaded[[cache_file]])) return(invisible(FALSE))
+  web_saved_sha_state$loaded[[cache_file]] <- TRUE
+  saved <- tryCatch(readRDS(cache_file), error = function(e) NULL)
+  ok <- is.list(saved) && length(saved) <= 20000L && !is.null(names(saved))
+  root <- paste0(normalizePath(dirname(dirname(cache_file)), winslash = "/", mustWork = FALSE), "/")
+  if (ok) for (k in Filter(function(k) startsWith(k, root), names(saved))) {
+    e <- saved[[k]]
+    if (is.list(e) && is.character(e$stamp) && is.character(e$sha) && length(e$sha) == 1L &&
+        is.null(web_saved_sha_memo[[k]])) assign(k, e, envir = web_saved_sha_memo)
+  }
+  invisible(ok)
+}
+web_saved_sha_save <- function(cache_file) {
+  if (is.null(cache_file)) return(invisible(FALSE))
+  dir.create(dirname(cache_file), recursive = TRUE, showWarnings = FALSE, mode = "0700")
+  tmp <- paste0(cache_file, ".tmp-", Sys.getpid())
+  # Only this data folder's files go into its cache.
+  root <- paste0(normalizePath(dirname(dirname(cache_file)), winslash = "/", mustWork = FALSE), "/")
+  keys <- Filter(function(k) startsWith(k, root), ls(web_saved_sha_memo))
+  ok <- tryCatch({ saveRDS(mget(keys, envir = web_saved_sha_memo), tmp); file.rename(tmp, cache_file) }, error = function(e) FALSE)
+  if (!isTRUE(ok)) unlink(tmp)
+  invisible(isTRUE(ok))
+}
+web_saved_sha_cache_file <- function(settings) file.path(settings$data_root, "cache", "saved-file-hashes.rds")
+# Vectorised: one file.info call for all paths; a version has thousands of files
+# and per-file calls dominated status views (2026-12-23).
+web_saved_sha <- function(path, cache_file = NULL) {
+  if (!length(path)) return(character())
+  if (identical(Sys.getenv("SRMA_WEB_REHASH_SAVED"), "1")) return(vapply(path, web_sha, "", USE.NAMES = FALSE))
+  web_saved_sha_load(cache_file)
   info <- file.info(path, extra_cols = FALSE)
-  if (is.na(info$size) || isTRUE(info$isdir)) return(web_sha(path))
   stamp <- paste(info$size, format(as.numeric(info$mtime), digits = 17), sep = "|")
-  hit <- web_saved_sha_memo[[path]]
-  if (!is.null(hit) && identical(hit$stamp, stamp)) return(hit$sha)
-  sha <- web_sha(path)
-  if (length(ls(web_saved_sha_memo)) >= 20000L) rm(list = ls(web_saved_sha_memo), envir = web_saved_sha_memo)
-  assign(path, list(stamp = stamp, sha = sha), envir = web_saved_sha_memo)
-  sha
+  hit <- mget(path, envir = web_saved_sha_memo, ifnotfound = list(NULL))
+  out <- character(length(path)); added <- FALSE
+  for (i in seq_along(path)) {
+    h <- hit[[i]]
+    if (is.na(info$size[i]) || isTRUE(info$isdir[i])) { out[i] <- web_sha(path[i]); next }
+    if (!is.null(h) && identical(h$stamp, stamp[i])) { out[i] <- h$sha; next }
+    out[i] <- web_sha(path[i]); added <- TRUE
+    if (length(web_saved_sha_memo) >= 20000L) rm(list = ls(web_saved_sha_memo), envir = web_saved_sha_memo)
+    assign(path[i], list(stamp = stamp[i], sha = out[i]), envir = web_saved_sha_memo)
+  }
+  if (added) web_saved_sha_save(cache_file)
+  out
+}
+# Saved files of a version, resolved inside its root. Paths that do not exist
+# or resolve outside the root go through web_inside, which raises its error.
+web_saved_paths <- function(root, files) {
+  root <- normalizePath(root, winslash = "/", mustWork = TRUE)
+  paths <- file.path(root, files)
+  resolved <- normalizePath(paths, winslash = "/", mustWork = FALSE)
+  bad <- !file.exists(resolved) | !startsWith(resolved, paste0(root, "/"))
+  for (i in which(bad)) resolved[i] <- web_inside(paths[i], root)
+  resolved
 }
 web_version_root <- function(con, settings, actor, project_id, version_id) {
   web_authorize(con, actor, project_id)
@@ -23,7 +71,8 @@ web_version_root <- function(con, settings, actor, project_id, version_id) {
   web_assert(nrow(version) == 1L, "This project version is not available.")
   root <- web_inside(file.path(settings$data_root, version$snapshot_locator), settings$data_root)
   manifest <- web_parse(version$manifest_json)
-  for (p in names(manifest)) web_assert(identical(web_saved_sha(web_inside(file.path(root, p), root)), manifest[[p]]),
+  saved <- web_saved_sha(web_saved_paths(root, names(manifest)), web_saved_sha_cache_file(settings))
+  web_assert(identical(saved, as.character(unlist(manifest, use.names = FALSE))),
     "Saved inputs need operator review.", "SYSTEM_FAILED")
   list(root = root, manifest = manifest)
 }
