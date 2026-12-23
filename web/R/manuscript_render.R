@@ -356,7 +356,7 @@ web_c2_source_assets <- function(layout,files,out) {
   out
 }
 
-web_c2_render_word <- function(markdown,engine,dest,publication_assets=NULL) {
+web_c2_render_word <- function(markdown,engine,dest,publication_assets=NULL,endmatter=NULL) {
   markdown<-web_c2_strip_coverage(markdown)
   production<-is.list(publication_assets)
   e<-web_c2_defs(engine,41)
@@ -383,11 +383,47 @@ web_c2_render_word <- function(markdown,engine,dest,publication_assets=NULL) {
   }
   if(production)
     doc<-web_c2_9e_append_endmatter(doc,publication_assets,e)
+  else if(is.function(endmatter))doc<-endmatter(doc,e)
   # Preserve frozen scientific outputs; no recalculation or image manipulation.
   print(doc,target=dest)
   if(production)web_c2_9e_format_docx(dest)
   web_no_file_secrets(dest,engine)
   invisible(dest)
+}
+
+# Section-editing drafts (not the automatic final manuscript): after the
+# legends, one summary table per approved analysis and each selected canonical
+# figure, under its legend. This is the layout Final QC checks (web_c3_docx):
+# table values from the approved registry, figures as figure-<i>.png outputs.
+web_c2_manual_endmatter <- function(doc,x,root,out,engine,e) {
+  fmt<-web_c2_defs(engine,38);labels<-web_c2_artifact_labels(x)
+  for(v in names(x$source$analyses)) {
+    a<-x$source$analyses[[v]]
+    art<-Filter(function(t)identical(t$type,"table")&&identical(as.character(t$analysis_version),v),x$source$artifacts)
+    web_assert(length(art)>=1L,"Select the summary table of every analysis in the manuscript plan.","USER_ACTION_REQUIRED")
+    tab<-data.frame(Statistic=c("Role","Outcome","Studies","Effect","Lower CI","Upper CI","P value","I²","Tau²"),
+      Value=c(a$plan$role,a$plan$outcome,vapply(a$result$summary[c("studies","pooled_effect","lower_ci","upper_ci","p_value","i2","tau2")],
+        fmt$format_num,character(1))),stringsAsFactors=FALSE)
+    doc<-officer::body_add_par(doc,labels[[art[[1]]$id]],style=e$style_map$heading2)
+    doc<-flextable::body_add_flextable(doc,e$make_word_table(tab))
+  }
+  for(i in seq_along(x$source$artifacts)) {
+    a<-x$source$artifacts[[i]];if(!identical(a$type,"figure"))next
+    from<-web_inside(file.path(root,a$path),root);png<-file.path(out,paste0("figure-",i,".png"))
+    if(grepl("[.]png$",from,ignore.case=TRUE)) {
+      web_assert(isTRUE(file.copy(from,png,overwrite=TRUE)),"Could not stage the selected canonical figure.","DOCUMENT_GENERATION_FAILED")
+    } else {
+      exe<-Sys.which("pdftoppm")
+      web_assert(nzchar(exe),"PDF renderer unavailable for the selected canonical figure.","DEPENDENCY_FAILED")
+      status<-suppressWarnings(system2(exe,c("-f","1","-singlefile","-scale-to","1600","-png",
+        shQuote(normalizePath(from,winslash="/")),shQuote(sub("[.]png$","",png))),stdout=FALSE,stderr=FALSE))
+      web_assert(identical(as.integer(status),0L)&&file.exists(png),"Canonical figure rendering failed.","DOCUMENT_GENERATION_FAILED")
+    }
+    doc<-officer::body_add_par(doc,labels[[i]],style=e$style_map$heading2)
+    dims<-e$fit_word_image_dimensions(png,max_width=6,max_height=7)
+    doc<-officer::body_add_img(doc,src=png,width=dims[["width"]],height=dims[["height"]])
+  }
+  doc
 }
 
 # Verification mode of every verified extraction record (study and outcome rows).

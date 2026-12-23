@@ -45,6 +45,7 @@ wb<-openxlsx::loadWorkbook(xlsx);review<-openxlsx::read.xlsx(xlsx,sheet="Human_R
 for(i in seq_len(nrow(review)))openxlsx::writeData(wb,"Human_Review","Include",startRow=6+i,startCol=7)
 openxlsx::saveWorkbook(wb,xlsx,overwrite=TRUE)
 v<-web_b2_import_selective_excel(con,s,actor,v$project_id,v$version_id,data.frame(name="reviewer2.xlsx",datapath=xlsx,size=file.info(xlsx)$size),upload_root)
+replay$stop() # no AI after screening in this chain
 step("finalize_screening")
 # Real small PDF signature fixture; no real paper or provider-generated content.
 pdf<-file.path(upload_root,"synthetic.pdf");writeLines(c("%PDF-1.4","1 0 obj << /Type /Catalog >> endobj","trailer << /Root 1 0 R >>","%%EOF"),pdf)

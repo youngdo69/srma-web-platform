@@ -1,17 +1,23 @@
 # Real B2/C1 state; genuine cached PubMed bibliography; no private data or fabricated statistics.
 cat("C2 reconciliation starting\n")
-fetch_original<-web_c2_fetch_references
-web_c2_fetch_references<-function(engine,pmids){
- stopifnot(identical(pmids,"33782057"));e<-web_c2_defs(engine,39);raw<-paste(readLines("web/tests/fixtures/c2_reference.xml",warn=FALSE),collapse="\n");d<-e$parse_pubmed_articles(raw)
- list(records=lapply(seq_len(nrow(d)),function(i)as.list(d[i,,drop=FALSE])),provider="PubMed EFetch cached genuine metadata; development fixture",response_sha256=digest::digest(raw,algo="sha256",serialize=FALSE),verified_at="2026-09-27")
+fetch_original<-web_c2_fetch_references;child_original<-web_c2_pubmed_child_main
+# The real isolated R/39 child parses the PubMed record; only its download is
+# replaced by the cached genuine XML in web/tests/fixtures/c2_reference.xml.
+child_src<-paste(deparse(child_original,width.cutoff=500L),collapse="\n");download<-"e$pubmed_fetch_xml(ids)"
+stopifnot(length(gregexpr(download,child_src,fixed=TRUE)[[1]])==1L,grepl(download,child_src,fixed=TRUE))
+web_c2_pubmed_child_main<-eval(parse(text=sub(download,'paste(readLines(Sys.getenv("SRMA_TEST_PUBMED_XML"),warn=FALSE,encoding="UTF-8"),collapse="\\n")',child_src,fixed=TRUE)))
+Sys.setenv(SRMA_TEST_PUBMED_XML=normalizePath("web/tests/fixtures/c2_reference.xml",winslash="/"))
+web_c2_fetch_references<-function(engine,pmids,settings=NULL){
+ stopifnot(identical(pmids,"33782057"));r<-fetch_original(engine,pmids,settings)
+ r$provider<-"PubMed EFetch cached genuine metadata; development fixture";r
 }
 cat2<-web_c2_catalog(con,s,actor,ready$project_id,ready$version_id)
 selected<-c(primary$version_id,sens_approved$version_id);aids<-cat2$artifacts$id[cat2$artifacts$analysis_version %in% selected]
 mspec<-list(title="Author-review workflow demonstration",language="English",analyses=as.list(selected),artifacts=as.list(aids),pmids=list("33782057"),rationale="Non-private synthetic evidence; genuine reporting-guideline reference")
 mp<-web_c2_plan(con,s,actor,ready$project_id,ready$version_id,mspec)
-reject(web_c2_begin(con,s,actor,mp$project_id,mp$version_id))
-g<-web_query(con,"SELECT id FROM gates WHERE version_id=?v AND gate_type='manuscript_plan'",v=mp$version_id)$id
-web_decide_gate(con,actor,mp$project_id,g,"APPROVED","Reviewed selected primary/sensitivity, artifacts, language and genuine reference")
+# Plans are FINAL_MANUSCRIPT_ONLY: no plan gate; the author approves the finished manuscript.
+stopifnot(identical(web_c2_context(con,s,actor,mp$project_id,mp$version_id,TRUE,TRUE)$packet$review_mode,"FINAL_MANUSCRIPT_ONLY"),
+ !nrow(web_query(con,"SELECT id FROM gates WHERE version_id=?v AND gate_type='manuscript_plan'",v=mp$version_id)))
 mv<-web_c2_begin(con,s,actor,mp$project_id,mp$version_id)
 x<-web_c2_view(con,s,actor,mv$project_id,mv$version_id);stopifnot(x$current,x$stage=="DRAFT")
 for(vv in selected)for(k in c("pooled_effect","lower_ci","upper_ci","i2","tau2","p_value","studies")) {
@@ -65,18 +71,25 @@ mv<-web_c2_accept(con,s,actor,mv$project_id,mv$version_id,docjob)
 x<-web_c2_view(con,s,actor,mv$project_id,mv$version_id);stopifnot(x$stage=="REVIEW_REQUIRED")
 doc<-file.path(s$data_root,"c2-manuscript.docx");web_download(con,s,actor,mv$project_id,x$docx$artifact_id,doc);stopifnot(web_sha(doc)==x$docx$docx_sha256)
 reject(web_download(con,s,"c1-outsider",mv$project_id,x$docx$artifact_id,tempfile()))
-tmp<-tempfile();dir.create(tmp);unzip(doc,exdir=tmp);xml<-xml2::read_xml(file.path(tmp,"word/document.xml"));ns<-xml2::xml_ns(xml)
-stopifnot(length(xml2::xml_find_all(xml,"//w:p",ns))>10,length(xml2::xml_find_all(xml,"//w:tbl",ns))>=2,length(xml2::xml_find_all(xml,"//w:pStyle",ns))>0)
-visible<-paste(xml2::xml_text(xml2::xml_find_all(xml,"//w:t",ns)),collapse=" ");stopifnot(grepl("PRISMA 2020",visible),!grepl("/workspace/|/home/|\\{\\{|\\[\\[PMID|c2-secret",visible))
+# Word XML read as text: the web library has no XML parser (xml2 is in the scientific runtime only).
+tmp<-tempfile();dir.create(tmp);unzip(doc,exdir=tmp);xml<-paste(readLines(file.path(tmp,"word/document.xml"),warn=FALSE,encoding="UTF-8"),collapse="")
+tags<-function(tag){m<-gregexpr(paste0("<w:",tag,"[ >/]"),xml,perl=TRUE)[[1]];sum(m>0)}
+stopifnot(tags("p")>10,tags("tbl")==length(x$source$analyses),tags("pStyle")>0)
+# Each selected figure is embedded once, after its legend.
+stopifnot(length(list.files(file.path(tmp,"word/media")))==sum(vapply(x$source$artifacts,function(a)identical(a$type,"figure"),logical(1))))
+runs<-regmatches(xml,gregexpr("<w:t(?:\\s[^>]*)?>[^<]*</w:t>",xml,perl=TRUE))[[1]]
+visible<-paste(gsub("<[^>]+>","",runs),collapse=" ");stopifnot(grepl("PRISMA 2020",visible),!grepl("/workspace/|/home/|\\{\\{|\\[\\[PMID|c2-secret",visible))
 cat("PASS: DOCX DEVELOPMENT SMOKE — actual worker, editable paragraphs/tables, headings, references, image artifacts, checksum and authorized download\n")
 reject(web_c2_approve(con,s,actor,mv$project_id,mv$version_id,FALSE,"not confirmed"))
+# Approval waits for the R/40 scientific validation of this exact Word file (no paid AI in tests).
+reject(web_c2_approve(con,s,actor,mv$project_id,mv$version_id,TRUE,"Before R/40 validation"))
 approved_ms<-web_c2_approve(con,s,actor,mv$project_id,mv$version_id,TRUE,"Reviewed text, primary/sensitivity, real reference, warnings and matching Word document; not Final QC")
 x<-web_c2_view(con,s,actor,approved_ms$project_id,approved_ms$version_id);stopifnot(x$stage=="APPROVED",x$current)
 msroot<-web_c2_context(con,s,actor,approved_ms$project_id,approved_ms$version_id)$version$root;mshash<-web_sha(file.path(msroot,"config/generated/web_manuscript.json"))
 source("web/tests/c2_ui.R")
 if(identical(Sys.getenv("C3_TEST"),"1"))source("web/tests/c3_reconciliation.R")
-# New plan has no inherited gate, even for identical sources.
-mp2<-web_c2_plan(con,s,actor,ready$project_id,ready$version_id,mspec);reject(web_c2_begin(con,s,actor,mp2$project_id,mp2$version_id))
+# A new plan from identical sources is a separate version; it is refused below once its evidence is stale.
+mp2<-web_c2_plan(con,s,actor,ready$project_id,ready$version_id,mspec)
 if(identical(Sys.getenv("C3_TEST"),"1"))source("web/tests/c3_invalidation.R")
 revision<-web_c1_plan(con,s,actor,ready$project_id,ready$version_id,spec)
 if(identical(Sys.getenv("C3_TEST"),"1"))source("web/tests/c3_invalidation.R")
@@ -88,5 +101,5 @@ new_evidence<-web_b2_edit(con,s,actor,ready$project_id,ready$version_id,"Target_
 stopifnot(!web_c1_view(con,s,actor,primary$project_id,primary$version_id)$current,!web_c2_view(con,s,actor,approved_ms$project_id,approved_ms$version_id)$current)
 reject(web_c2_plan(con,s,actor,ready$project_id,ready$version_id,mspec))
 if(identical(Sys.getenv("C3_TEST"),"1"))source("web/tests/c3_invalidation.R")
-web_c2_fetch_references<-fetch_original
+web_c2_fetch_references<-fetch_original;web_c2_pubmed_child_main<-child_original;Sys.unsetenv("SRMA_TEST_PUBMED_XML")
 cat("PASS: Human manuscript approval; plan non-inheritance; analysis revision invalidates current use while preserving historical bytes\n")

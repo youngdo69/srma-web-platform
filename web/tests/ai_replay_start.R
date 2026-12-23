@@ -18,7 +18,11 @@ ai_replay_start <- function(recordings, mode = "replay") {
   stopifnot(file.exists(ready)); pid <- as.integer(readLines(ready))
   Sys.setenv(SRMA_AI_REPLAY_URL = paste0("http://127.0.0.1:", port, "/v1"),
     OPENAI_API_KEY = "replay-placeholder-not-a-key")
+  stopped <- FALSE
   list(pid = pid, recordings = recordings,
-    stop = function() { tools::pskill(pid); Sys.unsetenv(c("SRMA_AI_REPLAY_URL", "OPENAI_API_KEY")) },
+    stop = function() {  # safe to call more than once
+      if (!stopped) { tools::pskill(pid); Sys.unsetenv(c("SRMA_AI_REPLAY_URL", "OPENAI_API_KEY")); stopped <<- TRUE }
+      invisible(TRUE)
+    },
     unmatched = function() list.files(file.path(recordings, "unmatched"), full.names = TRUE))
 }
