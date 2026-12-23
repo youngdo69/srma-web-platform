@@ -463,6 +463,15 @@ execution_summary <- execution_summary_raw |>
 
 if (nrow(execution_summary) == 0L) stop("No R/27 PASS analysis group was found.", call. = FALSE)
 
+# A diagnostic accuracy analysis has two R/27 rows (sensitivity and
+# specificity) from one bivariate model; it is diagnosed once.
+execution_summary$is_dta <- if ("dta_component" %in% names(execution_summary)) {
+  !is.na(execution_summary$dta_component) & nzchar(as.character(execution_summary$dta_component))
+} else {
+  rep(FALSE, nrow(execution_summary))
+}
+execution_summary <- execution_summary[!duplicated(execution_summary$analysis_group), , drop = FALSE]
+
 manifest_candidates <- c(
   file.path(repo_root, "data", "processed", "meta_analysis_ready", "meta_analysis_manifest.csv"),
   file.path(repo_root, "data", "processed", "meta_analysis", "meta_analysis_manifest.csv"),
@@ -1517,6 +1526,35 @@ for (i in seq_len(nrow(execution_summary))) {
       "------------------------------------------------------------\n", sep = "")
 
   artifacts <- resolve_group_artifact(analysis_group, group_key)
+
+  # Diagnostic accuracy: Egger's test, trim-and-fill, univariate
+  # meta-regression and leave-one-out do not apply. Deeks' funnel-plot
+  # asymmetry test is part of the R/27 joint summary.
+  if (isTRUE(execution_summary$is_dta[[i]])) {
+    joint_file <- if (!is.null(artifacts)) file.path(dirname(artifacts$r27_summary_file), "dta_joint_summary.csv") else ""
+    joint <- if (nzchar(joint_file) && file_nonempty(joint_file)) safe_read_csv(joint_file) else NULL
+    deeks <- if (is.null(joint)) {
+      "Deeks' test: R/27 joint summary not found."
+    } else if (identical(as.character(joint$deeks_status[[1]]), "DONE")) {
+      paste0("Deeks' funnel-plot asymmetry test (R/27): P = ", signif(as.numeric(joint$deeks_p_value[[1]]), 3), ".")
+    } else {
+      as.character(joint$deeks_note[[1]])
+    }
+    status <- tibble::tibble(
+      analysis_group = analysis_group,
+      canonical_k = suppressWarnings(as.integer(execution_summary$studies[[i]])),
+      reconstructed_k = NA_integer_, effect_measure = "DTA", effect_contract_status = "NOT_APPLICABLE",
+      funnel_status = "NOT_APPLICABLE", egger_status = "NOT_APPLICABLE",
+      meta_regression_status = "NOT_APPLICABLE", leave_one_out_status = "NOT_APPLICABLE",
+      canonical_meta_analysis_modified = FALSE,
+      message = paste("Diagnostic accuracy: Egger's test, trim-and-fill, univariate meta-regression and leave-one-out do not apply.", deeks)
+    )
+    readr::write_csv(status, file.path(group_dir, "diagnostic_status.csv"), na = "")
+    summary_rows[[length(summary_rows) + 1L]] <- status
+    cat("Status: NOT_APPLICABLE (diagnostic accuracy).\n\n")
+    next
+  }
+
   dataset_path <- resolve_dataset(group_key)
   dataset <- if (nzchar(dataset_path) && file_nonempty(dataset_path)) safe_read_csv(dataset_path) else NULL
   r27_summary <- if (!is.null(artifacts) && file_nonempty(artifacts$r27_summary_file)) safe_read_csv(artifacts$r27_summary_file) else NULL

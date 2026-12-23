@@ -160,7 +160,8 @@ srma_qc_adaptive_design_catalog <- function() list(
     "cluster randomised trial","cluster randomised controlled trial"),tool="ROB2_CLUSTER"),
   CROSSOVER_RCT=list(aliases=c("crossover rct","randomized crossover trial","randomised crossover trial",
     "cross over rct","randomized cross over trial"),tool="ROB2_CROSSOVER"),
-  DTA=list(aliases=c("diagnostic test accuracy","diagnostic accuracy study","dta"),tool="QUADAS"),
+  DTA=list(aliases=c("diagnostic test accuracy","diagnostic accuracy study","dta","diagnostic test accuracy study",
+    "cross sectional diagnostic accuracy study","diagnostic accuracy"),tool="QUADAS",validator="CANONICAL_R36_R37"),
   EXPOSURE=list(aliases=c("exposure study","nonrandomized study of exposures"),tool="ROBINS_E"),
   PREDICTION=list(aliases=c("prediction model","prognostic prediction model"),tool="PROBAST"),
   SINGLE_ARM=list(aliases=c("single arm","single arm observational cohort","case series","single arm cohort")))
@@ -276,6 +277,7 @@ srma_qc_adaptive_outcome_catalog <- function() list(
   SINGLE_MEAN=list(aliases=c("single mean","raw single mean","single group mean"),measures="MEAN"),
   INCIDENCE_RATE=list(aliases=c("incidence rate","raw incidence rate","event rate"),measures="IR"),
   CORRELATION=list(aliases=c("correlation","raw correlation","correlation coefficient"),measures="COR"),
+  DIAGNOSTIC_ACCURACY=list(aliases=c("diagnostic accuracy","raw diagnostic 2x2"),measures="DTA"),
   TIME_TO_EVENT=list(aliases=c("time to event","survival"),measures="HR"),
   REPORTED_EFFECT=list(aliases=c("reported effect"),measures=c("RR","OR","RD","HR","MD","SMD")))
 

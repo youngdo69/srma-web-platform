@@ -106,7 +106,7 @@ srma_plain_codes <- c(
   DEPENDENCY_FAILED = "the software setup needs maintenance", ENGINE_FAILED = "processing failed")
 
 # Internal step names (R/34 ...) and record IDs mean nothing to researchers.
-srma_plain_steps <- c("34" = "tables and figures", "35" = "PRISMA diagram",
+srma_plain_steps <- c("27" = "meta-analysis", "34" = "tables and figures", "35" = "PRISMA diagram",
   "38" = "evidence package", "39" = "manuscript archive", "40" = "numbers and citations check")
 
 # What each manuscript check looks at, in the researcher's words. The stored
@@ -173,6 +173,8 @@ srma_plain_text <- function(x) {
     s <- gsub("\\b[Cc]anonical\\s+", "", s, perl = TRUE)
     codes <- regmatches(s, gregexpr("\\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\\b|\\b(?:PASS|PASSED|FAIL|FAILED|COMPLETE|COMPLETED|QUEUED|RUNNING|PREPARING|ACCEPTING|CANCELLED|BLOCKED|WARNING|APPROVED|REJECTED|PENDING|UNRECORDED|UNKNOWN|HISTORICAL)\\b", s, perl = TRUE))[[1L]]
     for (code in unique(codes)) {
+      # Record identifiers (e.g. SCR_000396) name a study report; keep them.
+      if (grepl("^[A-Z]+_[0-9]+$", code, perl = TRUE)) next
       plain <- if (code %in% names(srma_plain_codes)) srma_plain_codes[[code]]
         else tolower(gsub("_", " ", code, fixed = TRUE))
       s <- gsub(paste0("\\b", code, "\\b"), plain, s, perl = TRUE)

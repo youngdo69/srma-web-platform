@@ -529,7 +529,20 @@ pass_groups <- execution_summary |>
     status == "PASS"
   )
 
-if (nrow(pass_groups) == 0L) {
+# Diagnostic accuracy pairs (two rows: sensitivity and specificity) are
+# fitted by one bivariate model in R/27, which also reports Deeks' test.
+# Univariate leave-one-out and Baujat diagnostics do not apply to them.
+dta_rows <- if ("dta_component" %in% names(pass_groups)) {
+  !is.na(pass_groups$dta_component) & nzchar(as.character(pass_groups$dta_component))
+} else {
+  rep(FALSE, nrow(pass_groups))
+}
+
+dta_pass_groups <- unique(pass_groups$analysis_group[dta_rows])
+
+pass_groups <- pass_groups[!dta_rows, , drop = FALSE]
+
+if (nrow(pass_groups) == 0L && length(dta_pass_groups) == 0L) {
   stop(
     "R/28 found no PASS meta-analysis groups from R/27.",
     call. = FALSE
@@ -1021,6 +1034,29 @@ diagnostics_summary <- dplyr::bind_rows(
     function(x) {
       x$summary
     }
+  ),
+  tibble::tibble(
+    analysis_group = dta_pass_groups,
+    diagnostic_status = rep("NOT_APPLICABLE", length(dta_pass_groups)),
+    reason = rep(paste0(
+      "Diagnostic accuracy: sensitivity and specificity come from one bivariate model; ",
+      "univariate leave-one-out does not apply. R/27 reports the model and Deeks' test."
+    ), length(dta_pass_groups)),
+    studies = rep(NA_real_, length(dta_pass_groups)),
+    effect_measure = rep("DTA", length(dta_pass_groups)),
+    pooled_effect = rep(NA_real_, length(dta_pass_groups)),
+    lower_ci = rep(NA_real_, length(dta_pass_groups)),
+    upper_ci = rep(NA_real_, length(dta_pass_groups)),
+    tau2 = rep(NA_real_, length(dta_pass_groups)),
+    i2 = rep(NA_real_, length(dta_pass_groups)),
+    heterogeneity_review_flag = rep(NA_character_, length(dta_pass_groups)),
+    leave_one_out_performed = rep("No", length(dta_pass_groups)),
+    most_influential_study_by_effect_shift = rep(NA_character_, length(dta_pass_groups)),
+    max_relative_effect_shift_percent = rep(NA_real_, length(dta_pass_groups)),
+    max_i2_reduction_percentage_points = rep(NA_real_, length(dta_pass_groups)),
+    prediction_interval_emphasis = rep(NA_character_, length(dta_pass_groups)),
+    meta_regression_consideration = rep(NA_character_, length(dta_pass_groups)),
+    recommended_human_action = rep(NA_character_, length(dta_pass_groups))
   )
 )
 

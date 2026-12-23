@@ -120,7 +120,7 @@ web_stat_report <- function(x,evidence,profiles,protocol,verified_analyses=chara
           comparison_method=narrative_plan$comparison_method)
         required(fields,id)
         if(all(vapply(fields,function(v)nzchar(web_stat_text(v)),logical(1))))
-          add(id,"narrative",paste0(a$common_variable," at ",a$timepoint," was synthesized without pooling. ",
+          add(id,"narrative",paste0(a$common_variable," at ",web_stat_lcfirst(a$timepoint)," was synthesized without pooling. ",
             fields$no_pooling_reason," Study-level results were grouped by the approved outcome and time point. ",
             "The protocol specified the following comparison approach. ",fields$comparison_method),c(witness,list(group=id)))
         if(!identical(narrative_plan$missing_data,"PRESERVE_UNREPORTED"))gap(id,"missing_data") else
@@ -185,21 +185,34 @@ web_stat_report <- function(x,evidence,profiles,protocol,verified_analyses=chara
     rate<-identical(types,"raw_incidence_rate") && identical(z$effect_measure,"IR")
     correlation<-identical(types,"raw_correlation") && identical(z$effect_measure,"COR")
     single<-proportion || single_mean || rate || correlation
+    # A diagnostic accuracy pair (bivariate model) of one index test: no
+    # comparison, no inverse-variance weights and no Q or I-squared. The model
+    # is fixed by the engine and named in the joint summary.
+    dta<-identical(z$effect_measure,"DTA") && is.list(r$dta$joint) &&
+      length(study)>0L && all(vapply(study,function(row)all(c("tp","fp","fn","tn") %in% names(row)),logical(1)))
     if(single)fields[c("effect_direction","reference_group")]<-NULL
+    if(dta) {
+      fields[c("effect_direction","reference_group","tau","ci_method","metafor")]<-NULL
+      fields$model<-r$dta$joint$model_name
+      fields$lme4<-r$packages$lme4
+    }
     required(fields,id)
     direction_ok<-length(types)>0L && all(types %in% c("raw_dichotomous","raw_continuous")) &&
       identical(config$effect_direction,"INTERVENTION_VS_COMPARATOR")
     if(identical(types,"reported_effect"))direction_ok<-length(study)>0L && all(vapply(study,function(row)
       nzchar(web_stat_text(row$effect_direction)) && identical(row$effect_direction,config$effect_direction) &&
       nzchar(web_stat_text(row$reference_group)) && identical(row$reference_group,config$reference_group),logical(1)))
-    if(single)direction_ok<-TRUE
+    if(single || dta)direction_ok<-TRUE
     if(!direction_ok)gap(id,"effect_direction_execution")
-    if(!identical(z$effect_measure,p$effect_measure) || !identical(z$model_name,p$methods$model) ||
-       !identical(z$tau2_method,p$methods$estimator) || !identical(z$inference_test,p$methods$inference))
+    if(!identical(z$effect_measure,p$effect_measure) || (!dta && (!identical(z$model_name,p$methods$model) ||
+       !identical(z$tau2_method,p$methods$estimator) || !identical(z$inference_test,p$methods$inference))))
       conflicts<-c(conflicts,paste0(id,"/settings_execution_conflict"))
     number<-function(v)is.numeric(v) && length(v)==1L && is.finite(v)
+    if(dta) {
+      web_stat_dta_records(add,id,p,r,proof,all(vapply(fields,function(v)nzchar(web_stat_text(v)),logical(1))))
+    } else
     if(!all(vapply(list(z$tau2,z$i2,z$q,z$q_df,z$q_p_value),number,logical(1))))gap(id,"heterogeneity")
-    if(direction_ok && all(vapply(fields,function(v)nzchar(web_stat_text(v)),logical(1)))) {
+    if(!dta && direction_ok && all(vapply(fields,function(v)nzchar(web_stat_text(v)),logical(1)))) {
       direction<-if(identical(config$effect_direction,"INTERVENTION_VS_COMPARATOR"))"intervention versus comparator" else
         config$effect_direction
       lead<-paste0("For ",web_stat_lcfirst(p$outcome)," (",p$definition,") ",web_stat_timepoint_phrase(p$timepoint),
@@ -231,18 +244,19 @@ web_stat_report <- function(x,evidence,profiles,protocol,verified_analyses=chara
       add(id,"significance",if(isTRUE(protocol$.retrospective_amendment))
         paste0("The protocol amendment, documented retrospectively, specified a two-sided significance level of ",alpha,".") else
         paste0("The protocol prespecified a two-sided significance level of ",alpha,"."),proof)
-    if(all(vapply(list(z$tau2,z$i2,z$q,z$q_df,z$q_p_value),number,logical(1))))
+    if(!dta && all(vapply(list(z$tau2,z$i2,z$q,z$q_df,z$q_p_value),number,logical(1))))
       add(id,"heterogeneity","Heterogeneity was assessed using Cochran's Q, I², and τ².",proof)
     read_field<-function(k)vapply(study,function(row)if(number(row[[k]]))as.numeric(row[[k]]) else NA_real_,numeric(1))
     vi<-read_field("vi")
     weights<-read_field("random_effect_weight_percent")
+    if(dta) {} else
     if(length(vi) && number(z$tau2) && z$tau2>=0 && all(is.finite(vi) & vi>0)) {
       expected<-1/(vi+z$tau2)
       if(isTRUE(all.equal(weights,100*expected/sum(expected),tolerance=1e-8)))
         add(id,"weighting","Studies were weighted by the inverse of their sampling variance plus the estimated between-study variance.",proof)
       else gap(id,"weights")
     } else gap(id,"weights")
-    if(!length(types) || any(!nzchar(types)))gap(id,"effect_input_type")
+    if(!dta && (!length(types) || any(!nzchar(types))))gap(id,"effect_input_type")
     if("raw_dichotomous" %in% types) {
       if(!identical(p$methods$binary_correction,web_c1_methods()$binary_correction))gap(id,"sparse_data_policy") else
         add(id,"sparse_data","For arm-level binary data, 0.5 was added to the cells of tables containing a zero cell. Double-zero studies were retained at the effect-size preparation step.",proof)
@@ -325,6 +339,41 @@ web_stat_report <- function(x,evidence,profiles,protocol,verified_analyses=chara
   if(!length(records))gap("synthesis","reportable_evidence")
   list(status=if(length(conflicts))"FAIL" else if(length(gaps))"NOT_ASSESSED" else "PASS",profiles=as.list(profiles),
     gaps=as.list(unique(c(conflicts,gaps))),records=records)
+}
+
+# Methods records of one diagnostic accuracy analysis, from the approved plan
+# and the joint summary of its execution (model, fallback, sensitivity
+# analysis, Deeks' test). complete=FALSE (a plan or execution field missing)
+# writes only the records that need no plan text.
+web_stat_dta_records <- function(add,id,p,r,proof,complete) {
+  j<-r$dta$joint;t<-function(k)web_stat_text(j[[k]])
+  n<-function(k){v<-suppressWarnings(as.numeric(t(k)));if(length(v)!=1L || is.na(v))0 else v}
+  if(complete) {
+    add(id,"design_effect",paste0("For ",web_stat_lcfirst(p$outcome)," (",p$definition,") ",web_stat_timepoint_phrase(p$timepoint),
+      ", ",web_stat_design_phrase(p$design)," in ",web_stat_lcfirst(p$population),
+      " contributed the 2x2 table of index test results against the reference standard (true positives, false positives,",
+      " false negatives and true negatives).",
+      if(n("rebuilt_tables")>0)" Where a study reported only sensitivity and specificity with the numbers of participants with and without the target condition, the table was rebuilt from them." else "",
+      if(n("completed_tables")>0)" Where a study reported some cells and the group sizes, the remaining cells were completed from them." else ""),proof)
+    add(id,"model_ci",paste0("Sensitivity and specificity were pooled jointly with a bivariate random-effects binomial model",
+      " (generalized linear mixed model) fitted by maximum likelihood with the Laplace approximation. Pooled ",p$methods$confidence,
+      " confidence intervals were Wald intervals on the logit scale, back-transformed to percentages, and prediction intervals added the",
+      " between-study variance. When fewer than four studies were available, or the model with correlated random effects did not converge",
+      " or reached a boundary, a reduced model with uncorrelated random effects was used. The diagnostic odds ratio and the positive and",
+      " negative likelihood ratios were derived from the pooled logit estimates and their covariance (delta method)."),proof)
+    add(id,"software",paste0("The models were fitted in ",r$R," using lme4 version ",r$packages$lme4,
+      if(nzchar(web_stat_text(r$packages$metafor)))paste0(" and metafor version ",r$packages$metafor) else "","."),proof)
+  }
+  add(id,"heterogeneity",paste("Between-study heterogeneity was described by the between-study variances of logit sensitivity and",
+    "logit specificity, their correlation, the prediction intervals and the 95% prediction region of the summary receiver operating",
+    "characteristic (SROC) plot; Cochran's Q and I-squared were not used."),proof)
+  add(id,"sroc","The SROC curve was drawn from the bivariate estimates (Rutter-Gatsonis parameterization) with the 95% confidence and prediction regions of the summary point.",proof)
+  if(nzchar(t("sa_model_name")))add(id,"dta_sensitivity_analysis",paste("As a sensitivity analysis, the Reitsma bivariate model",
+    "(normal approximation on the logit scale) was fitted, adding 0.5 to every cell of tables with a zero cell."),proof)
+  add(id,"small_study_effects",if(identical(t("deeks_status"),"DONE"))
+    paste("Small-study effects were explored with Deeks' funnel-plot asymmetry test (regression of the log diagnostic odds ratio",
+      "on the inverse square root of the effective sample size, weighted by the effective sample size).") else
+    "Deeks' funnel-plot asymmetry test was prespecified for analyses of at least 10 studies and was not done with fewer studies.",proof)
 }
 
 web_stat_methods_prose <- function(report) {

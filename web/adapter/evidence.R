@@ -365,6 +365,10 @@ web_b2_canonical <- function(request,config,paths,root,input_manifest) {
     "human_verified_intervention_events","human_verified_intervention_total",
     "human_verified_comparator_events","human_verified_comparator_total",
     "human_verified_intervention_person_time","human_verified_unit",
+    "human_verified_threshold","human_verified_true_positive","human_verified_false_positive",
+    "human_verified_false_negative","human_verified_true_negative",
+    "human_verified_reported_sensitivity","human_verified_reported_specificity",
+    "human_verified_diseased_n","human_verified_non_diseased_n",
     "human_verified_effect_measure","human_verified_effect_estimate",
     "human_verified_lower_ci","human_verified_upper_ci","human_verified_adjusted",
     "human_verified_adjustment_variables","human_verified_source_location","human_outcome_notes")
@@ -496,8 +500,8 @@ web_b2_canonical <- function(request,config,paths,root,input_manifest) {
   for(row in x$tables$Domain_Review)web_assert(nzchar(row$author_domain_rationale),"Record a rationale for every RoB domain.")
   for(row in x$tables$Overall_Review)web_assert(nzchar(row$author_final_overall_rationale),"Record the overall RoB rationale.")
   book<-"results/risk_of_bias/risk_of_bias_author_editable.xlsx";web_b2_book(book,x$tables[c("Study_Result_Manifest","Signalling_Questions","Domain_Review","Overall_Review")],1L)
-  e<-web_b2_exports(file.path(engine,"R/37_finalize_risk_of_bias_and_generate_figures.R"),new.env(parent=globalenv()),c("rob2_domains","robins_domains","hoy_domains"))
-  final<-e$import_and_finalize_author_workbook(book);e$validate_tool_domains(final,"RoB 2",e$rob2_domains);e$validate_tool_domains(final,"ROBINS-I",e$robins_domains);e$validate_tool_domains(final,"Hoy prevalence",e$hoy_domains)
+  e<-web_b2_exports(file.path(engine,"R/37_finalize_risk_of_bias_and_generate_figures.R"),new.env(parent=globalenv()),c("rob2_domains","robins_domains","hoy_domains","quadas_domains"))
+  final<-e$import_and_finalize_author_workbook(book);e$validate_tool_domains(final,"RoB 2",e$rob2_domains);e$validate_tool_domains(final,"ROBINS-I",e$robins_domains);e$validate_tool_domains(final,"Hoy prevalence",e$hoy_domains);e$validate_tool_domains(final,"QUADAS-2",e$quadas_domains)
   readr::write_csv(final,"results/risk_of_bias/rob_final_combined.csv")
   x$stage<-"READY"
   jsonlite::write_json(list(status="human_verified_dataset",project_version=request$version_id,project=request$project_id,input_sha256=input_manifest,analysis_ready_manifest="data/processed/meta_analysis_ready/meta_analysis_manifest.csv",included="data/processed/full_text/included_studies.csv",crosswalk="data/processed/full_text/report_study_crosswalk.csv",rob="results/risk_of_bias/rob_final_combined.csv",engine=request$engine_version,source_job=request$job_id,unresolved_blocking=list(),not_selected=Filter(function(a)!identical(a$human_include_in_planned_analysis,"Yes"),x$tables$Target_Outcome_Verification)),"results/analysis_ready_evidence.json",auto_unbox=TRUE,pretty=TRUE)

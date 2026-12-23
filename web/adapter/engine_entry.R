@@ -87,6 +87,8 @@ result <- tryCatch({
   source(file.path(request$engine_root,"web/R/nma.R"))
   source(file.path(request$engine_root,"web/R/manuscript.R"))
   source(file.path(request$engine_root,"web/R/manuscript_render.R"))
+  # The manuscript's DTA summary of findings (web_dta_sof) lives here.
+  source(file.path(request$engine_root,"web/R/protocol_certainty.R"))
   source(file.path(request$engine_root,"web/R/final_qc.R"))
   source(file.path(request$engine_root,"web/R/final_qc_checks.R"))
   configuration_only <- request$action=="run_final_qc" || request$action %in% names(web_c2_operations()) || request$action %in% names(web_c1_operations()) || request$action %in% names(web_nma_operations()) || request$action %in% names(web_b2_operations()) || request$action %in% c("initialize_project", "prepare_prospero", "prepare_manual_concepts", "activate_initialization", "inspect_configuration", "write_configuration", "database_context", "validate_database_inputs", "generate_search", "retrieve_pubmed")

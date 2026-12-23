@@ -17,6 +17,7 @@
 # Studies whose synthesized result is a single-group estimate (a proportion
 # such as a prevalence or cumulative incidence, a mean or an incidence rate):
 #   Hoy et al. 2012 risk-of-bias tool for prevalence studies
+#   QUADAS-2 (Whiting 2011) for diagnostic test accuracy studies
 #   (J Clin Epidemiol 2012;65:934-9), applied to that estimate
 #
 # CRITICAL TOOLKIT REQUIREMENTS
@@ -808,6 +809,24 @@ candidate_tables <- lapply(
               "raw_correlation", "correlation"
             ))
           )
+        },
+        .dta_result = if (
+          length(kind_cols) == 0L
+        ) {
+          FALSE
+        } else {
+          apply(
+            as.data.frame(
+              lapply(
+                df[kind_cols],
+                function(v) tolower(trimws(as.character(v)))
+              )
+            ),
+            1L,
+            function(v) any(v %in% c(
+              "raw_diagnostic_2x2", "diagnostic_accuracy", "dta"
+            ))
+          )
         }
       )
   }
@@ -981,6 +1000,13 @@ study_metadata <- meta_pool |>
     ),
     # Every synthesized result of the study is a single-group proportion.
     discovered_design = if (
+      # Every synthesized result of the study is a diagnostic accuracy pair.
+      all(
+        toupper(as.character(.dta_result)) %in% "TRUE"
+      )
+    ) {
+      "DTA"
+    } else if (
       # Columns are normalized to character before pooling.
       all(
         toupper(as.character(.proportion_result)) %in% "TRUE"
@@ -1113,6 +1139,7 @@ manifest <- study_metadata |>
       discovered_design == "RCT" ~ "RoB 2 (2019)",
       discovered_design == "NRSI" ~ "ROBINS-I (2016)",
       discovered_design == "PREVALENCE" ~ "Hoy prevalence (2012)",
+      discovered_design == "DTA" ~ "QUADAS-2 (2011)",
       TRUE ~ "USER REQUIRED"
     ),
     pdf_status = dplyr::if_else(
@@ -1154,6 +1181,7 @@ readr::write_csv(
 #   RoB 2: Low / Some concerns / High
 #   ROBINS-I: Low / Moderate / Serious / Critical / No information
 #   Hoy prevalence: items Low / High; overall Low / Moderate / High
+#   QUADAS-2: domains Low / High / Unclear (risk of bias and applicability)
 # ============================================================
 
 rob2_questions <- tibble::tribble(
@@ -1233,6 +1261,28 @@ hoy_questions <- tibble::tribble(
 )
 
 
+# QUADAS-2 (Whiting et al. 2011): four risk-of-bias domains with their
+# signalling questions (short paraphrases; Y = low risk), and applicability
+# concerns for the first three domains (A1-A3; Y = low concern).
+quadas_questions <- tibble::tribble(
+  ~domain_id, ~domain, ~question_id, ~signalling_question,
+  "D1", "Patient selection", "1.1", "Was a consecutive or random sample of patients enrolled?",
+  "D1", "Patient selection", "1.2", "Was a case-control design avoided?",
+  "D1", "Patient selection", "1.3", "Did the study avoid inappropriate exclusions?",
+  "D2", "Index test", "2.1", "Were the index test results interpreted without knowledge of the results of the reference standard?",
+  "D2", "Index test", "2.2", "If a threshold was used, was it pre-specified?",
+  "D3", "Reference standard", "3.1", "Is the reference standard likely to correctly classify the target condition?",
+  "D3", "Reference standard", "3.2", "Were the reference standard results interpreted without knowledge of the results of the index test?",
+  "D4", "Flow and timing", "4.1", "Was there an appropriate interval between the index test and the reference standard?",
+  "D4", "Flow and timing", "4.2", "Did all patients receive a reference standard?",
+  "D4", "Flow and timing", "4.3", "Did all patients receive the same reference standard?",
+  "D4", "Flow and timing", "4.4", "Were all patients included in the analysis?",
+  "A1", "Applicability: patient selection", "A1.1", "Do the included patients and setting match the review question?",
+  "A2", "Applicability: index test", "A2.1", "Do the index test, its conduct and its interpretation match the review question?",
+  "A3", "Applicability: reference standard", "A3.1", "Does the target condition as defined by the reference standard match the review question?"
+)
+
+
 # ============================================================
 # 8. Expand manifest to agent signalling-question tasks
 # ============================================================
@@ -1249,18 +1299,23 @@ tasks <- purrr::map_dfr(
       drop = FALSE
     ]
 
+    design <- as.character(m$study_design_class[[1]])
     bank <- if (
-      m$study_design_class[[1]] == "RCT"
+      identical(design, "RCT")
     ) {
       rob2_questions
     } else if (
-      m$study_design_class[[1]] == "NRSI"
+      identical(design, "NRSI")
     ) {
       robins_questions
     } else if (
-      m$study_design_class[[1]] == "PREVALENCE"
+      identical(design, "PREVALENCE")
     ) {
       hoy_questions
+    } else if (
+      identical(design, "DTA")
+    ) {
+      quadas_questions
     } else {
       tibble::tibble()
     }
@@ -1604,6 +1659,17 @@ build_rob_output_schema <- function(
       "Moderate",
       "High"
     )
+  } else if (
+    grepl(
+      "^QUADAS",
+      rob_tool
+    )
+  ) {
+    c(
+      "Low",
+      "High",
+      "Unclear"
+    )
   } else {
     c(
       "Low",
@@ -1773,6 +1839,23 @@ build_rob_agent_prompt <- function(
       "the estimate), Moderate (further research is likely to have an important ",
       "impact) or High (further research is very likely to have an important impact), ",
       "based on the items, not on a count of them. "
+    )
+  } else if (
+    grepl(
+      "^QUADAS",
+      tool
+    )
+  ) {
+    paste0(
+      "Use QUADAS-2 (Whiting et al. 2011) for the target diagnostic accuracy result: ",
+      "the index test at its threshold against the reference standard for the target ",
+      "condition, in the review's population. Answer each signalling question (Y = low ",
+      "risk or low concern). Domains D1-D4 are risk of bias (patient selection, index ",
+      "test, reference standard, flow and timing); A1-A3 are concerns about applicability ",
+      "to the review question (patients, index test, reference standard). Judge every ",
+      "domain Low, High or Unclear; use Unclear only when the paper gives insufficient ",
+      "information. The overall judgement covers risk of bias only (D1-D4): Low when all ",
+      "four are Low, High when any is High, otherwise Unclear. "
     )
   } else {
     paste0(
@@ -2867,6 +2950,7 @@ instructions <- tibble::tibble(
     "RoB 2 judgement vocabulary",
     "ROBINS-I judgement vocabulary",
     "Hoy prevalence judgement vocabulary",
+    "QUADAS-2 judgement vocabulary",
     "Missing evidence",
     "Final authority"
   ),
@@ -2877,6 +2961,7 @@ instructions <- tibble::tibble(
     "Low / Some concerns / High",
     "Low / Moderate / Serious / Critical / No information",
     "Items: Low / High; overall: Low / Moderate / High",
+    "Risk of bias and applicability domains: Low / High / Unclear; overall (risk of bias): Low / High / Unclear",
     "Do not infer unreported methods. Record No information where appropriate.",
     "Author-final judgements are authoritative for manuscript reporting."
   )
@@ -3124,6 +3209,13 @@ report_lines <- c(
     )
   ),
   paste0(
+    "QUADAS-2 studies: ",
+    sum(
+      manifest$study_design_class == "DTA",
+      na.rm = TRUE
+    )
+  ),
+  paste0(
     "PDF available: ",
     sum(
       manifest$pdf_status == "AVAILABLE"
@@ -3275,6 +3367,16 @@ cat(
   "Hoy prevalence studies: ",
   sum(
     manifest$study_design_class == "PREVALENCE",
+    na.rm = TRUE
+  ),
+  "\n",
+  sep = ""
+)
+
+cat(
+  "QUADAS-2 studies: ",
+  sum(
+    manifest$study_design_class == "DTA",
     na.rm = TRUE
   ),
   "\n",

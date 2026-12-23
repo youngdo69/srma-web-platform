@@ -49,6 +49,23 @@ local({
   cat("Step-based Analysis page with automatic loading PASS\n")
 })
 
+# A saved DTA plan or result describes the DTA methods, not the pairwise ones,
+# also when no study-data list is loaded.
+local({
+  fake <- function(action, args = list()) switch(action,
+    analysis_catalog = stop("not study data"),
+    analysis_view = list(stage = "RESULT", current = TRUE, plan = list(role = "PRIMARY", effect_measure = "DTA"),
+      result = list(summary = list(), warnings = list())),
+    view = list(gates = data.frame(id = character(), version_id = character(), gate_type = character(),
+      status = character()), jobs = empty_jobs),
+    NULL)
+  shiny::testServer(harness(web_c1_server, fake), {
+    session$setInputs(project = "p", version = "an", page = "Meta-analysis"); session$flushReact()
+    m <- output$analysis_methods
+    stopifnot(grepl("binomial GLMM", m, fixed = TRUE), !grepl("Knapp-Hartung", m, fixed = TRUE))
+  })
+})
+
 # #8/#7 Final QC: three steps; administrator tools in English and folded away.
 local({
   ui <- as.character(srma_qc_simple_ui())

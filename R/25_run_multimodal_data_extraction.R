@@ -409,7 +409,7 @@ resume_enabled <- isTRUE(
   agent_config$processing$resume_from_checkpoint
 )
 
-prompt_version <- "multimodal_data_extraction_v4"
+prompt_version <- "multimodal_data_extraction_v5"
 
 
 # ============================================================
@@ -855,6 +855,21 @@ build_extraction_prompt <- function(
     "clear. Every number must refer to a group you listed. It does not replace the ",
     "count fields: still put the number of participants a value is based on in ",
     "intervention_n (and comparator_n), for example the size of that group.\n",
+    "7g. For diagnostic test accuracy (an index test classified against a reference ",
+    "standard), use data_type 'diagnostic_accuracy' and 'DTA' in effect_measure, one row ",
+    "per index test, threshold and target condition. Put the cut-off exactly as reported ",
+    "in threshold. Copy true_positive, false_positive, false_negative and true_negative ",
+    "only when the counts are reported (a 2x2 table or counts in the text). Copy the ",
+    "reported sensitivity and specificity exactly as written, with '%' when the paper uses ",
+    "percentages, into reported_sensitivity and reported_specificity, and the numbers of ",
+    "participants with and without the target condition by the reference standard into ",
+    "diseased_n and non_diseased_n when reported. Never calculate a count from a ",
+    "percentage or a prevalence, and never put AUC, accuracy, PPV, NPV or a likelihood ",
+    "ratio in place of sensitivity or specificity. Name the index test and the reference ",
+    "standard in outcome_definition, and in the study fields index_test, ",
+    "reference_standard and target_condition. Leave the intervention, comparator, ",
+    "effect_estimate and CI fields empty; put reported CIs of sensitivity or specificity in ",
+    "extraction_notes. For other study designs leave the diagnostic fields empty.\n",
     "8. For continuous outcomes, extract mean, SD, and N only when explicitly ",
     "reported. Do not convert median/IQR to mean/SD.\n",
     "9. For time-to-event/reported-effect results, preserve effect measure, estimate, ",

@@ -1,3 +1,22 @@
+# Plain labels for the diagnostic accuracy (2x2) fields; other fields keep
+# their field name with spaces.
+web_b2_field_label <- function(k) {
+  plain<-c(threshold="Threshold (cut-off) of the index test",
+    true_positive="People with the condition who tested positive (TP)",
+    false_positive="People without the condition who tested positive (FP)",
+    false_negative="People with the condition who tested negative (FN)",
+    true_negative="People without the condition who tested negative (TN)",
+    reported_sensitivity="Sensitivity as reported",
+    reported_specificity="Specificity as reported",
+    diseased_n="Number with the condition (reference standard)",
+    non_diseased_n="Number without the condition (reference standard)",
+    index_test="Index test", reference_standard="Reference standard",
+    target_condition="Target condition")
+  base<-sub("^human_verified_","",k)
+  if(base %in% names(plain))
+    return(if(startsWith(k,"human_verified_"))paste0("Verified: ",plain[[base]]) else plain[[base]])
+  gsub("_"," ",k)
+}
 # Pure display summaries for the selected immutable evidence version.
 # An AI proposal must never be counted as a human reviewer decision.
 web_b2_screening_counts <- function(rows, human_only=FALSE, decision_field="decision") {
@@ -910,8 +929,14 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     shiny::updateSelectInput(session,"evidence_table",selected=restore$table)
     shiny::updateSelectInput(session,"evidence_row",selected=restore$row_id)
    },once=TRUE)
-   if(identical(target$return_kind,"PDF"))
-    notice("Full-text PDF saved. The new Evidence Version is loaded; select the next report to upload another PDF.")
+   if(identical(target$return_kind,"PDF")){
+    hit<-Filter(function(a)identical(a$.row_id,restore$row_id),x$tables$Author_Final_Review %||b2% list())
+    sid<-if(length(hit))as.character(hit[[1]]$screening_id %||b2% "") else ""
+    study<-if(length(hit))as.character(hit[[1]]$study_id %||b2% "") else ""
+    if(nzchar(sid)&&nzchar(study))sid<-paste0(sid," (",study,")")
+    notice(if(nzchar(sid))paste0("Full-text PDF saved for ",sid,". The new Evidence Version is loaded; select the next report to upload another PDF.")
+      else "Full-text PDF saved. The new Evidence Version is loaded; select the next report to upload another PDF.")
+   }
    else if(identical(target$return_kind,"OUTCOME_ADD"))
     notice("Blank outcome/timepoint row added and selected. Only report identity was retained; no AI numbers, outcome name, or Human approval was inherited. Enter a single outcome name, then select an AI source explicitly.")
    else
@@ -1460,6 +1485,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     if(!nzchar(measure_guess)&&identical(as.character(g$result_kind %||b2% ""),"single_mean"))measure_guess<-"MEAN"
     if(!nzchar(measure_guess)&&identical(as.character(g$result_kind %||b2% ""),"incidence_rate"))measure_guess<-"IR"
     if(!nzchar(measure_guess)&&identical(as.character(g$result_kind %||b2% ""),"correlation"))measure_guess<-"COR"
+    if(!nzchar(measure_guess)&&identical(as.character(g$result_kind %||b2% ""),"diagnostic_accuracy"))measure_guess<-"DTA"
     measure_label<-if(nzchar(measure_guess))measure_guess else "Pending numeric verification"
     measure_detail<-if(nzchar(as.character(p$effect_measure %||b2% "")))
       "Previously saved mapping; source and numerical verification remain required." else measure_info$detail
@@ -1494,13 +1520,14 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
             "Proportion, one group (e.g. prevalence)"="PROP",
             "Mean, one group"="MEAN",
             "Incidence rate, one group (events per person-time)"="IR",
-            "Correlation coefficient (r) between two measurements"="COR"),
+            "Correlation coefficient (r) between two measurements"="COR",
+            "Diagnostic accuracy (sensitivity and specificity)"="DTA"),
           selected=measure_guess),
         shiny::selectInput(paste0("evidence_harm_role_",key),"Analysis role",
           choices=c(Primary="Primary",Secondary="Secondary",Sensitivity="Sensitivity",
             Exploratory="Exploratory","Narrative only"="Narrative only"),
           selected=as.character(p$meta_analysis_role %||b2%
-            if(g$result_kind %in% c("binary","continuous","proportion","single_mean","incidence_rate","correlation","time_to_event"))"Exploratory" else "Narrative only")),
+            if(g$result_kind %in% c("binary","continuous","proportion","single_mean","incidence_rate","correlation","diagnostic_accuracy","time_to_event"))"Exploratory" else "Narrative only")),
         shiny::textInput(paste0("evidence_harm_parent_",key),"Sensitivity parent (optional)",
           value=as.character(p$parent_analysis_group %||b2% "")),
         shiny::tags$small(style="color:#64748b;","Numerical data remain unverified until Human review.")))
@@ -1511,6 +1538,8 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
       "Effect measures are suggested automatically from PDF-reported statistics or labelled analysis candidates. ",
       "Choose the analysis effect measure under Definition and analysis settings when results should be pooled ",
       "(for example RR from event counts); results with a different measure or timepoint stay in separate sets."),
+    shiny::tags$p(style="color:#92400e;",
+      "Results you want to pool need the same common outcome name, timepoint, effect measure and operational definition. Set these before you verify the numbers in Step 5."),
     advisory_panel,
     cards,
     shiny::checkboxInput("evidence_harm_confirm",
@@ -1556,7 +1585,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
               if(n==1L)" contributing study; no pooling." else " contributing studies; quantitative eligibility pending verification.")),
             shiny::tags$ul(style="padding-left:20px;margin:6px 0;",names_text),
             if(!possible)shiny::tags$small(style="display:block;color:#92400e;margin-bottom:5px;",
-              "Pooling not selectable: fewer than two compatible studies or unresolved definition/timepoint."),
+              web_b2_synthesis_pool_reason(s)),
             shiny::tags$div(style="color:#475569;font-size:.9em;margin:5px 0;",
               shiny::tags$strong("Toolkit suggested route: "),
               if(identical(initial,"QUANTITATIVE_CANDIDATE"))
@@ -1795,7 +1824,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     }
     # Missing reported measures stay pending until Human Numeric Verification.
     # Never force the reviewer to invent an effect measure or choose Narrative only.
-    if(nzchar(measure)&&!measure %in% c("RR","OR","HR","RD","MD","SMD","PROP","MEAN","IR","COR")){
+    if(nzchar(measure)&&!measure %in% c("RR","OR","HR","RD","MD","SMD","PROP","MEAN","IR","COR","DTA")){
       done("error",paste0("Unsupported source effect measure for: ",label))
       return()
     }
@@ -2105,6 +2134,10 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
       "human_verified_intervention_sd","human_verified_intervention_n",
       "human_verified_comparator_mean","human_verified_comparator_sd",
       "human_verified_comparator_n","human_verified_intervention_person_time","human_verified_unit",
+      "human_verified_threshold","human_verified_true_positive","human_verified_false_positive",
+      "human_verified_false_negative","human_verified_true_negative",
+      "human_verified_reported_sensitivity","human_verified_reported_specificity",
+      "human_verified_diseased_n","human_verified_non_diseased_n",
       "human_verified_effect_measure","human_verified_effect_estimate",
       "human_verified_lower_ci","human_verified_upper_ci",
       "human_verified_adjusted","human_verified_adjustment_variables",
@@ -2306,7 +2339,16 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
      shiny::textInput("evidence_single_reviewer_reason","Reason no second reviewer is available")),
    shiny::actionButton("evidence_verify","Verify extraction as a second reviewer"))
  })
+ # The PDF is bound to the report that was selected when the file was chosen.
+ # After a save the page moves back to the saved report, so a file chosen for
+ # one report must never be attached to whichever report is selected later.
+ pdf_target<-shiny::reactiveVal(NULL)
+ pdf_controls_reset<-shiny::reactiveVal(0L)
+ shiny::observeEvent(input$evidence_pdf,{
+  pdf_target(as.character(shiny::isolate(input$evidence_row) %||b2% ""))
+ },ignoreInit=TRUE)
  output$evidence_pdf_controls<-shiny::renderUI({
+  pdf_controls_reset()
   if(!isTRUE(control_visibility()$pdf))return(NULL)
   shiny::tagList(
    shiny::fileInput("evidence_pdf","Full-text PDF for selected report",accept=".pdf"),
@@ -2342,14 +2384,16 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
      c("Low","Moderate","Serious","Critical","No information") else
     if(grepl("^Hoy",as.character(a$rob_tool %||b2% ""),ignore.case=TRUE))
      (if(k=="author_domain_judgement")c("Low","High") else c("Low","Moderate","High")) else
+    if(grepl("^QUADAS",as.character(a$rob_tool %||b2% ""),ignore.case=TRUE))
+     c("Low","High","Unclear") else
      c("Low","Some concerns","High")
    if(k=="author_override")choices<-c("No","Yes")
    if(k=="human_response")choices<-c("Y","PY","PN","N","NI","NA")
    width<-if(outcome_editor)"100%" else NULL
    if(!is.null(choices))
-    shiny::selectInput(paste0("evf_",i),gsub("_"," ",k),
+    shiny::selectInput(paste0("evf_",i),web_b2_field_label(k),
       c("Choose explicitly"="",choices),selected=val,width=width)
-   else shiny::textAreaInput(paste0("evf_",i),gsub("_"," ",k),val,
+   else shiny::textAreaInput(paste0("evf_",i),web_b2_field_label(k),val,
      rows=if(outcome_editor && k %in% c(
       "outcome_name","outcome_definition","source_location","source_evidence",
       "extraction_notes","adjustment_variables","human_outcome_notes",
@@ -2501,6 +2545,11 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
  shiny::observeEvent(input$evidence_upload,{
   shiny::req(input$project,input$version,input$evidence_row,input$evidence_pdf)
   report_id<-input$evidence_row
+  if(!identical(pdf_target(),as.character(report_id))){
+   notice("The selected report changed after this PDF was chosen. Choose the PDF again for the selected report. Nothing was saved.")
+   return()
+  }
+  pdf_target(NULL);pdf_controls_reset(pdf_controls_reset()+1L)
   result<-safe(request("evidence_upload",list(project_id=input$project,
     version_id=input$version,row_id=report_id,upload=input$evidence_pdf)))
   saved(result,auto_load=TRUE,return_table="Author_Final_Review",return_row=report_id,return_kind="PDF")

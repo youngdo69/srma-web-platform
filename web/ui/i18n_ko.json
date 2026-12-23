@@ -1018,6 +1018,7 @@
 "Frozen source digest matches packet.": "고정된 출처 요약값이 패킷과 일치합니다.",
 "Full text uploaded": "전문 업로드됨",
 "Full-text PDF for selected report": "선택한 보고서의 전문 PDF",
+"The selected report changed after this PDF was chosen. Choose the PDF again for the selected report. Nothing was saved.": "PDF를 고른 뒤 선택한 보고서가 바뀌었습니다. 선택한 보고서의 PDF를 다시 고르세요. 아무것도 저장되지 않았습니다.",
 "Full-text PDF saved. The new Evidence Version is loaded; select the next report to upload another PDF.": "전문 PDF를 저장했습니다. 새 근거 버전을 불러왔습니다. 다른 PDF를 올리려면 다음 보고서를 고르세요.",
 "Full-text decision — editable": "전문 검토 결정 — 수정 가능",
 "Full-text eligibility": "전문 적격성",
@@ -1465,6 +1466,7 @@
 "Odds ratio (OR)": "오즈비(OR)",
 "One group, no comparison (e.g. prevalence)": "단일군, 비교 없음 (예: 유병률)",
 "One group, no comparison (e.g. prevalence, mean, incidence rate)": "단일군, 비교 없음 (예: 유병률, 평균, 발생률)",
+"No comparison group (e.g. prevalence, mean, incidence rate, correlation, diagnostic accuracy)": "비교군 없음 (예: 유병률, 평균, 발생률, 상관계수, 진단정확도)",
 "One group, no comparison (e.g. prevalence, mean, incidence rate, correlation)": "단일군, 비교 없음 (예: 유병률, 평균, 발생률, 상관계수)",
 "One or more enabled database inputs still need attention.": "사용하는 데이터베이스 입력 중 아직 확인이 필요한 것이 있습니다.",
 "One-by-one AI outcome reconciliation — Human review required": "AI 결과변수 하나씩 대조 — 연구자 검토 필요",
@@ -1578,6 +1580,13 @@
 "Pooled mean": "통합 평균",
 "Pooled proportion (%)": "통합 비율(%)",
 "Pooled results need a verified numbers and citations check that matches the manuscript sources.": "통합 결과는 원고 출처와 일치하는, 확인된 숫자·인용 점검이 필요합니다.",
+"Pooling not selectable: only one study reports this result.": "통합 선택 불가: 이 결과를 보고한 연구가 하나뿐입니다.",
+"Pooling not selectable: the studies have different operational definitions. To pool them, give them the same definition in Step 3 (Common outcomes).": "통합 선택 불가: 연구마다 조작적 정의가 다릅니다. 통합하려면 3단계(공통 결과변수)에서 같은 정의를 입력하세요.",
+"Results you want to pool need the same common outcome name, timepoint, effect measure and operational definition. Set these before you verify the numbers in Step 5.": "통합하려는 결과는 공통 결과변수 이름, 시점, 효과 척도, 조작적 정의가 같아야 합니다. 5단계에서 수치를 확인하기 전에 정하세요.",
+"Proceed to meta-analysis after confirming clinical compatibility.": "임상적으로 함께 분석할 수 있는지 확인한 뒤 메타분석으로 진행하세요.",
+"Pooling not selectable: choose an effect measure in Step 3 (Common outcomes).": "통합 선택 불가: 3단계(공통 결과변수)에서 효과 척도를 고르세요.",
+"Pooling not selectable: the analysis role is Narrative only.": "통합 선택 불가: 분석 역할이 '서술만'으로 되어 있습니다.",
+"Pooling not selectable: the analysis timepoint is not reported. Set it in Step 3 (Common outcomes).": "통합 선택 불가: 분석 시점이 보고되지 않았습니다. 3단계(공통 결과변수)에서 입력하세요.",
 "Pooling not selectable: fewer than two compatible studies or unresolved definition/timepoint.": "통합 선택 불가: 호환 연구가 둘 미만이거나 정의/시점이 정리되지 않았습니다.",
 "Population": "대상자",
 "Population or subset": "대상자 또는 하위집단",
@@ -3077,9 +3086,84 @@
 "④ Exclude both non-comparative and AI Unclear": "④ 비비교 연구와 AI 불확실 모두 제외",
 "✓ Processing completed": "✓ 처리 완료",
 "✓ Ready to continue": "✓ 계속할 준비됨",
-"✕ Processing failed": "✕ 처리 실패"
+"✕ Processing failed": "✕ 처리 실패",
+"Threshold (cut-off) of the index test": "지표검사의 기준값(절단값)",
+"People with the condition who tested positive (TP)": "질환이 있고 검사가 양성인 사람 수(TP)",
+"People without the condition who tested positive (FP)": "질환이 없는데 검사가 양성인 사람 수(FP)",
+"People with the condition who tested negative (FN)": "질환이 있는데 검사가 음성인 사람 수(FN)",
+"People without the condition who tested negative (TN)": "질환이 없고 검사가 음성인 사람 수(TN)",
+"Sensitivity as reported": "보고된 민감도",
+"Specificity as reported": "보고된 특이도",
+"Number with the condition (reference standard)": "질환이 있는 사람 수(참조표준 기준)",
+"Number without the condition (reference standard)": "질환이 없는 사람 수(참조표준 기준)",
+"Index test": "지표검사",
+"Reference standard": "참조표준",
+"Target condition": "대상 질환",
+"Verified: Threshold (cut-off) of the index test": "확인값: 지표검사의 기준값(절단값)",
+"Verified: People with the condition who tested positive (TP)": "확인값: 질환이 있고 검사가 양성인 사람 수(TP)",
+"Verified: People without the condition who tested positive (FP)": "확인값: 질환이 없는데 검사가 양성인 사람 수(FP)",
+"Verified: People with the condition who tested negative (FN)": "확인값: 질환이 있는데 검사가 음성인 사람 수(FN)",
+"Verified: People without the condition who tested negative (TN)": "확인값: 질환이 없고 검사가 음성인 사람 수(TN)",
+"Verified: Sensitivity as reported": "확인값: 보고된 민감도",
+"Verified: Specificity as reported": "확인값: 보고된 특이도",
+"Verified: Number with the condition (reference standard)": "확인값: 질환이 있는 사람 수(참조표준 기준)",
+"Verified: Number without the condition (reference standard)": "확인값: 질환이 없는 사람 수(참조표준 기준)",
+"Verified: Index test": "확인값: 지표검사",
+"Verified: Reference standard": "확인값: 참조표준",
+"Verified: Target condition": "확인값: 대상 질환",
+"Diagnostic accuracy (sensitivity and specificity)": "진단 정확도(민감도와 특이도)",
+"A diagnostic accuracy result needs the diagnostic accuracy measure.": "진단 정확도 결과에는 진단 정확도 척도를 선택해야 합니다.",
+"The diagnostic accuracy measure is only for an index test against a reference standard.": "진단 정확도 척도는 지표검사를 참조표준과 비교한 결과에만 쓸 수 있습니다.",
+"Diagnostic accuracy from R/25 2x2 counts or reported sensitivity/specificity, NOT PDF-reported as a pooled measure. Verify the counts, the group sizes and the threshold before analysis.": "AI가 추출한 2x2 수 또는 보고된 민감도/특이도에서 얻은 진단 정확도이며, PDF에 하나의 척도로 보고된 값이 아닙니다. 분석 전에 수, 집단 크기와 기준값을 확인하세요.",
+"bivariate random-effects model for sensitivity and specificity together (binomial GLMM); the Reitsma bivariate model is a sensitivity analysis": "민감도와 특이도를 함께 다루는 이변량 무작위효과 모형(이항 GLMM). Reitsma 이변량 모형은 민감도 분석으로 사용",
+"maximum likelihood (Laplace approximation)": "최대우도법(Laplace 근사)",
+"Wald intervals on the logit scale": "로짓 척도의 Wald 구간",
+"none in the main model; the sensitivity analysis adds 0.5 to every cell of a study with a zero cell": "주 모형에서는 보정하지 않음. 민감도 분석에서는 0인 칸이 있는 연구의 모든 칸에 0.5를 더함",
+"sensitivity and specificity are modelled on the logit scale and back-transformed to percentages": "민감도와 특이도는 로짓 척도에서 모형화한 뒤 백분율로 역변환합니다",
+"People with the condition": "질환이 있는 사람",
+"People without the condition": "질환이 없는 사람",
+"Why the simpler model was used": "단순한 모형을 쓴 이유",
+"Pooled sensitivity, % (95% CI)": "통합 민감도, % (95% 신뢰구간)",
+"Pooled specificity, % (95% CI)": "통합 특이도, % (95% 신뢰구간)",
+"Sensitivity, 95% prediction interval (%)": "민감도 95% 예측구간(%)",
+"Specificity, 95% prediction interval (%)": "특이도 95% 예측구간(%)",
+"Diagnostic odds ratio (95% CI)": "진단 오즈비(95% 신뢰구간)",
+"Positive likelihood ratio (95% CI)": "양성 우도비(95% 신뢰구간)",
+"Negative likelihood ratio (95% CI)": "음성 우도비(95% 신뢰구간)",
+"Tau² of sensitivity (logit scale)": "민감도의 Tau²(로짓 척도)",
+"Tau² of specificity (logit scale)": "특이도의 Tau²(로짓 척도)",
+"Correlation of sensitivity and specificity (logit scale)": "민감도와 특이도의 상관(로짓 척도)",
+"Sensitivity analysis model": "민감도 분석 모형",
+"Sensitivity analysis: pooled sensitivity, % (95% CI)": "민감도 분석: 통합 민감도, % (95% 신뢰구간)",
+"Sensitivity analysis: pooled specificity, % (95% CI)": "민감도 분석: 통합 특이도, % (95% 신뢰구간)",
+"2×2 tables rebuilt from reported sensitivity and specificity": "보고된 민감도·특이도로 재구성한 2×2 표",
+"2×2 tables completed from group sizes": "집단 크기로 완성한 2×2 표",
+"Deeks' funnel plot asymmetry test": "Deeks 깔때기 그림 비대칭 검정",
+"not available": "산출 불가",
+"Summary ROC plot": "요약 ROC 그림",
+"Bivariate binomial GLMM (correlated random effects)": "이변량 이항 GLMM(상관된 무작위효과)",
+"Bivariate binomial GLMM (uncorrelated random effects)": "이변량 이항 GLMM(상관없는 무작위효과)",
+"Reitsma bivariate normal-approximation model (correlated random effects)": "Reitsma 이변량 정규근사 모형(상관된 무작위효과)",
+"Reitsma bivariate normal-approximation model (uncorrelated random effects)": "Reitsma 이변량 정규근사 모형(상관없는 무작위효과)",
+"Every study needs all four 2x2 counts (TP, FP, FN, TN).": "모든 연구에 2x2 표의 네 값(TP, FP, FN, TN)이 필요합니다.",
+"2x2 counts must be whole numbers of people (0 or more).": "2x2 표의 값은 0 이상의 정수(사람 수)여야 합니다.",
+"Every study needs people with and people without the condition.": "모든 연구에 질환이 있는 사람과 없는 사람이 모두 있어야 합니다.",
+"Unclear": "불명확",
+"For diagnostic accuracy: judge indirectness from the QUADAS-2 applicability concerns, and inconsistency from the prediction interval and tau² (not I²).": "진단 정확도에서는 비직접성을 QUADAS-2 적용성 우려로, 비일관성을 예측구간과 tau²로 판단합니다(I²는 쓰지 않음).",
+"Diagnostic accuracy is rated twice, for sensitivity and for specificity. Accuracy studies that enrol one group of people suspected of the condition start High; case-control (two-gate) designs start Low.": "진단 정확도는 민감도와 특이도를 각각 평가합니다. 질환이 의심되는 한 집단을 모집한 정확도 연구는 높음에서 시작하고, 환자-대조군(two-gate) 설계는 낮음에서 시작합니다.",
+"Summary of findings": "결과 요약표",
+"True positives": "진양성",
+"False negatives": "위음성",
+"True negatives": "진음성",
+"False positives": "위양성",
+"Prevalence for the summary of findings (%)": "결과 요약표에 쓸 유병률(%)",
+"A diagnostic accuracy rating is for sensitivity or specificity.": "진단 정확도 평가는 민감도 또는 특이도에 대한 것이어야 합니다.",
+"Give the prevalence as a proportion between 0 and 1.": "유병률을 0과 1 사이의 비율로 입력하세요."
 },
 "patterns": [
+["These common-outcome rows are already verified: (.+)\\. To change the common outcomes, open each of these rows in Step 5, write why it is reopened in \"human outcome notes\" and save it \\(it returns to Needs clarification\\)\\. Then save the common outcomes again and verify the new rows\\.", "이미 확인을 마친 공통 결과변수 행입니다: $1. 공통 결과변수를 바꾸려면 5단계에서 각 행을 열어 \"human outcome notes\"에 다시 여는 이유를 적고 저장하세요(확인 필요 상태로 돌아갑니다). 그런 다음 공통 결과변수를 다시 저장하고 새 행을 확인하세요."],
+["Full-text PDF saved for (.+)\\. The new Evidence Version is loaded; select the next report to upload another PDF\\.", "$1의 전문 PDF를 저장했습니다. 새 근거 버전을 불러왔습니다. 다른 PDF를 올리려면 다음 보고서를 고르세요."],
+["This PDF is already attached to another report \\((.+)\\)\\. Select the report this PDF belongs to and choose its PDF again\\. Nothing was saved\\.", "이 PDF는 이미 다른 보고서($1)에 첨부되어 있습니다. 이 PDF에 해당하는 보고서를 고른 뒤 PDF를 다시 선택하세요. 아무것도 저장되지 않았습니다."],
 [
 "These outcome rows were verified before the common outcomes were saved: (.+)\\. In Step 5 set \"human include in planned analysis\" to No for them, save the common outcomes again, then verify the new rows\\.",
 "공통 결과를 저장하기 전에 검증된 결과 행이 있습니다: $1. 5단계에서 이 행들의 \"human include in planned analysis\"를 No로 바꾸고, 공통 결과를 다시 저장한 뒤 새로 생긴 행을 검증하세요."
@@ -3239,6 +3323,42 @@
 [
 "This study compares (\\d+) arms, so all (\\d+) comparisons between them are needed\\.",
 "이 연구는 군 $1개를 비교하므로 그 사이의 비교 $2개가 모두 필요합니다."
+],
+[
+"Fewer than 4 studies \\(k = (\\d+)\\): reduced model with uncorrelated random effects\\.",
+"연구가 4개 미만(k = $1)이라 무작위효과 간 상관이 없는 축소 모형을 사용했습니다."
+],
+[
+"The full model reached a boundary \\((.+)\\): reduced model with uncorrelated random effects\\.",
+"완전 모형이 경계값에 도달해($1) 무작위효과 간 상관이 없는 축소 모형을 사용했습니다."
+],
+[
+"The full model did not converge: reduced model with uncorrelated random effects\\.",
+"완전 모형이 수렴하지 않아 무작위효과 간 상관이 없는 축소 모형을 사용했습니다."
+],
+[
+"Fewer than (\\d+) studies \\(k = (\\d+)\\); Deeks' test was not done\\.",
+"연구가 $1개 미만(k = $2)이라 Deeks 검정을 하지 않았습니다."
+],
+[
+"Sensitivity (.+) \\(with condition n=(.+)\\); specificity (.+) \\(without condition n=(.+)\\)",
+"민감도 $1 (질환 있음 n=$2); 특이도 $3 (질환 없음 n=$4)"
+],
+[
+"Per 1,000 tested, prevalence (.+)",
+"검사 1,000명당, 유병률 $1"
+],
+[
+"Lowest prevalence (.+)",
+"가장 낮은 유병률 $1"
+],
+[
+"Highest prevalence (.+)",
+"가장 높은 유병률 $1"
+],
+[
+"Default: the median prevalence of the included studies \\((.+)\\)\\. True positives and false negatives take the certainty of sensitivity; true negatives and false positives that of specificity\\.",
+"기본값: 포함 연구 유병률의 중앙값($1). 진양성과 위음성은 민감도의 확실성을, 진음성과 위양성은 특이도의 확실성을 따릅니다."
 ]
 ],
 "fragments": {

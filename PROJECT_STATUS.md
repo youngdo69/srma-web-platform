@@ -1,3 +1,44 @@
+# DTA — Diagnostic test accuracy meta-analysis — 2026-12-22
+
+**Scope.** Branch `feature/dta` (from main 5f354ac). One index test against
+one reference standard at one threshold per analysis; Reitsma bivariate
+model; QUADAS-2; PRISMA-DTA; GRADE-DTA for sensitivity and specificity.
+- Methods standard: Cochrane DTA Handbook 2.0 (2023), PRISMA-DTA (2018).
+- Benchmark (PM approved): Vera-Ponce 2026, Prev Chronic Dis 23:E83
+  (public domain), ADA diabetes risk test. Notes, 2x2 data and the
+  reproduction script are in `local-data\dta-pilot-pdfs` (BENCHMARK.md).
+  metafor rma.mv (logit sens/FPR, UN, REML) reproduces the paper:
+  diabetes k=7 sens 0.783 (0.626-0.886), spec 0.639 (0.511-0.750),
+  DOR 6.39 (4.54-9.00); prediabetes k=3 reduced model (rho 0) DOR 4.86
+  (2.40-9.87). No new R package needed.
+- Open PDFs: Woo 2017, Doddamani 2021, Abdelmoniem 2024, Scanlan 2018.
+  Poltavskiy 2016 and Gamston 2020 are author manuscripts (no PDF in the
+  PMC open-data bucket).
+- Plan approved (docs/DTA_IMPLEMENTATION_PLAN.md): GLMM primary, Reitsma
+  sensitivity analysis; 2x2 rebuild from reported sens/spec allowed;
+  SoF prevalence = median with range.
+- Phase 1 done: R/26 2x2 rules, R/utils/dta_engine.R, R/27 DTA pair
+  (test dta_engine).
+- Phase 2 done: Deeks' test (k >= 10), paired forest plot, SROC plot;
+  R/28, R/28B and R/33 handle the sensitivity/specificity pair.
+- Phase 3 done: R/25 prompt v5 and schema DTA fields, PDF discovery kind
+  diagnostic_accuracy, Web harmonisation/verification labels, analysis
+  adapter contract for the pair with SROC, result screen, Korean text;
+  tests dta_web and b2_ai_replay_dta (synthetic DTA fixture, live-recorded
+  once; correlation fixture re-recorded).
+- Phase 4 done: QUADAS-2 in R/36/R/37 (D1-D4, applicability A1-A3,
+  Low/High/Unclear, figures) and the Web RoB vocabulary; GRADE-DTA rated
+  separately for sensitivity and specificity; summary of findings per
+  1,000 at the median prevalence (range shown, researcher may change it).
+  R/36 no longer stops on an unclassified design.
+- Phase 5 done: Web manuscript text, Methods records, tables (pooled accuracy,
+  study 2x2, summary of findings), SROC figure, PRISMA-DTA appendix; Final QC
+  and R/40 handle the pair (test manuscript_dta).
+- Phase 6 done (2026-12-23): Web UI pilot in local-data\dta-pilot; pooled
+  sensitivity 62.4% and specificity 70.7% (k = 2, reduced GLMM) equal the
+  independent lme4/metafor reference; Word manuscript version 59. Generic
+  fixes and findings are in plan section 16. Next: phase 7 (regression, PR).
+
 # TABLE2 / AI-REPLAY — Analysed groups in Table 2; AI-response replay test — 2026-12-22
 
 **Scope.** Branches `fix/table2-groups` (from main bc338ac) and

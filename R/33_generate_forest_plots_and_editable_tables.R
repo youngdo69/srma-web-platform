@@ -646,6 +646,18 @@ normalize_r27_summary <- function(
   )
 }
 
+# A diagnostic accuracy analysis has two R/27 summary rows (sensitivity and
+# specificity, column dta_component) from one bivariate model; both are kept.
+normalize_r27_summary_rows <- function(summary_data, ...) {
+  if (!"dta_component" %in% names(summary_data) || nrow(summary_data) < 2L) {
+    return(normalize_r27_summary(summary_data, ...))
+  }
+  dplyr::bind_rows(lapply(seq_len(nrow(summary_data)), function(r) {
+    normalize_r27_summary(summary_data[r, , drop = FALSE], ...) |>
+      dplyr::mutate(dta_component = as.character(summary_data$dta_component[[r]]))
+  }))
+}
+
 normalize_r27_studies <- function(
     study_data,
     analysis_group,
@@ -960,7 +972,7 @@ for (i in seq_len(nrow(r27_registry))) {
       r27_summary <- read_csv_safe(r27_summary_path)
       r27_studies <- read_csv_safe(r27_study_path)
 
-      normalized_summary <- normalize_r27_summary(
+      normalized_summary <- normalize_r27_summary_rows(
         r27_summary,
         analysis_group,
         arm_labels$treatment_label,
@@ -1050,16 +1062,41 @@ for (i in seq_len(nrow(r27_registry))) {
         status = if (copied_png) "PASS" else "PASS_PDF_ONLY"
       )
 
+      # Diagnostic accuracy: the SROC plot of the same bivariate model.
+      sroc_pdf <- file.path(dirname(source_forest_pdf), "sroc_plot.pdf")
+      if ("dta_component" %in% names(normalized_summary) && file_nonempty(sroc_pdf)) {
+        sroc_base <- file.path(figures_dir, paste0("sroc_", file_slug(analysis_group)))
+        sroc_png_ok <- copy_if_exists(sub("[.]pdf$", ".png", sroc_pdf), paste0(sroc_base, ".png"))
+        if (!copy_if_exists(sroc_pdf, paste0(sroc_base, ".pdf"))) {
+          stop("Failed to copy the canonical R/27 SROC plot.", call. = FALSE)
+        }
+        figure_rows[[length(figure_rows) + 1L]] <- tibble::tibble(
+          analysis_group = analysis_group,
+          analysis_type = "main_analysis",
+          numerical_source = "R/27_CANONICAL_OUTPUT",
+          figure_source = "R/27_CANONICAL_SROC",
+          png_file = if (sroc_png_ok) normalize_slash(paste0(sroc_base, ".png")) else "",
+          pdf_file = normalize_slash(paste0(sroc_base, ".pdf")),
+          source_r27_forest_pdf = normalize_slash(sroc_pdf),
+          source_r27_forest_png = if (sroc_png_ok) normalize_slash(sub("[.]pdf$", ".png", sroc_pdf)) else "",
+          source_r27_summary = normalize_slash(r27_summary_path),
+          source_r27_study_effects = normalize_slash(r27_study_path),
+          status = if (sroc_png_ok) "PASS" else "PASS_PDF_ONLY"
+        )
+      }
+
+      # One row per pooled estimate (two for a diagnostic accuracy pair).
       contract_rows[[length(contract_rows) + 1L]] <- tibble::tibble(
         analysis_group = analysis_group,
-        r27_pooled_effect = normalized_summary$pooled_effect[[1]],
-        r33_pooled_effect = normalized_summary$pooled_effect[[1]],
-        r27_lower_ci = normalized_summary$pooled_lower_ci[[1]],
-        r33_lower_ci = normalized_summary$pooled_lower_ci[[1]],
-        r27_upper_ci = normalized_summary$pooled_upper_ci[[1]],
-        r33_upper_ci = normalized_summary$pooled_upper_ci[[1]],
-        r27_i2 = normalized_summary$heterogeneity_i2[[1]],
-        r33_i2 = normalized_summary$heterogeneity_i2[[1]],
+        summary_measure = normalized_summary$summary_measure,
+        r27_pooled_effect = normalized_summary$pooled_effect,
+        r33_pooled_effect = normalized_summary$pooled_effect,
+        r27_lower_ci = normalized_summary$pooled_lower_ci,
+        r33_lower_ci = normalized_summary$pooled_lower_ci,
+        r27_upper_ci = normalized_summary$pooled_upper_ci,
+        r33_upper_ci = normalized_summary$pooled_upper_ci,
+        r27_i2 = normalized_summary$heterogeneity_i2,
+        r33_i2 = normalized_summary$heterogeneity_i2,
         pooled_effect_identical = TRUE,
         lower_ci_identical = TRUE,
         upper_ci_identical = TRUE,
@@ -1236,7 +1273,9 @@ contract_table <- if (length(contract_rows) == 0L) tibble::tibble() else dplyr::
 failure_table <- if (length(failure_rows) == 0L) tibble::tibble() else dplyr::bind_rows(failure_rows)
 
 main_expected_n <- nrow(r27_registry)
-main_pass_n <- if (nrow(summary_table) == 0L) 0L else sum(summary_table$analysis_type == "main_analysis", na.rm = TRUE)
+# Count analysis groups, not rows: a diagnostic accuracy pair has two rows.
+main_pass_n <- if (nrow(summary_table) == 0L) 0L else
+  length(unique(summary_table$analysis_group[summary_table$analysis_type == "main_analysis"]))
 
 if (main_expected_n == 0L || main_pass_n != main_expected_n) {
   stop(
@@ -1248,7 +1287,8 @@ if (main_expected_n == 0L || main_pass_n != main_expected_n) {
   )
 }
 
-if (nrow(contract_table) != main_expected_n || any(contract_table$contract_status != "PASS")) {
+if (length(unique(contract_table$analysis_group)) != main_expected_n ||
+    any(contract_table$contract_status != "PASS")) {
   stop("R/27 -> R/33 numerical contract audit did not PASS for every main group.", call. = FALSE)
 }
 
@@ -1299,7 +1339,8 @@ if (!all(output_ok)) {
 }
 
 saved_contract <- read_csv_safe(contract_csv)
-if (nrow(saved_contract) != main_expected_n || any(saved_contract$contract_status != "PASS")) {
+if (length(unique(saved_contract$analysis_group)) != main_expected_n ||
+    any(saved_contract$contract_status != "PASS")) {
   stop("Saved R/27 -> R/33 contract audit is incomplete.", call. = FALSE)
 }
 

@@ -16,6 +16,7 @@
 #   - RoB 2 (2019) randomized trials
 #   - ROBINS-I (2016) non-randomized studies
 #   - Hoy et al. (2012) prevalence studies (single-group proportions)
+#   - QUADAS-2 (Whiting 2011) diagnostic test accuracy studies
 #
 # MANUAL COUNT INPUT IS NOT USED.
 # Figures are derived from final author judgements only.
@@ -152,6 +153,11 @@ prevalence_final_file <- file.path(
   "prevalence_rob_final.csv"
 )
 
+quadas_final_file <- file.path(
+  rob_dir,
+  "quadas2_rob_final.csv"
+)
+
 author_workbook <- file.path(
   rob_dir,
   "risk_of_bias_author_editable.xlsx"
@@ -225,7 +231,31 @@ canonicalize_judgement <- function(
     x
   )
 
-  if (tool == "Hoy prevalence") {
+  if (tool == "QUADAS-2") {
+
+    out <- dplyr::case_when(
+      x_lower %in% c(
+        "low",
+        "low risk",
+        "low concern",
+        "low risk of bias"
+      ) ~ "Low",
+      x_lower %in% c(
+        "high",
+        "high risk",
+        "high concern",
+        "high risk of bias"
+      ) ~ "High",
+      x_lower %in% c(
+        "unclear",
+        "unclear risk",
+        "unclear concern",
+        "unclear risk of bias"
+      ) ~ "Unclear",
+      TRUE ~ NA_character_
+    )
+
+  } else if (tool == "Hoy prevalence") {
 
     out <- dplyr::case_when(
       x_lower %in% c(
@@ -541,6 +571,20 @@ hoy_domains <- tibble::tribble(
   "Overall", "Overall", "Overall risk of bias"
 )
 
+# QUADAS-2 (Whiting 2011): four risk-of-bias domains and three
+# applicability-concern domains; the overall judgement is risk of bias.
+quadas_domains <- tibble::tribble(
+  ~domain_id, ~domain_short, ~domain_full,
+  "D1", "D1", "Risk of bias: patient selection",
+  "D2", "D2", "Risk of bias: index test",
+  "D3", "D3", "Risk of bias: reference standard",
+  "D4", "D4", "Risk of bias: flow and timing",
+  "A1", "A1", "Applicability: patient selection",
+  "A2", "A2", "Applicability: index test",
+  "A3", "A3", "Applicability: reference standard",
+  "Overall", "Overall", "Overall risk of bias"
+)
+
 
 # ============================================================
 # 5. Import and finalize author-reviewed judgements
@@ -759,6 +803,11 @@ import_and_finalize_author_workbook <- function(
           rob_tool,
           fixed = TRUE
         ) ~ "Hoy prevalence",
+        grepl(
+          "QUADAS-2",
+          rob_tool,
+          fixed = TRUE
+        ) ~ "QUADAS-2",
         TRUE ~ NA_character_
       )
     ) |>
@@ -782,6 +831,11 @@ import_and_finalize_author_workbook <- function(
           rob_tool,
           fixed = TRUE
         ) ~ "Hoy prevalence",
+        grepl(
+          "QUADAS-2",
+          rob_tool,
+          fixed = TRUE
+        ) ~ "QUADAS-2",
         TRUE ~ NA_character_
       ),
       judgement = purrr::map2_chr(
@@ -916,6 +970,14 @@ if (file.exists(author_workbook)) {
     )
   }
 
+  if (file.exists(quadas_final_file)) {
+
+    final_parts[[length(final_parts) + 1L]] <- standardize_final_csv(
+      quadas_final_file,
+      "QUADAS-2"
+    )
+  }
+
   if (length(final_parts) == 0L) {
     stop(
       paste0(
@@ -958,6 +1020,19 @@ if (nrow(prevalence_final_export) > 0L) {
   readr::write_csv(
     prevalence_final_export,
     prevalence_final_file,
+    na = ""
+  )
+}
+
+quadas_final_export <- final_data |>
+  dplyr::filter(
+    rob_tool == "QUADAS-2"
+  )
+
+if (nrow(quadas_final_export) > 0L) {
+  readr::write_csv(
+    quadas_final_export,
+    quadas_final_file,
     na = ""
   )
 }
@@ -1135,6 +1210,12 @@ prevalence_data <- validate_tool_domains(
   hoy_domains
 )
 
+quadas_data <- validate_tool_domains(
+  final_data,
+  "QUADAS-2",
+  quadas_domains
+)
+
 
 # ============================================================
 # 7. Add publication study labels
@@ -1210,6 +1291,18 @@ prevalence_palette <- c(
 prevalence_symbols <- c(
   "Low" = "+",
   "Moderate" = "!",
+  "High" = "×"
+)
+
+quadas_palette <- c(
+  "Low" = "#19B51E",
+  "Unclear" = "#F2E312",
+  "High" = "#D62728"
+)
+
+quadas_symbols <- c(
+  "Low" = "+",
+  "Unclear" = "?",
   "High" = "×"
 )
 
@@ -1817,6 +1910,86 @@ if (nrow(prevalence_data) > 0L) {
 
 
 # ============================================================
+# 14c. Generate diagnostic accuracy (QUADAS-2) figures
+# ============================================================
+
+quadas_outputs <- NULL
+
+if (nrow(quadas_data) > 0L) {
+
+  p_quadas_traffic <- make_traffic_plot(
+    final_data,
+    "QUADAS-2",
+    quadas_domains,
+    quadas_palette,
+    quadas_symbols
+  )
+
+  p_quadas_summary <- make_summary_plot(
+    final_data,
+    "QUADAS-2",
+    quadas_domains,
+    quadas_palette,
+    c(
+      "Low",
+      "Unclear",
+      "High"
+    )
+  )
+
+  p_quadas_key <- make_domain_key_plot(
+    quadas_domains
+  )
+
+  n_quadas <- dplyr::n_distinct(
+    quadas_data$screening_id
+  )
+
+  traffic_height <- max(
+    3.9,
+    2.0 + n_quadas * 0.42
+  )
+
+  quadas_combined <- (
+    p_quadas_traffic /
+      p_quadas_key /
+      p_quadas_summary
+  ) +
+    patchwork::plot_layout(
+      heights = c(
+        3.5,
+        2.0,
+        2.4
+      )
+    ) +
+    patchwork::plot_annotation(
+      tag_levels = "A"
+    )
+
+  quadas_outputs <- list(
+    combined = save_plot_pair(
+      quadas_combined,
+      "quadas2_rob_traffic_light_and_summary",
+      width = 9.2,
+      height = traffic_height + 4.6
+    ),
+    traffic = save_plot_pair(
+      p_quadas_traffic,
+      "quadas2_rob_traffic_light",
+      width = 9.0,
+      height = traffic_height
+    ),
+    summary = save_plot_pair(
+      p_quadas_summary,
+      "quadas2_rob_summary",
+      width = 9.2,
+      height = 5.0
+    )
+  )
+}
+
+
+# ============================================================
 # 15. Validation report
 # ============================================================
 
@@ -1848,6 +2021,14 @@ report_lines <- c(
       ]
     )
   ),
+  paste0(
+    "QUADAS-2 studies: ",
+    dplyr::n_distinct(
+      final_data$screening_id[
+        final_data$rob_tool == "QUADAS-2"
+      ]
+    )
+  ),
   "",
   "INPUT / FINALIZATION POLICY",
   "--------------------------------------------------",
@@ -1872,6 +2053,9 @@ report_lines <- c(
   ),
   normalize_slash(
     prevalence_final_file
+  ),
+  normalize_slash(
+    quadas_final_file
   ),
   "",
   "FIGURE OUTPUT DIRECTORY",
