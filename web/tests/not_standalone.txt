@@ -3,7 +3,8 @@
 # test or operator step that needs it.
 
 # Started or sourced by another test, with that test's state:
-ai_replay_server     replay server started by b2_ai_replay and b2_ai_replay_dta
+ai_replay_server     replay server started through ai_replay_start
+ai_replay_start      helper sourced by b2_ai_replay, b2_ai_replay_dta and c1_fixture
 foundation           sourced by smoke_app
 smoke_app            starts an app server that does not exit
 c1_reconciliation    sourced by c1_fixture
