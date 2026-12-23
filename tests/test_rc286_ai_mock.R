@@ -25,7 +25,10 @@ web_b2_design_response <- function(engine,group) {
       rationale="Design justified from abstract",evidence_excerpt=paste("Title",id))),
       model="mock-model",provider="openai",response_id="mock-response")
 }
-y<-web_b2_design_classify("unused","unused",x)
+# A job workspace holds the screening policy it was run with (and the checkpoints).
+job_root<-tempfile("rc286-job-");dir.create(file.path(job_root,"config"),recursive=TRUE)
+stopifnot(file.copy("config/agent_screening.yml",file.path(job_root,"config/agent_screening.yml")))
+y<-web_b2_design_classify("unused",job_root,x)
 stopifnot(identical(seen,c("A","D")),
     identical(saved_r1,y$tables$Reviewer_1),
     identical(saved_ai,y$tables$AI_Screening),
@@ -33,6 +36,6 @@ stopifnot(identical(seen,c("A","D")),
     identical(web_b2_study_design_validate(y,TRUE)$classes,c("NON_COMPARATIVE","COMPARATIVE")))
 # A repeat on the already-classified version must not call the provider.
 web_b2_design_response <- function(engine,group) stop("double-charged provider call")
-y2<-web_b2_design_classify("unused","unused",y)
+y2<-web_b2_design_classify("unused",job_root,y)
 stopifnot(identical(y2$tables$AI_Study_Design,y$tables$AI_Study_Design))
 cat("PASS: RC28.6 mock provider Include-only, version-provenance, no repeated calls\n")

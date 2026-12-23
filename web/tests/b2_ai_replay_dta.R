@@ -17,17 +17,7 @@ recordings<-if(live && !update)tempfile("ai-live-") else file.path(fixture,"reco
 if(update)unlink(recordings,recursive=TRUE)
 
 # ---- local AI stand-in ----------------------------------------------------
-port<-sample(20000:39999,1L);ready<-tempfile("replay-ready-")
-server_args<-c("--vanilla",normalizePath("web/tests/ai_replay_server.R"),mode,recordings,port,ready,
-  if(identical(mode,"record"))normalizePath(".env") else NULL)
-old_libs<-Sys.getenv("R_LIBS");Sys.setenv(R_LIBS=normalizePath("web/.library"))
-system2(Sys.getenv("SRMA_RSCRIPT",file.path(R.home("bin"),"Rscript")),shQuote(server_args),wait=FALSE,
-  stdout=file.path(tempdir(),"replay-server.log"),stderr=file.path(tempdir(),"replay-server.log"))
-Sys.setenv(R_LIBS=old_libs)
-for(i in 1:60){if(file.exists(ready))break;Sys.sleep(0.5)}
-stopifnot(file.exists(ready));server_pid<-as.integer(readLines(ready))
-on.exit(tools::pskill(server_pid),add=TRUE)
-Sys.setenv(SRMA_AI_REPLAY_URL=paste0("http://127.0.0.1:",port,"/v1"),OPENAI_API_KEY="replay-placeholder-not-a-key")
+source("web/tests/ai_replay_start.R");replay<-ai_replay_start(recordings,mode)
 
 # ---- synthetic review through search --------------------------------------
 reject<-function(expr){e<-tryCatch({force(expr);NULL},error=identity);stopifnot(inherits(e,"error"));invisible(e)}
@@ -232,4 +222,5 @@ if(live){u<-lapply(list.files(file.path(recordings,"responses"),full.names=TRUE)
 cat("PASS: DTA evidence stages with",if(live)"live" else "replayed","AI responses: AI screening, AI full-text eligibility,",
   "AI 2x2 extraction, PDF result discovery, DTA harmonisation, verification, R/26 2x2 tables, AI QUADAS-2\n")
 web_science_settings<-original_science
+replay$stop()
 DBI::dbDisconnect(con)

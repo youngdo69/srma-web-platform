@@ -133,7 +133,9 @@ web_c2_canonical <- function(request,config,paths,root,input_manifest) {
   if(production)web_c2_8g_progress_write(request$job_id,"CREATING_DOCX",
     "Citation coverage and numeric checks passed. Creating editable Word document")
   dest<-file.path(out,"manuscript.docx")
-  web_c2_render_word(rendered$text,engine,dest,publication_assets)
+  # Section-editing drafts carry their analysis tables and figures after the legends.
+  endmatter<-if(!production && !narrative)function(doc,e)web_c2_manual_endmatter(doc,x,root,out,engine,e) else NULL
+  web_c2_render_word(rendered$text,engine,dest,publication_assets,endmatter)
   if(production) {
     qc_doc<-web_c2_9cd_docx_integrity(dest,min_figures=1L,
       min_tables=2L)

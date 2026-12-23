@@ -1040,6 +1040,7 @@
 "Give a reason for leaving out the unselected rows.": "선택하지 않은 행을 뺀 사유를 적으세요.",
 "Give a reason for the certainty rating of:": "다음 확실성 평가의 사유를 적으세요:",
 "Give a reason for this network analysis decision.": "이 네트워크 분석 결정의 사유를 적으세요.",
+"Give the reason for this decision.": "이 결정의 사유를 적으세요.",
 "Give a significance level between 0 and 1.": "0과 1 사이의 유의수준을 입력하세요.",
 "Give arm names for exactly the selected rows.": "선택한 행에 대해서만 군 이름을 주세요.",
 "Give the reason for downgrading": "하향 사유를 적으세요:",

@@ -1,9 +1,16 @@
 # Actual Shiny dispatch -> canonical manual preparation -> review -> activation.
 source("web/tests/b1_ui.R")
+# No provider credential is configured for this test: an operator .env on this
+# computer must not be read (it would load a real key into this process).
+Sys.unsetenv(yaml::read_yaml("config/initialization_agent.yml")$initialization_agent$provider$api_key_env)
+web_provider_ready<-function(settings)FALSE
 con<-web_db(s)
-projects<-web_query(con,"SELECT * FROM projects WHERE canonical_id='synthetic-ui'")
+# A new review starts as a topic seed without a configuration (the AI setup job
+# writes it), so manual search concepts are entered for the review that has one.
+projects<-web_query(con,"SELECT * FROM projects WHERE canonical_id<>'synthetic-ui'")
+stopifnot(nrow(projects)==1L);canonical<-projects$canonical_id
 versions<-web_query(con,"SELECT id FROM project_versions WHERE project_id=?p ORDER BY version DESC",p=projects$id)
-terms<-list(project=list(id="synthetic-ui",title="Synthetic UI review",short_name="Synthetic"),
+terms<-list(project=list(id=canonical,title="Synthetic UI review",short_name="Synthetic"),
  search=list(concepts=lapply(c("population","intervention"),function(x)list(concept_id=x,label=x,role=x,required=TRUE,free_text_terms=list(x),
  abbreviations=list(),spelling_variants=list(),controlled_vocabulary=list(pubmed_mesh_candidates=list(),embase_emtree_candidates=list()))),
  combination=list(operator_between_concepts="AND",notes="Synthetic explicit UI test"),outcome_terms_policy="Human provided"),
@@ -15,16 +22,16 @@ shiny::testServer(web_app(s),{
  draft<-web_query(con,"SELECT version_id FROM version_origins WHERE project_id=?p AND kind='MANUAL_DRAFT'",p=projects$id)$version_id
  session$setInputs(version=draft,draft_job="");session$flushReact()
  session$setInputs(load_draft=1);session$flushReact()
- stopifnot(grepl("Proposed configuration",output$canonical_review$html),grepl("synthetic-ui",output$canonical_review$html))
+ stopifnot(grepl("Saved review configuration",output$canonical_review$html),grepl("Prepared search concepts",output$canonical_review$html),grepl(canonical,output$canonical_review$html,fixed=TRUE))
  session$setInputs(approve_canonical=FALSE,activation_rationale="Explicit synthetic human UI review",activate_canonical=1);session$flushReact()
  stopifnot(nrow(web_query(con,"SELECT version_id FROM version_origins WHERE project_id=?p AND kind='ACTIVATED'",p=projects$id))==0L)
  session$setInputs(approve_canonical=TRUE,activate_canonical=2);session$flushReact()
- if(!grepl("Approved canonical inputs saved",output$notice))print(output$notice)
- stopifnot(grepl("Approved canonical inputs saved",output$notice))
+ if(!grepl("approved plan was saved as a new version",output$notice))print(output$notice)
+ stopifnot(grepl("approved plan was saved as a new version",output$notice))
  active<-web_query(con,"SELECT version_id FROM version_origins WHERE project_id=?p AND kind='ACTIVATED'",p=projects$id)$version_id
  stopifnot(length(active)==1L,active!=draft)
  session$setInputs(version=active,generate_search=1);session$flushReact()
- stopifnot(grepl("provider credential",output$notice),nrow(web_query(con,"SELECT id FROM jobs"))==0L)
+ stopifnot(grepl("AI service key",output$notice),nrow(web_query(con,"SELECT id FROM jobs WHERE operation='generate_search'"))==0L)
 })
 DBI::dbDisconnect(con)
 cat("PASS: UI manual concept save, canonical review, explicit confirmation, new approved version, credential fail-closed dispatch\n")

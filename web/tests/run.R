@@ -14,7 +14,10 @@ reject <- function(expr, pattern = NULL) {
 }
 settings <- web_settings(data_root = tempfile("srma-tests-"))
 con <- web_db(settings)
-check("schema creation and migration idempotence", {web_migrate(con, settings); web_migrate(con, settings); stopifnot(length(DBI::dbListTables(con)) == 15L, all(c("version_origins","job_sources") %in% DBI::dbListTables(con)), identical(sort(DBI::dbGetQuery(con,"SELECT version FROM schema_migrations")$version),1:5))})
+check("schema creation and migration idempotence", {web_migrate(con, settings); first <- sort(DBI::dbListTables(con)); migrations <- sort(DBI::dbGetQuery(con,"SELECT version FROM schema_migrations")$version); web_migrate(con, settings)
+  # A second migration changes nothing; every migration is recorded once, in order (no fixed count: later releases add tables).
+  stopifnot(identical(sort(DBI::dbListTables(con)), first), all(c("projects","project_versions","jobs","gates","version_origins","job_sources") %in% first),
+    identical(sort(DBI::dbGetQuery(con,"SELECT version FROM schema_migrations")$version), migrations), identical(migrations, seq_along(migrations)), length(migrations) >= 5L)})
 web_local_identity(con)
 actor <- "local-researcher"
 fixture <- web_fixture(tempfile("input-"))
@@ -84,7 +87,7 @@ check("gate created after queue is checked at worker pickup", {
   gate2 <- web_require_gate(con,actor,v$project_id,v$version_id,"later_review","validate_search")
   web_worker_once(con,settings)
   stopifnot(web_query(con,"SELECT state FROM jobs WHERE id=?id",id=late)$state == "USER_ACTION_REQUIRED")
-  web_decide_gate(con,actor,v$project_id,gate2,"REJECTED")
+  web_decide_gate(con,actor,v$project_id,gate2,"REJECTED","Explicit synthetic rejection")
   reject(web_retry(con,settings,actor,v$project_id,late))
 })
 check("new input version does not inherit old gate decisions", {

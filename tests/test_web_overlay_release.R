@@ -23,7 +23,13 @@ for(p in setdiff(paths[-1L],"web/R/service.R"))writeLines(paste("new",p),file.pa
 file.copy("web/R/service.R",file.path(root,"web/R/service.R"),overwrite=TRUE)
 file.copy("web/R/adapter.R",file.path(root,"web/R/adapter.R"),overwrite=TRUE)
 file.copy("web/adapter/pdf_results.R",file.path(root,"web/adapter/pdf_results.R"),overwrite=TRUE)
-overlay_paths<-c(paths[-1L],"web/R/adapter.R","web/adapter/pdf_results.R")
+# The approved Web-only analysis and manuscript modules (not in the historical manifest).
+analysis<-c("web/ui/app.R","web/ui/synthesis_nav.R","web/R/narrative_analysis.R","web/R/narrative_source_review.R",
+  "web/ui/narrative_source_review.R","web/R/narrative_batch_review.R","web/ui/narrative_batch_review.R","web/R/narrative_pdf_numbers.R",
+  "web/R/manuscript.R","web/R/manuscript_render.R","web/R/manuscript_revision.R","web/R/statistical_methods.R",
+  "web/ui/manuscript.R","web/adapter/manuscript.R")
+for(p in analysis)writeLines(paste("synthetic",p),file.path(root,p))
+overlay_paths<-c(paths[-1L],"web/R/adapter.R","web/adapter/pdf_results.R",analysis)
 release<-list(schema_version="SRMA_WEB_DEV_OVERLAY_V1",release_label="RC28.19_PDF_DISCOVERY_SIMPLE_UI",base_manifest_sha256=basehash,files=setNames(as.list(vapply(overlay_paths,sha,character(1))),overlay_paths))
 overlaypath<-file.path(root,"web/docs/approved-web-overlay.json")
 jsonlite::write_json(release,overlaypath,auto_unbox=TRUE,pretty=TRUE)

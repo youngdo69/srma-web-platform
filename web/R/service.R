@@ -321,6 +321,9 @@ web_require_gate <- function(con, actor, project_id, version_id, gate_type, oper
 web_decide_gate <- function(con, actor, project_id, gate_id, decision, rationale = "") {
   project <- web_authorize(con, actor, project_id)
   web_assert(decision %in% c("APPROVED", "REJECTED"), "A human review decision is required.")
+  # Every human decision carries its reason, whichever screen records it.
+  web_assert(is.character(rationale) && length(rationale) == 1L && !is.na(rationale) && nzchar(trimws(rationale)),
+    "Give the reason for this decision.")
   gate<-web_query(con,"SELECT gate_type FROM gates WHERE id=?g AND project_id=?p",g=gate_id,p=project_id)
   if(nrow(gate)&&startsWith(gate$gate_type,"b2_"))web_assert(is.character(rationale)&&length(rationale)==1L&&!is.na(rationale)&&nzchar(trimws(rationale)),"Provide a rationale for this explicit evidence approval.")
   if(nrow(gate)&&gate$gate_type %in% c("analysis_plan","analysis_results")) {

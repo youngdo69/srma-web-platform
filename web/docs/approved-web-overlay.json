@@ -7,9 +7,9 @@
     "web/adapter/pdf_results.R": "a64bbe95dc76d56c9a2dee0b8f7b37ed9504892e8c52f600eca0944c9734e0c6",
     "web/R/evidence.R": "614b0144aa6d3599414152d2a9b3b993396be4f0b41156dd687e4baf27b082e5",
     "web/ui/evidence.R": "ae57c4f0797e1e446c248e05d23da4b57fab701547153287df5164f71f5c58fd",
-    "web/R/service.R": "90164c6f78c3b3e940a4b2ea2dee272afb5ac1e0cb740f7e067e9ed3f7c73b04",
+    "web/R/service.R": "80698b2e85eb324a9c73e71195171f18ca1b761fa842c88d5188c956a6dd20ec",
     "web/R/adapter.R": "1360ecc7323126f14b542b423e16ee90c2e13d1470cbdf52f4099bf1917a1d59",
-    "web/ui/app.R": "a7dc919611c1280dbc811a33099ec5334c5ccc3cfe809d88730bf1a3fcfeaa41",
+    "web/ui/app.R": "6ba4cffe59a99f180f9f13a334b70bb4dad27e768c9255598d16f9db244a5b2c",
     "web/ui/synthesis_nav.R": "799bebe3611462a9d3e1e70f8cc522d780fc0ce0ac1dd4fc0c34c6eb50b2a515",
     "web/R/narrative_analysis.R": "03265f0c7a422307223cd4ac1c6afa9316254644308e6195deb40d105acc3c6c",
     "web/R/narrative_source_review.R": "698db041412e45f5994dff8643be73d4362681b9784e6d91dbae35f7d8312b13",
@@ -18,11 +18,11 @@
     "web/ui/narrative_batch_review.R": "47c545bd3f78d5007d4e2a08d239d67d934e41a217bf2a81237eaac3fa835a64",
     "web/R/narrative_pdf_numbers.R": "4dcce8c5946759cf7bf9181d616a89e2e02177e9242d1c26e22071d5d1857d6e",
     "web/R/manuscript.R": "80979cd0fb279f77189843d9ea422799d0a69d53589b078114efaf6e2d208817",
-    "web/R/manuscript_render.R": "39559c95338bb4b45f78b322df75c607af67925a176aeea48e1497dbd4f02158",
-    "web/R/manuscript_revision.R": "e517e2d04ef8e6dc7ecde7361f0b635232bcc144723bc159bf19046b69be9327",
+    "web/R/manuscript_render.R": "8348fbd62457e670303a62d727bf6edb97ac95fef6e0cb59e493af213bce190f",
+    "web/R/manuscript_revision.R": "70f82ca29f7b41d6c183cb994f6878e5449e69b419f65a833df586458d1a42a9",
     "web/R/statistical_methods.R": "541790b57b73c0fcec3b7f2f529347444e12d07a81b8d56fed6bc2f2a5caedbc",
-    "web/adapter/manuscript.R": "b6c11c0801009e3d4c0fc3206e639cb68b0a73617d55f08a160df91d1968c41f",
-    "web/ui/manuscript.R": "1f5f8217fd79de49ad4205304eb81ee2a9975ab6d75d8bf01990125368aee9f4"
+    "web/adapter/manuscript.R": "a3811e3b6fb503ee228f2d252b2f818c020185ee0f1cc5962d6f8169ae9cabb3",
+    "web/ui/manuscript.R": "706f4b07c8b4427f96b37d952ee4d8cd9249c2678bd60be909099d87aecd4f20"
   },
   "patch_label": "RC28.25.9BCD.6_UNIVERSAL_SCIENTIFIC_QC",
   "description": "9BCD.6: policy-locked, source-bound Scientific QC with simple Final QC and clickable Results artifacts."

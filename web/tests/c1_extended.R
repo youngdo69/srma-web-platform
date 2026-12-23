@@ -80,7 +80,7 @@ shiny::testServer(function(input,output,session){
  output$notice<-shiny::renderText(notice())
 },{
  session$setInputs(project=primary$project_id,version=primary$version_id);session$flushReact();session$setInputs(analysis_load=1);session$flushReact()
- stopifnot(grepl("APPROVED",output$analysis_status),grepl("Pooled effect",output$analysis_results),grepl("Forest plot",output$analysis_forest$html))
+ stopifnot(grepl("approved",output$analysis_status,ignore.case=TRUE),grepl("Pooled effect",output$analysis_results),grepl("Forest plot",output$analysis_forest$html))
  session$setInputs(version=ready$version_id);session$flushReact();session$setInputs(analysis_catalog=1);session$flushReact();session$setInputs(analysis_group=spec$group);session$flushReact()
  session$setInputs(analysis_rows=unlist(spec$row_ids),analysis_role="PRIMARY",analysis_parent="",analysis_outcome=spec$outcome,analysis_definition=spec$definition,analysis_timepoint=spec$timepoint,analysis_design=spec$design,analysis_population=spec$population,analysis_basis="RAW",analysis_methods_confirm=FALSE,analysis_exclusion_reason="",analysis_rationale=spec$rationale,analysis_diagnostics="no",analysis_exploratory="no",analysis_moderators="",analysis_save=1);session$flushReact()
  stopifnot(grepl("Confirm the methods",output$notice))
@@ -91,7 +91,10 @@ shiny::testServer(function(input,output,session){
 cat("PASS: Shiny canonical result/forest display and explicit-method plan save through authenticated requests\n")
 # Production guard remains hard; only this test process has a local seam.
 web_science_settings<-original_science
-if(!isTRUE(canonical_acceptance)){reject(web_science_settings(s));web_science_settings<-function(settings,verify=TRUE)settings}else web_science_settings(s)
+# The real check runs again and refuses a missing scientific runtime (the configured one may pass).
+old_sci<-Sys.getenv("SRMA_SCIENTIFIC_RSCRIPT");Sys.setenv(SRMA_SCIENTIFIC_RSCRIPT=file.path(tempdir(),"no-such-Rscript.exe"))
+reject(web_science_settings(s));Sys.setenv(SRMA_SCIENTIFIC_RSCRIPT=old_sci)
+if(!isTRUE(canonical_acceptance))web_science_settings<-function(settings,verify=TRUE)original_science(settings,verify=FALSE) else web_science_settings(s)
 if(identical(Sys.getenv("C2_TEST"),"1"))source("web/tests/c2_reconciliation.R")
 # Upstream revision invalidates current use of every old analysis; historical approvals unchanged.
 up<-web_b2_context(con,s,actor,ready$project_id,ready$version_id)$packet

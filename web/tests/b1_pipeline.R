@@ -18,7 +18,7 @@ review<-web_initialization_review(con,s,"local-researcher",draft$project_id,draf
 stopifnot(!length(review$decisions),identical(yaml::yaml.load(review$terms)$search,yaml::yaml.load(yaml::as.yaml(terms))$search))
 bad<-terms;bad$project$id<-"other";reject(manual(yaml::as.yaml(bad)))
 bad<-terms;bad$search$concepts<-list();reject(manual(yaml::as.yaml(bad)))
-activate<-function(ver=draft,choices=list(),approved=TRUE)web_activate_draft(con,s,"local-researcher",ver$project_id,ver$version_id,choices,"Explicit synthetic reviewer decision",approved)
+activate<-function(ver=draft,choices=list(),approved=TRUE)web_activate_draft(con,s,"local-researcher",ver$project_id,ver$version_id,choices,approved)
 reject(activate(approved=FALSE));approved<-activate();stopifnot(identical(activate(),approved))
 stopifnot(all(web_query(con,"SELECT status FROM gates WHERE version_id=?v AND gate_type='configuration_human_review'",v=approved$version_id)$status=="APPROVED"),
  all(web_query(con,"SELECT status FROM gates WHERE version_id=?v AND gate_type='protocol_registration'",v=approved$version_id)$status=="PENDING"),
@@ -40,9 +40,13 @@ stopifnot(web_edit_configuration(con,s,"local-researcher",patched$project_id,pat
 cat("PASS: unresolved canonical decisions block activation; actual selected patch applied and verified\n")
 provider<-yaml::read_yaml("config/initialization_agent.yml")$initialization_agent$provider$api_key_env
 old<-Sys.getenv(provider,unset=NA_character_);Sys.unsetenv(provider)
+# No credential configured: an operator .env on this computer must not be read
+# (it would load a real key into this process), so the readiness check reports none.
+provider_ready<-web_provider_ready;web_provider_ready<-function(settings)FALSE
 for(op in web_pipeline_operations()) {
  e<-reject(web_submit(con,s,"local-researcher",approved$project_id,approved$version_id,op));stopifnot(e$code=="USER_ACTION_REQUIRED")
 }
+web_provider_ready<-provider_ready
 initial<-web_engine_call(s,list(action="initialize_project",project_dir=r,project_id=decided$project_id))
 stopifnot(initial$status=="USER_ACTION_REQUIRED",!length(initial$artifacts),nrow(web_query(con,"SELECT id FROM jobs"))==0L)
 # Sentinel is deliberately synthetic, never a real credential.
@@ -110,7 +114,9 @@ import1<-web_upload_database(con,s,"local-researcher",approved$project_id,approv
 import2<-web_upload_database(con,s,"local-researcher",import1$project_id,import1$version_id,"central",upload,upload_root)
 snapshot<-web_version_root(con,s,"local-researcher",import2$project_id,import2$version_id)
 stopifnot(snapshot$manifest[["data/raw/pubmed/pubmed.xml"]]==rawhash,snapshot$manifest[["search_strategies/pubmed_search.txt"]]==searchhash,
- all(web_query(con,"SELECT status FROM gates WHERE version_id=?v",v=import2$version_id)$status=="PENDING"),
+ # Minimal Human Decisions: the unchanged configuration review is carried forward; protocol registration stays pending.
+ identical(sort(unique(web_query(con,"SELECT gate_type||':'||status AS g FROM gates WHERE version_id=?v",v=import2$version_id)$g)),
+   c("configuration_human_review:APPROVED","protocol_registration:PENDING")),
  yaml::read_yaml(file.path(snapshot$root,"config/generated/web_import_provenance.yml"))$source_version==approved$version_id)
 stopifnot(!"data/raw/pubmed/pubmed.xml" %in% names(web_version_root(con,s,"local-researcher",approved$project_id,approved$version_id)$manifest))
 cat("PASS: explicitly selected search/raw contract outputs and two uploads form new immutable input versions with provenance and pending gates; approved source snapshot unchanged\n")

@@ -1,0 +1,8 @@
+{
+  "key": "2a12232d5ceff2ed06b5cc371874c61df344fe0f122c770b27db4c586f7e9ce7",
+  "schema": "structured_output",
+  "model": "gpt-6-luna",
+  "origin": "Written by author_responses.R; not a recorded model answer",
+  "status": 200,
+  "body": "{\"id\":\"resp_synthetic_2a12232d5ceff2ed06b5cc37\",\"object\":\"response\",\"status\":\"completed\",\"model\":\"gpt-6-luna\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"text\":\"{\\\"screening_id\\\":\\\"SCR_000002\\\",\\\"decision\\\":\\\"Include\\\",\\\"exclusion_reason_code\\\":\\\"\\\",\\\"exclusion_reason\\\":\\\"\\\",\\\"confidence\\\":\\\"High\\\",\\\"rationale\\\":\\\"Synthetic test answer: the record is an explicitly synthetic eligibility fixture.\\\"}\"}]}],\"usage\":{\"input_tokens\":0,\"output_tokens\":0,\"total_tokens\":0}}"
+}

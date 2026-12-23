@@ -219,7 +219,7 @@ if("--word" %in% args) {
     production(list(state="QUEUED",project_id="p",version_id="draft",job_id="job",operation="generate_manuscript_docx"))
     session$elapse(4000L)
     stopifnot(identical(production()$state,"COMPLETE"),identical(download_source()$artifact_id,"new-word"),
-      identical(download_source()$version_id,"new"),grepl("review DOCX",output$manuscript_production_download$html,fixed=TRUE))
+      identical(download_source()$version_id,"new"),grepl("Download Word file",output$manuscript_production_download$html,fixed=TRUE))
   })
   cat("Revision scope, SQLite version and audit, same-screen download, rule reuse and fail-closed R/40 PASS\n")
 }

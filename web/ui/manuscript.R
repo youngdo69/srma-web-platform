@@ -362,7 +362,10 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
    if(!is.null(d)) {
      current<-identical(as.character(input$version),as.character(d$version_id))
      kind<-if(isTRUE(d$approved))"approved Word file" else "Word file"
-     text<-if(current || !nzchar(as.character(d$label)))paste("Download",kind) else paste("Download",d$label,kind)
+     # A download source without a label (older record) names only the kind.
+     label<-as.character(unlist(d$label))[1L]
+     if(length(label)!=1L || is.na(label))label<-""
+     text<-if(current || !nzchar(label))paste("Download",kind) else paste("Download",label,kind)
      return(shiny::downloadButton("manuscript_download",text))
    }
    shiny::tags$button(type="button",class="btn btn-default",disabled="disabled",
