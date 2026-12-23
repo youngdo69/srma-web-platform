@@ -20,7 +20,9 @@ reject(web_request(con,token,"projects",list(user_id="other-user")))
 reject(web_request(con,token,"database_info",list(project_id=v$project_id,version_id=v$version_id,private=TRUE),settings=s))
 cat("PASS: session-scoped workspace, project, job and artifact isolation; actor tampering\n")
 owner_token <- token
-shiny::testServer(web_app(s), {
+# Build the app without the automatic local sign-in (it disables sign-out), so the real session end is tested.
+app <- local({ Sys.setenv(SRMA_WEB_TEST_IDP = "0"); on.exit(Sys.setenv(SRMA_WEB_TEST_IDP = "1")); web_app(s) })
+shiny::testServer(app, {
  session$setInputs(credential=owner_token,login=1);session$flushReact()
  session$setInputs(csrf="wrong",project=v$project_id,version=v$version_id,run=1);session$flushReact()
  stopifnot(grepl("Refresh this page",output$notice),!grepl("/workspace|diagnostic_locator|R/12",output$notice))
@@ -36,6 +38,6 @@ root<-web_bind_upload_root(ss,s)
 ctx<-ss$.__enclos_env__$private$fileUploadContext
 id<-ctx$createUploadOperation(list(list(name="test.ris",size=4,type="application/octet-stream")))
 op<-ctx$getUploadOperation(id);op$fileBegin();op$fileChunk(charToRaw("test"));op$fileEnd();u<-op$finish()
-stopifnot(startsWith(normalizePath(u$datapath),paste0(normalizePath(root),"/")),file.info(u$datapath)$size==4L)
+stopifnot(startsWith(normalizePath(u$datapath,winslash="/"),paste0(normalizePath(root,winslash="/"),"/")),file.info(u$datapath)$size==4L)
 cat("PASS: actual Shiny upload context writes exclusively inside session-owned root\n")
 DBI::dbDisconnect(con)

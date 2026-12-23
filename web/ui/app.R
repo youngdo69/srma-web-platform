@@ -3957,7 +3957,15 @@ web_app <- function(settings) {
         if (nrow(jobs) && "created_at" %in% names(jobs)) jobs <- jobs[order(jobs$created_at, decreasing = TRUE), , drop = FALSE]
         if (nrow(jobs)) job_id <- as.character(jobs$id[[1]])
       }
+      # Search concepts the researcher entered (a manual draft version) have no
+      # preparation job; the draft is read from the version itself.
+      manual <- FALSE
       if (!nzchar(job_id)) {
+        x <- safe(request("view", list(project_id = input$project)))
+        row <- if (is.list(x) && is.data.frame(x$versions)) x$versions[x$versions$id == input$version, , drop = FALSE] else data.frame()
+        manual <- nrow(row) == 1L && "origin_kind" %in% names(row) && identical(as.character(row$origin_kind[[1L]]), "MANUAL_DRAFT")
+      }
+      if (!nzchar(job_id) && !manual) {
         notice("No draft yet. Use ‘Prepare search concepts’ first.")
         return()
       }
