@@ -87,7 +87,7 @@ check("gate created after queue is checked at worker pickup", {
   gate2 <- web_require_gate(con,actor,v$project_id,v$version_id,"later_review","validate_search")
   web_worker_once(con,settings)
   stopifnot(web_query(con,"SELECT state FROM jobs WHERE id=?id",id=late)$state == "USER_ACTION_REQUIRED")
-  web_decide_gate(con,actor,v$project_id,gate2,"REJECTED")
+  web_decide_gate(con,actor,v$project_id,gate2,"REJECTED","Explicit synthetic rejection")
   reject(web_retry(con,settings,actor,v$project_id,late))
 })
 check("new input version does not inherit old gate decisions", {

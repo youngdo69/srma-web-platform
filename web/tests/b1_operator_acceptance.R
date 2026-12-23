@@ -38,7 +38,7 @@ if(a[1]=="prepare") {
    is.character(approval$protocol_reference)&&nzchar(trimws(approval$protocol_reference)),
    "A real explicit human decision and truthful protocol/test reference are required; do not fabricate registration.")
  v<-web_activate_draft(con,s,"local-researcher",state$version$project_id,state$version$version_id,
-   approval$selections,approval$rationale,approval$human_approved,state$initialization_job)
+   approval$selections,approval$human_approved,job_id=state$initialization_job)
  gates<-web_query(con,"SELECT id FROM gates WHERE project_id=?p AND version_id=?v AND gate_type='protocol_registration' AND status='PENDING'",p=v$project_id,v=v$version_id)
  for(g in gates$id)web_decide_gate(con,"local-researcher",v$project_id,g,"APPROVED",approval$protocol_reference)
  generated<-run(v,"generate_search","b1-acceptance-search")
