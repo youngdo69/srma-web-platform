@@ -1,0 +1,33 @@
+# Test scripts that are not run on their own by "Test-SRMA-NMA.ps1 -All".
+# Each line: <script name> <reason>. A script listed here is still run by the
+# test or operator step that needs it.
+
+# Started or sourced by another test, with that test's state:
+ai_replay_server     replay server started by b2_ai_replay and b2_ai_replay_dta
+foundation           sourced by smoke_app
+smoke_app            starts an app server that does not exit
+c1_reconciliation    sourced by c1_fixture
+c1_extended          sourced by c1_reconciliation
+c2_reconciliation    sourced by c1_extended
+c2_ui                sourced by c2_reconciliation
+c3_invalidation      sourced by c2_reconciliation
+c3_reconciliation    sourced by c2_reconciliation
+c3_ui                sourced by c3_reconciliation
+c3_fixture_labels    sourced by c1_fixture (C3_VALID_FIXTURE=1)
+qc_researcher_review_rc1  sourced by qc_researcher_review
+b2_reconciliation    needs the state of a completed B2 evidence run
+
+# Need command-line arguments or saved state from an earlier run:
+b1_operator_acceptance  operator step: prepare <project-dir> | complete <review.json>
+b2_operator_acceptance  operator step with arguments
+c1_operator_acceptance  operator step with arguments
+c2_operator_acceptance  operator step with arguments
+c3_operator_acceptance  operator step with arguments
+scientific_docx      needs the canonical R, library and output arguments
+vertical             needs an action argument
+c2_resume            needs C1_TEST_LIBRARY and C2_FIXTURE_STATE from a saved fixture
+c3_resume            needs a saved fixture state
+c3_durability        needs C3_SAVED_STATE from a completed QC run
+
+# Need a service that is not part of the local setup:
+postgres             needs a PostgreSQL server (srma_web@localhost:5432)
