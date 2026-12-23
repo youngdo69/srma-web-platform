@@ -6,6 +6,7 @@ for(module in c("core","evidence","manuscript","manuscript_render","manuscript_r
 source("web/qc/runtime.R",encoding="UTF-8")
 if("--web" %in% commandArgs(TRUE)) local({
   .libPaths(c(file.path(engine,"web/.library"),.libPaths()))
+  source("web/ui/components.R",encoding="UTF-8")
   source("web/ui/manuscript.R",encoding="UTF-8")
   ready<-FALSE;approved<-FALSE;last<-list()
   view<-list(versions=data.frame(id=c("original","approved"),version=1:2),jobs=data.frame())

@@ -497,7 +497,9 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
    validation_finished(list(key=key,ready=content_ready,execution=latest_check,
      required=isTRUE(status$integration$standalone_required)))
    open<-Filter(function(r)r$result %in% c("FAIL","NOT_ASSESSED"),checks)
-   shiny::tagList(shiny::p(if(content_ready)
+   shiny::tagList(
+     if(isTRUE(latest_check %in% c("QUEUED","RUNNING")))srma_running_note("Checking the manuscript."),
+     shiny::p(if(content_ready)
      "Required content checks passed." else
      "Review copy. Submission is blocked until the required checks pass."),
      if(length(rules))shiny::p(paste(failed,"failed;",pending,"pending.")),
