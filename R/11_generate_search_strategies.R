@@ -215,6 +215,63 @@ format_central_mesh <- function(term) {
   term
 }
 
+# Web of Science Core Collection and Scopus (2026-12-24) have no MeSH or
+# Emtree. Each concept becomes one free-text block searched in the topic
+# fields: TS=( ... ) in Web of Science Advanced Search (title, abstract,
+# author keywords, Keywords Plus) and TITLE-ABS-KEY( ... ) in Scopus
+# Advanced Search. A concept without free text falls back to the words of
+# its controlled-vocabulary headings (subheading qualifiers removed), so no
+# concept is silently dropped from the AND.
+format_topic_free_text <- function(term) {
+  term <- trimws(term)
+
+  if (!nzchar(term)) return("")
+
+  if (is_plain_search_word(term)) {
+    term
+  } else {
+    quote_term(term)
+  }
+}
+
+topic_terms_for_concept <- function(concept) {
+  terms <- remove_empty(concept$free_text_terms)
+
+  if (length(terms) == 0L) {
+    headings <- remove_empty(
+      c(
+        concept$pubmed_mesh,
+        concept$embase_emtree
+      )
+    )
+
+    terms <- remove_empty(
+      sub("/.*$", "", headings)
+    )
+  }
+
+  terms[!duplicated(tolower(terms))]
+}
+
+build_topic_block <- function(concept, opener) {
+  terms <- remove_empty(
+    vapply(
+      topic_terms_for_concept(concept),
+      format_topic_free_text,
+      character(1)
+    )
+  )
+
+  if (length(terms) == 0L) return("")
+
+  paste0(
+    opener,
+    "\n  ",
+    paste(terms, collapse = "\n  OR "),
+    "\n)"
+  )
+}
+
 build_central_guided_plan <- function(concepts) {
   lines <- c(
     "CENTRAL GUIDED SEARCH PLAN",
@@ -616,6 +673,27 @@ build_database_searches <- function(concepts) {
 
   central_query <- build_central_guided_plan(included)
 
+  wos_blocks <- vapply(
+    included,
+    build_topic_block,
+    character(1),
+    opener = "TS=("
+  )
+
+  scopus_blocks <- vapply(
+    included,
+    build_topic_block,
+    character(1),
+    opener = "TITLE-ABS-KEY("
+  )
+
+  if (!all(nzchar(wos_blocks)) || !all(nzchar(scopus_blocks))) {
+    stop(
+      "A primary concept has no terms usable in Web of Science or Scopus.",
+      call. = FALSE
+    )
+  }
+
   # CENTRAL generation guard: PubMed/Embase slash-qualified syntax must
   # never reach the guided plan.
   if (grepl("/", central_query, fixed = TRUE)) {
@@ -629,6 +707,8 @@ build_database_searches <- function(concepts) {
     pubmed = paste(pubmed_blocks[nzchar(pubmed_blocks)], collapse = "\nAND\n"),
     embase = paste(embase_blocks[nzchar(embase_blocks)], collapse = "\nAND\n"),
     central = central_query,
+    wos = paste(wos_blocks, collapse = "\nAND\n"),
+    scopus = paste(scopus_blocks, collapse = "\nAND\n"),
     concepts = included
   )
 }
@@ -2428,6 +2508,16 @@ write_query_file(
   paths$central_search
 )
 
+write_query_file(
+  final_strategy$wos,
+  paths$wos_search
+)
+
+write_query_file(
+  final_strategy$scopus,
+  paths$scopus_search
+)
+
 supplementary_paths <- list()
 
 if (!is.null(supplementary)) {
@@ -2443,6 +2533,14 @@ if (!is.null(supplementary)) {
     central = file.path(
       paths$search_strategies_directory,
       "central_search_supplementary.txt"
+    ),
+    wos = file.path(
+      paths$search_strategies_directory,
+      "wos_search_supplementary.txt"
+    ),
+    scopus = file.path(
+      paths$search_strategies_directory,
+      "scopus_search_supplementary.txt"
     )
   )
 
@@ -2457,6 +2555,14 @@ if (!is.null(supplementary)) {
   write_query_file(
     supplementary$central,
     supplementary_paths$central
+  )
+  write_query_file(
+    supplementary$wos,
+    supplementary_paths$wos
+  )
+  write_query_file(
+    supplementary$scopus,
+    supplementary_paths$scopus
   )
 }
 

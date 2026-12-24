@@ -94,12 +94,14 @@ ELIGIBILITY RULES
 DATABASE AND SEARCH RULES
 
 32. Set `search.terms_file` exactly to `"config/search_terms.yml"`.
-33. Include PubMed, Embase, and CENTRAL database objects.
-34. Enable a database only when appropriate for the review, but ensure at least one database is enabled.
+33. Include PubMed, Embase, CENTRAL, Web of Science (`wos`) and Scopus (`scopus`) database objects.
+34. Enable a database only when appropriate for the review, but ensure at least one database is enabled. Enable every database the seed names explicitly.
 35. Use these canonical display names:
    - PubMed: `"PubMed/MEDLINE"`
    - Embase: `"Embase"`
    - CENTRAL: `"Cochrane CENTRAL"`
+   - Web of Science: `"Web of Science Core Collection"`
+   - Scopus: `"Scopus"`
 36. Set `search.search_start_date` to `"inception"` unless the seed specifies a justified start date.
 37. Use an empty string for an unspecified end date.
 38. Put citation chasing, registries, and other supplementary sources under `search.additional_sources`.

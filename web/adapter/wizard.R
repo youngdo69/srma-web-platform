@@ -33,8 +33,11 @@ web_write_configuration <- function(engine_root, root, values, previous = NULL) 
   config$project$output_prefix <- id
   config$project$version <- "1"
   config$project$status <- "draft_requires_human_review"
-  config$search$databases <- setNames(lapply(c("pubmed", "embase", "central"), function(db)
-    list(enabled = db %in% unlist(values$databases), display_name = db)), c("pubmed", "embase", "central"))
+  # Display names follow the canonical initialization prompt (2026-12-24).
+  database_names <- c(pubmed = "PubMed/MEDLINE", embase = "Embase", central = "Cochrane CENTRAL",
+    wos = "Web of Science Core Collection", scopus = "Scopus")
+  config$search$databases <- setNames(lapply(names(database_names), function(db)
+    list(enabled = db %in% unlist(values$databases), display_name = database_names[[db]])), names(database_names))
   config$screening$decisions <- c("Include", "Exclude", "Unclear")
   if (is.null(config$screening$exclusion_reasons))
     config$screening$exclusion_reasons <- list(list(code = "E01", label = values$exclusion_reason))

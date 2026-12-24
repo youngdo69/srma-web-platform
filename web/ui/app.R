@@ -2419,7 +2419,7 @@ web_app <- function(settings) {
           record_summary_item("Comparator", value_text(cfg$research_question$comparator), TRUE),
           record_summary_item("Primary outcomes", value_text(cfg$research_question$outcomes$primary), TRUE),
           record_summary_item("Study designs", value_text(cfg$eligibility$study_designs$include), TRUE),
-          record_summary_item("Databases", paste(names(Filter(function(z) if (is.list(z)) isTRUE(z$enabled) else isTRUE(z), cfg$search$databases)), collapse = ", "), TRUE)
+          record_summary_item("Databases", paste(srma_database_labels(cfg$search$databases, names(Filter(function(z) if (is.list(z)) isTRUE(z$enabled) else isTRUE(z), cfg$search$databases))), collapse = ", "), TRUE)
         )
       )
 
@@ -3344,7 +3344,8 @@ web_app <- function(settings) {
               class = "srma-form-full",
               shiny::checkboxGroupInput(
                 "databases", srma_required_label("Databases"),
-                choices = c("PubMed" = "pubmed", "Embase" = "embase", "CENTRAL" = "central"),
+                choices = c("PubMed" = "pubmed", "Embase" = "embase", "CENTRAL" = "central",
+                  "Web of Science" = "wos", "Scopus" = "scopus"),
                 selected = wizard_values$databases,
                 inline = TRUE
               ),
@@ -3366,7 +3367,7 @@ web_app <- function(settings) {
           )
         ),
         `5` = {
-          db_labels <- c(pubmed = "PubMed", embase = "Embase", central = "CENTRAL")
+          db_labels <- c(pubmed = "PubMed", embase = "Embase", central = "CENTRAL", wos = "Web of Science", scopus = "Scopus")
           selected_db <- unname(db_labels[wizard_values$databases])
           selected_db <- selected_db[!is.na(selected_db)]
           date_range <- if (isTRUE(wizard_values$inception)) {
@@ -4201,7 +4202,7 @@ web_app <- function(settings) {
         shiny::checkboxGroupInput(
           "plan_edit_databases",
           label,
-          choices = setNames(available, available),
+          choices = setNames(available, srma_database_labels(r$configuration$search$databases, available)),
           selected = as.character(current)
         )
       } else if (identical(key, "search_period")) {
@@ -4610,7 +4611,7 @@ web_app <- function(settings) {
       } else if (!pubmed_ready) {
         "Next: retrieve the quality-approved PubMed query. PubMed records will be collected automatically."
       } else if (!manual_ready) {
-        "Next: run the displayed Embase/CENTRAL strategies in those databases, export all results as RIS, and save each export here."
+        "Next: run each displayed manual-database strategy (such as Embase, CENTRAL, Web of Science or Scopus) in that database, export all results as RIS, and save each export here."
       } else if (!preflight_ready) {
         "Next: all enabled database inputs are present. Run Check database inputs."
       } else {
@@ -4716,7 +4717,7 @@ web_app <- function(settings) {
       safe(request("database_status", list(project_id = input$project, version_id = input$version)))
     })
     output$strategy_download <- shiny::downloadHandler(
-      filename = function() paste0(if (input$strategy_database %in% c("pubmed", "embase", "central")) input$strategy_database else "database", "_search.txt"),
+      filename = function() paste0(if (input$strategy_database %in% c("pubmed", "embase", "central", "wos", "scopus")) input$strategy_database else "database", "_search.txt"),
       content = function(file) {
         if (is.null(safe(request("download_strategy", list(project_id = input$project, version_id = input$version,
           database = input$strategy_database, destination = file))))) stop("This download is unavailable.", call. = FALSE)

@@ -777,6 +777,36 @@ get_enabled_databases <- function(
     )
   }
 
+  if (
+    any(
+      grepl(
+        "web of science|^wos$",
+        normalized
+      )
+    )
+  ) {
+
+    database_names <- c(
+      database_names,
+      "wos"
+    )
+  }
+
+  if (
+    any(
+      grepl(
+        "scopus",
+        normalized
+      )
+    )
+  ) {
+
+    database_names <- c(
+      database_names,
+      "scopus"
+    )
+  }
+
   unique(
     database_names
   )

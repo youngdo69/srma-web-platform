@@ -461,6 +461,18 @@ build_project_paths <- function(
     "central_search.txt"
   )
 
+  # Web of Science Core Collection and Scopus (2026-12-24). Their strategy
+  # files are always written beside the others.
+  paths$wos_search <- file.path(
+    paths$search_strategies_directory,
+    "wos_search.txt"
+  )
+
+  paths$scopus_search <- file.path(
+    paths$search_strategies_directory,
+    "scopus_search.txt"
+  )
+
   paths$search_strategy_summary <- file.path(
     paths$search_strategies_directory,
     "search_strategy_summary.csv"
@@ -507,6 +519,35 @@ build_project_paths <- function(
     config$naming$central_basename,
     "ris"
   )
+
+  # Web of Science and Scopus exports need no configuration keys, so
+  # existing project configurations stay valid. Optional
+  # paths.<db>_directory and naming.<db>_basename override the defaults.
+  for (optional_db in c("wos", "scopus")) {
+
+    optional_directory <- config$paths[[paste0(optional_db, "_directory")]]
+
+    if (!is_nonempty_character(optional_directory)) {
+      optional_directory <- file.path(
+        paths$raw_search_directory,
+        optional_db
+      )
+    }
+
+    optional_basename <- config$naming[[paste0(optional_db, "_basename")]]
+
+    if (!is_nonempty_character(optional_basename)) {
+      optional_basename <- paste0(optional_db, "_records")
+    }
+
+    paths[[paste0(optional_db, "_directory")]] <- optional_directory
+
+    paths[[paste0(optional_db, "_ris")]] <- file_path_with_extension(
+      optional_directory,
+      optional_basename,
+      "ris"
+    )
+  }
 
 
   # ----------------------------------------------------------
@@ -608,10 +649,26 @@ build_project_paths <- function(
       use.names = FALSE
     )
 
+    # Directories of optional databases exist only when they are enabled.
+    enabled_optional_databases <- if (
+      exists("get_enabled_databases", mode = "function")
+    ) {
+      intersect(
+        c("wos", "scopus"),
+        get_enabled_databases(config, validate = FALSE)
+      )
+    } else {
+      character(0)
+    }
+
     ensure_directories(
       c(
         required_directories,
-        optional_directories
+        optional_directories,
+        unlist(
+          paths[paste0(enabled_optional_databases, "_directory")],
+          use.names = FALSE
+        )
       )
     )
   }
@@ -750,6 +807,23 @@ validate_merge_inputs <- function(
   }
 
 
+  for (optional_db in c("wos", "scopus")) {
+
+    optional_ris <- paths[[paste0(optional_db, "_ris")]]
+
+    if (
+      optional_db %in% enabled_databases &&
+      !file.exists(optional_ris)
+    ) {
+
+      missing_files <- c(
+        missing_files,
+        optional_ris
+      )
+    }
+  }
+
+
   if (length(missing_files) > 0L) {
 
     stop(
@@ -804,7 +878,9 @@ print_project_paths <- function(paths) {
       "pubmed_csv",
       "pubmed_xml",
       "embase_ris",
-      "central_ris"
+      "central_ris",
+      "wos_ris",
+      "scopus_ris"
     ),
 
     "MERGE AND DEDUPLICATION OUTPUTS" = c(

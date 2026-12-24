@@ -12,7 +12,7 @@ web_saved_sha_state <- new.env(parent = emptyenv()); web_saved_sha_state$loaded 
 web_saved_sha_load <- function(cache_file) {
   if (is.null(cache_file) || isTRUE(web_saved_sha_state$loaded[[cache_file]])) return(invisible(FALSE))
   web_saved_sha_state$loaded[[cache_file]] <- TRUE
-  saved <- tryCatch(readRDS(cache_file), error = function(e) NULL)
+  saved <- if (file.exists(cache_file)) tryCatch(suppressWarnings(readRDS(cache_file)), error = function(e) NULL)
   ok <- is.list(saved) && length(saved) <= 20000L && !is.null(names(saved))
   root <- paste0(normalizePath(dirname(dirname(cache_file)), winslash = "/", mustWork = FALSE), "/")
   if (ok) for (k in Filter(function(k) startsWith(k, root), names(saved))) {
@@ -90,7 +90,7 @@ web_save_configuration <- function(con, settings, actor, workspace_id, values, p
   for (key in required) web_assert(length(values[[key]]) > 0L && all(nzchar(trimws(unlist(values[[key]])))), "Complete the required review fields.")
   web_assert(all(nchar(unlist(values)) <= 10000L) && sum(nchar(unlist(values))) <= 100000L, "Review metadata is too large.")
   web_assert(values$research_question.framework %in% c("PICO", "PICOS"), "Choose PICO or PICOS.")
-  web_assert(length(values$databases) > 0L && all(unlist(values$databases) %in% c("pubmed", "embase", "central")), "Choose at least one supported database.")
+  web_assert(length(values$databases) > 0L && all(unlist(values$databases) %in% c("pubmed", "embase", "central", "wos", "scopus")), "Choose at least one supported database.")
   for (key in c("search.search_start_date", "search.search_end_date")) {
     date <- values[[key]]
     web_assert(is.character(date) && length(date) == 1L && (date == "" || (!is.na(suppressWarnings(as.Date(date, "%Y-%m-%d"))) && format(as.Date(date), "%Y-%m-%d") == date)), "Use a valid search date or choose inception.")
