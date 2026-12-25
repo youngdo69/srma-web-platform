@@ -26,6 +26,10 @@ The generated `project_config` will be activated as `config/project_config.yml` 
 
 Therefore, do not invent a replacement project-config structure.
 
+OUTPUT LANGUAGE
+
+Write every generated text value in English, whatever language the seed is written in: the research question, PICO elements, eligibility statements, search terms, subject headings, human-decision text and the initialization report. Translate non-English seed content faithfully into standard English biomedical terminology; do not leave non-English words in any field.
+
 The generated `project_config` must use the canonical top-level sections and field names defined by the supplied JSON schema, including:
 
 - `schema_version`
