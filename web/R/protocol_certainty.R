@@ -204,12 +204,22 @@ web_pc_evidence_version <- function(con, project_id, version_id) {
     p = project_id, v = version_id)
   if (nrow(a) && !is.na(a$evidence_version_id[1]) && nzchar(a$evidence_version_id[1])) a$evidence_version_id[1] else version_id
 }
+# A prognostic factor review: the approved plan frames the question as a
+# prognostic factor review or names QUIPS. GRADE for prognostic factors
+# (Foroutan et al., J Clin Epidemiol 2020) starts observational cohorts at High.
+web_pc_prognostic_review <- function(cfg) {
+  if (!is.list(cfg)) return(FALSE)
+  text <- function(x) paste(as.character(unlist(x, use.names = FALSE)), collapse = " ")
+  grepl("prognostic factor", text(cfg$research_question$framework), ignore.case = TRUE) ||
+    grepl("\\bQUIPS\\b|quality in prognosis stud", text(cfg$risk_of_bias), ignore.case = TRUE, perl = TRUE)
+}
 # Approved analyses of an evidence version: latest approval per set (group +
 # role), with the inputs a reviewer needs to rate certainty.
 web_pc_view <- function(con, settings, actor, project_id, version_id) {
   web_authorize(con, actor, project_id)
   version_id <- web_pc_evidence_version(con, project_id, version_id)
   eff <- web_protocol_effective(con, settings, actor, project_id, version_id)
+  prognostic <- web_pc_prognostic_review(web_edit_configuration(con, settings, actor, project_id, version_id))
   a <- web_query(con, paste("SELECT a.version_id FROM analysis_versions a JOIN project_versions v ON v.id=a.version_id",
     "WHERE a.project_id=?p AND a.evidence_version_id=?e AND a.stage='APPROVED' ORDER BY v.version"),
     p = project_id, e = version_id)
@@ -225,16 +235,17 @@ web_pc_view <- function(con, settings, actor, project_id, version_id) {
       effect_unit = as.character(s$effect_unit %||% ""),
       # GRADE for an overall prevalence or incidence estimate, or an
       # association (Iorio et al., BMJ 2015), starts from High with suitable
-      # observational studies; for comparative effects only randomized trials
-      # start from High.
-      start = if (as.character(s$effect_measure) %in% c("PROP", "MEAN", "IR", "COR") ||
+      # observational studies, as does a prognostic factor association
+      # (Foroutan et al. 2020); for comparative effects only randomized
+      # trials start from High.
+      start = if (prognostic || as.character(s$effect_measure) %in% c("PROP", "MEAN", "IR", "COR") ||
         grepl("RCT|random", x$plan$design, ignore.case = TRUE)) "High" else "Low"))
   }))
   if (is.null(rows)) rows <- list()
   key <- vapply(rows, function(r) paste(r$group, r$role, web_pc_one(r$component), sep = "\r"), character(1))
   rows <- rows[!duplicated(key, fromLast = TRUE)]
   list(protocol = eff$protocol, origin = eff$origin, amendment = eff$amendment,
-    analyses = rows, certainty = web_certainty_latest(con, project_id, version_id))
+    analyses = rows, certainty = web_certainty_latest(con, project_id, version_id), prognostic = prognostic)
 }
 
 web_pc_amend <- function(con, settings, actor, project_id, version_id, values) {

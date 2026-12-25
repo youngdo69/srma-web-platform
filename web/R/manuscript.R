@@ -1866,6 +1866,11 @@ web_c2_9b_rob_certainty_methods <- function(source) {
   rob <- if(length(tools)==1L && grepl("^QUADAS",tools)) paste0("Risk of bias and concerns about applicability were assessed with ",tools,
     ": risk of bias in four domains (patient selection, index test, reference standard, and flow and timing) and applicability",
     " concerns in the first three; domain-level and overall risk-of-bias judgements were recorded with rationales and approved by the review team.")
+    # QUIPS: the association between the prognostic factor and the outcome.
+    else if(length(tools)==1L && grepl("^QUIPS",tools)) paste0("Risk of bias was assessed with ",tools,
+    " for the association between the prognostic factor and each outcome, in six domains (study participation, study attrition,",
+    " prognostic factor measurement, outcome measurement, study confounding, and statistical analysis and reporting);",
+    " domain-level and overall judgements were recorded with rationales and approved by the review team.")
     else if(length(tools)) paste0("Risk of bias was assessed with ",paste(tools,collapse=" and "),
     # "respectively" only pairs two tools with two designs.
     if(length(tools)==2L)" (randomized and non-randomized studies, respectively, where applicable)" else "",

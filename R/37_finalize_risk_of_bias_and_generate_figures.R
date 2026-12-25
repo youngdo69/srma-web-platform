@@ -17,6 +17,7 @@
 #   - ROBINS-I (2016) non-randomized studies
 #   - Hoy et al. (2012) prevalence studies (single-group proportions)
 #   - QUADAS-2 (Whiting 2011) diagnostic test accuracy studies
+#   - QUIPS (Hayden 2013) prognostic factor studies
 #
 # MANUAL COUNT INPUT IS NOT USED.
 # Figures are derived from final author judgements only.
@@ -158,6 +159,11 @@ quadas_final_file <- file.path(
   "quadas2_rob_final.csv"
 )
 
+quips_final_file <- file.path(
+  rob_dir,
+  "quips_rob_final.csv"
+)
+
 author_workbook <- file.path(
   rob_dir,
   "risk_of_bias_author_editable.xlsx"
@@ -231,7 +237,28 @@ canonicalize_judgement <- function(
     x
   )
 
-  if (tool == "QUADAS-2") {
+  if (tool == "QUIPS") {
+
+    out <- dplyr::case_when(
+      x_lower %in% c(
+        "low",
+        "low risk",
+        "low risk of bias"
+      ) ~ "Low",
+      x_lower %in% c(
+        "moderate",
+        "moderate risk",
+        "moderate risk of bias"
+      ) ~ "Moderate",
+      x_lower %in% c(
+        "high",
+        "high risk",
+        "high risk of bias"
+      ) ~ "High",
+      TRUE ~ NA_character_
+    )
+
+  } else if (tool == "QUADAS-2") {
 
     out <- dplyr::case_when(
       x_lower %in% c(
@@ -573,6 +600,17 @@ hoy_domains <- tibble::tribble(
 
 # QUADAS-2 (Whiting 2011): four risk-of-bias domains and three
 # applicability-concern domains; the overall judgement is risk of bias.
+quips_domains <- tibble::tribble(
+  ~domain_id, ~domain_short, ~domain_full,
+  "D1", "D1", "Study participation",
+  "D2", "D2", "Study attrition",
+  "D3", "D3", "Prognostic factor measurement",
+  "D4", "D4", "Outcome measurement",
+  "D5", "D5", "Study confounding",
+  "D6", "D6", "Statistical analysis and reporting",
+  "Overall", "Overall", "Overall risk of bias"
+)
+
 quadas_domains <- tibble::tribble(
   ~domain_id, ~domain_short, ~domain_full,
   "D1", "D1", "Risk of bias: patient selection",
@@ -808,6 +846,11 @@ import_and_finalize_author_workbook <- function(
           rob_tool,
           fixed = TRUE
         ) ~ "QUADAS-2",
+        grepl(
+          "QUIPS",
+          rob_tool,
+          fixed = TRUE
+        ) ~ "QUIPS",
         TRUE ~ NA_character_
       )
     ) |>
@@ -836,6 +879,11 @@ import_and_finalize_author_workbook <- function(
           rob_tool,
           fixed = TRUE
         ) ~ "QUADAS-2",
+        grepl(
+          "QUIPS",
+          rob_tool,
+          fixed = TRUE
+        ) ~ "QUIPS",
         TRUE ~ NA_character_
       ),
       judgement = purrr::map2_chr(
@@ -978,6 +1026,14 @@ if (file.exists(author_workbook)) {
     )
   }
 
+  if (file.exists(quips_final_file)) {
+
+    final_parts[[length(final_parts) + 1L]] <- standardize_final_csv(
+      quips_final_file,
+      "QUIPS"
+    )
+  }
+
   if (length(final_parts) == 0L) {
     stop(
       paste0(
@@ -1033,6 +1089,19 @@ if (nrow(quadas_final_export) > 0L) {
   readr::write_csv(
     quadas_final_export,
     quadas_final_file,
+    na = ""
+  )
+}
+
+quips_final_export <- final_data |>
+  dplyr::filter(
+    rob_tool == "QUIPS"
+  )
+
+if (nrow(quips_final_export) > 0L) {
+  readr::write_csv(
+    quips_final_export,
+    quips_final_file,
     na = ""
   )
 }
@@ -1216,6 +1285,12 @@ quadas_data <- validate_tool_domains(
   quadas_domains
 )
 
+quips_data <- validate_tool_domains(
+  final_data,
+  "QUIPS",
+  quips_domains
+)
+
 
 # ============================================================
 # 7. Add publication study labels
@@ -1303,6 +1378,18 @@ quadas_palette <- c(
 quadas_symbols <- c(
   "Low" = "+",
   "Unclear" = "?",
+  "High" = "×"
+)
+
+quips_palette <- c(
+  "Low" = "#19B51E",
+  "Moderate" = "#F2E312",
+  "High" = "#D62728"
+)
+
+quips_symbols <- c(
+  "Low" = "+",
+  "Moderate" = "−",
   "High" = "×"
 )
 
@@ -1990,6 +2077,86 @@ if (nrow(quadas_data) > 0L) {
 
 
 # ============================================================
+# 14d. Generate prognostic factor (QUIPS) figures
+# ============================================================
+
+quips_outputs <- NULL
+
+if (nrow(quips_data) > 0L) {
+
+  p_quips_traffic <- make_traffic_plot(
+    final_data,
+    "QUIPS",
+    quips_domains,
+    quips_palette,
+    quips_symbols
+  )
+
+  p_quips_summary <- make_summary_plot(
+    final_data,
+    "QUIPS",
+    quips_domains,
+    quips_palette,
+    c(
+      "Low",
+      "Moderate",
+      "High"
+    )
+  )
+
+  p_quips_key <- make_domain_key_plot(
+    quips_domains
+  )
+
+  n_quips <- dplyr::n_distinct(
+    quips_data$screening_id
+  )
+
+  traffic_height <- max(
+    3.9,
+    2.0 + n_quips * 0.42
+  )
+
+  quips_combined <- (
+    p_quips_traffic /
+      p_quips_key /
+      p_quips_summary
+  ) +
+    patchwork::plot_layout(
+      heights = c(
+        3.5,
+        2.0,
+        2.4
+      )
+    ) +
+    patchwork::plot_annotation(
+      tag_levels = "A"
+    )
+
+  quips_outputs <- list(
+    combined = save_plot_pair(
+      quips_combined,
+      "quips_rob_traffic_light_and_summary",
+      width = 9.2,
+      height = traffic_height + 4.6
+    ),
+    traffic = save_plot_pair(
+      p_quips_traffic,
+      "quips_rob_traffic_light",
+      width = 9.0,
+      height = traffic_height
+    ),
+    summary = save_plot_pair(
+      p_quips_summary,
+      "quips_rob_summary",
+      width = 9.2,
+      height = 5.0
+    )
+  )
+}
+
+
+# ============================================================
 # 15. Validation report
 # ============================================================
 
@@ -2029,6 +2196,14 @@ report_lines <- c(
       ]
     )
   ),
+  paste0(
+    "QUIPS studies: ",
+    dplyr::n_distinct(
+      final_data$screening_id[
+        final_data$rob_tool == "QUIPS"
+      ]
+    )
+  ),
   "",
   "INPUT / FINALIZATION POLICY",
   "--------------------------------------------------",
@@ -2056,6 +2231,9 @@ report_lines <- c(
   ),
   normalize_slash(
     quadas_final_file
+  ),
+  normalize_slash(
+    quips_final_file
   ),
   "",
   "FIGURE OUTPUT DIRECTORY",
