@@ -1054,6 +1054,38 @@ web_b2_result_inventory <- function(x) {
 # labelled analysis candidate; never present RR/MD defaults as PDF findings.
 # Historical v1 PDF discoveries lack this field and must remain usable without
 # new AI calls. Human numerical verification remains a separate, mandatory gate.
+# Researcher-digitized Kaplan-Meier points (plan option B): a two-column
+# CSV of time and curve value, for example exported from WebPlotDigitizer.
+# A header row is allowed; the separator may be a comma, semicolon or tab.
+# Returns the points in the verification text format and the file checksum,
+# which the coordinate-source field records with the file name.
+web_b2_km_csv_points <- function(path, name="points.csv") {
+  web_assert(file.exists(path)&&file.info(path)$size<=1048576,"Upload a CSV file of at most 1 MB.","USER_ACTION_REQUIRED")
+  lines<-trimws(readLines(path,warn=FALSE,encoding="UTF-8"))
+  lines<-sub("^\ufeff","",lines);lines<-lines[nzchar(lines)]
+  cells<-strsplit(lines,"[,;\t]")
+  num<-lapply(cells,function(z)suppressWarnings(as.numeric(trimws(z))))
+  data_rows<-vapply(num,function(z)length(z)>=2L&&all(is.finite(z[1:2])),logical(1))
+  # Only a first header line may be non-numeric.
+  if(length(data_rows)&&!data_rows[[1L]])data_rows[[1L]]<-NA
+  web_assert(!any(!data_rows,na.rm=TRUE),"Every line after the header needs two numbers: time and curve value.","USER_ACTION_REQUIRED")
+  keep<-which(data_rows %in% TRUE)
+  web_assert(length(keep)>=2L&&length(keep)<=5000L,"The CSV needs between 2 and 5000 points.","USER_ACTION_REQUIRED")
+  t<-vapply(num[keep],function(z)z[[1L]],numeric(1));v<-vapply(num[keep],function(z)z[[2L]],numeric(1))
+  web_assert(all(t>=-1e-9),"A time in the CSV is negative.","USER_ACTION_REQUIRED")
+  o<-order(t,-v);t<-pmax(0,t[o]);v<-v[o]
+  one<-function(z)vapply(z,function(w)format(signif(w,6),scientific=FALSE,trim=TRUE),character(1))
+  text<-paste(paste0(one(t),",",one(v)),collapse="; ")
+  list(text=text,points=length(keep),sha256=digest::digest(file=path,algo="sha256"),name=basename(name))
+}
+# The coordinate-source field: one entry per curve, AI-read unless replaced.
+web_b2_km_coordinate_source <- function(sources) {
+  one<-function(group){z<-sources[[group]]
+    if(is.null(z))paste0(group," curve: AI-read points") else
+      paste0(group," curve: researcher-digitized CSV ",z$name," (",z$points," points, sha256 ",z$sha256,")")}
+  paste(one("Intervention"),one("Comparator"),sep="; ")
+}
+
 web_b2_resolve_effect_measure <- function(g, source_row_id="") {
   measures<-c("RR","OR","HR","RD","MD","SMD","PROP","MEAN","IR","COR","DTA")
   as_one<-function(v) {
@@ -2191,6 +2223,7 @@ web_b2_edit <- function(con,settings,actor,project_id,version_id,table,row_id,va
      "human_verified_km_time_unit","human_verified_km_y_scale",
      "human_verified_km_intervention_points","human_verified_km_comparator_points",
      "human_verified_km_intervention_at_risk","human_verified_km_comparator_at_risk",
+     "human_verified_km_coordinate_source",
      "human_verified_effect_measure","human_verified_effect_estimate",
      "human_verified_lower_ci","human_verified_upper_ci",
      "human_verified_adjusted","human_verified_adjustment_variables",

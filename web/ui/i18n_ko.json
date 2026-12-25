@@ -3182,9 +3182,21 @@
 "Verified: Kaplan-Meier points, comparator curve (time,value; ...)": "확인값: Kaplan-Meier 점, 비교군 곡선(시간,값; ...)",
 "Verified: Numbers at risk, intervention (time,number; ...)": "확인값: 위험 대상자 수, 중재군(시간,인원; ...)",
 "Verified: Numbers at risk, comparator (time,number; ...)": "확인값: 위험 대상자 수, 비교군(시간,인원; ...)",
-"Kaplan-Meier curve with numbers at risk; hazard ratio rebuilt in R/26": "위험 대상자 수가 있는 Kaplan-Meier 곡선. 위험비는 R/26에서 다시 구합니다"
+"Kaplan-Meier curve with numbers at risk; hazard ratio rebuilt in R/26": "위험 대상자 수가 있는 Kaplan-Meier 곡선. 위험비는 R/26에서 다시 구합니다",
+"Digitized points (optional)": "직접 디지타이즈한 점(선택)",
+"If the AI-read points do not follow the published curve, digitize the curve yourself (for example with WebPlotDigitizer) and upload a CSV with two columns: time and curve value, in the units of the figure. The upload fills the points field below; check it and save.": "AI가 읽은 점이 논문 곡선과 맞지 않으면 곡선을 직접 디지타이즈해(예: WebPlotDigitizer) 시간과 곡선 값, 두 열로 된 CSV를 올리세요. 단위는 그림과 같게 합니다. 올리면 아래 점 칸이 채워지니 확인한 뒤 저장하세요.",
+"Upload digitized points for the intervention curve (CSV: time, value)": "중재군 곡선의 디지타이즈한 점 올리기(CSV: 시간, 값)",
+"Upload digitized points for the comparator curve (CSV: time, value)": "비교군 곡선의 디지타이즈한 점 올리기(CSV: 시간, 값)",
+"Source of the Kaplan-Meier points": "Kaplan-Meier 점의 출처",
+"Verified: Source of the Kaplan-Meier points": "확인값: Kaplan-Meier 점의 출처",
+"Upload a CSV file of at most 1 MB.": "1 MB 이하의 CSV 파일을 올리세요.",
+"Every line after the header needs two numbers: time and curve value.": "제목 줄 다음의 모든 줄에는 시간과 곡선 값, 두 숫자가 있어야 합니다.",
+"The CSV needs between 2 and 5000 points.": "CSV에는 점이 2개 이상 5000개 이하로 있어야 합니다.",
+"A time in the CSV is negative.": "CSV에 음수인 시간이 있습니다."
 },
 "patterns": [
+["(\\d+) digitized points loaded for the intervention curve\\. Check them against the figure, then save\\.", "중재군 곡선에 디지타이즈한 점 $1개를 불러왔습니다. 그림과 대조해 확인한 뒤 저장하세요."],
+["(\\d+) digitized points loaded for the comparator curve\\. Check them against the figure, then save\\.", "비교군 곡선에 디지타이즈한 점 $1개를 불러왔습니다. 그림과 대조해 확인한 뒤 저장하세요."],
 ["Kaplan-Meier curve with numbers at risk; hazard ratio rebuilt in R/26 \\(time in (.+)\\)", "위험 대상자 수가 있는 Kaplan-Meier 곡선. 위험비는 R/26에서 다시 구합니다(시간 단위: $1)"],
 ["Choose an option for every decision before approving: (.+)\\.", "승인하기 전에 모든 판단 항목에서 선택지를 고르세요: $1."],
 ["A direct edit changes the same part of the plan as a decision you chose\\. Undo that edit, or make the change through the decision: (.+)\\.", "직접 수정한 내용이 선택한 판단 항목과 계획의 같은 부분을 바꿉니다. 그 수정을 되돌리거나, 판단 항목을 통해 바꾸세요: $1."],

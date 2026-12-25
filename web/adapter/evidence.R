@@ -372,6 +372,7 @@ web_b2_canonical <- function(request,config,paths,root,input_manifest) {
     "human_verified_km_time_unit","human_verified_km_y_scale",
     "human_verified_km_intervention_points","human_verified_km_comparator_points",
     "human_verified_km_intervention_at_risk","human_verified_km_comparator_at_risk",
+    "human_verified_km_coordinate_source",
     "human_verified_effect_measure","human_verified_effect_estimate",
     "human_verified_lower_ci","human_verified_upper_ci","human_verified_adjusted",
     "human_verified_adjustment_variables","human_verified_source_location","human_outcome_notes")

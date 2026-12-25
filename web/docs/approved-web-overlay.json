@@ -3,10 +3,10 @@
   "release_label": "RC28.19_PDF_DISCOVERY_SIMPLE_UI",
   "base_manifest_sha256": "f576e11c9edbc9ab0724b7edf9f93dae02cdaea2186314db309f4c6bcde8b790",
   "files": {
-    "web/adapter/evidence.R": "4e0cac45c5ad215023b80a5a56f477bb6a17acca7f9709008ee403c46dda69b3",
+    "web/adapter/evidence.R": "3b33d4e2b2b0fe8c22e9fde2ac459e633565f249893578605768f38c66bfc5d9",
     "web/adapter/pdf_results.R": "210e2f4115287487973d7b35130078609a5f32803627af702d5b961083aeeb6a",
-    "web/R/evidence.R": "f3c5658176ada7589356ddcaade373960cbab534deae61985bd3b8777e4ba34b",
-    "web/ui/evidence.R": "67d95f0a9dc018bee9fe12b3400e39b0552e825bb219f0d4970650be75030cb6",
+    "web/R/evidence.R": "d19be166f3e44af4982781d5e868e4da621df3ec0ad752a610cf0e0f5a4ccf37",
+    "web/ui/evidence.R": "e8baee5e2d0545db9036501a21e3087beddcc81cc4f52e828352d8137de3339a",
     "web/R/service.R": "80698b2e85eb324a9c73e71195171f18ca1b761fa842c88d5188c956a6dd20ec",
     "web/R/adapter.R": "1360ecc7323126f14b542b423e16ee90c2e13d1470cbdf52f4099bf1917a1d59",
     "web/ui/app.R": "30a0e986b7dee16ac44b3a5a07a675ef5f01afa51a378b2a6b1998f0eb4667ef",

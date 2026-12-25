@@ -1,8 +1,9 @@
 # Kaplan-Meier rows in the Web evidence steps (docs/KM_RECONSTRUCTION_PLAN.md
 # Phase 2): the AI extraction rule and schema fields, the PDF discovery
 # wording, the suggested measure, the harmonization rule, the field copy and
-# editable fields, the verified-value summary, the field labels and their
-# Korean text. Project-neutral fixtures; the app runtime is enough.
+# editable fields, the verified-value summary, the field labels, the
+# researcher CSV upload (option B) and the Korean text. Project-neutral
+# fixtures; the app runtime is enough.
 for (f in c("web/R/core.R", "web/R/evidence.R", "web/ui/components.R", "web/ui/evidence.R"))
   source(f, encoding = "UTF-8")
 ok <- function(cond, msg) { if (!isTRUE(cond)) stop("FAIL: ", msg, call. = FALSE); cat("ok -", msg, "\n") }
@@ -40,7 +41,7 @@ ok(grepl('if(identical(dt,"km_curve")&&nzchar(a$effect_measure))', ev, fixed = T
 ok(grepl('"km_intervention_at_risk","km_comparator_at_risk"))', ev, fixed = TRUE), "harmonized rows copy the km fields")
 ad <- paste(readLines("web/adapter/evidence.R", warn = FALSE), collapse = "\n")
 ui <- paste(readLines("web/ui/evidence.R", warn = FALSE), collapse = "\n")
-for (f in paste0("human_verified_", km_fields))
+for (f in paste0("human_verified_", c(km_fields, "km_coordinate_source")))
   ok(grepl(paste0('"', f, '"'), ev, fixed = TRUE) && grepl(paste0('"', f, '"'), ad, fixed = TRUE) &&
     grepl(paste0('"', f, '"'), ui, fixed = TRUE), paste(f, "is editable in verification"))
 
@@ -53,12 +54,35 @@ ok(identical(web_b2_verified_numerical_summary(row),
 ok(identical(web_b2_field_label("human_verified_km_intervention_points"),
   "Verified: Kaplan-Meier points, intervention curve (time,value; ...)"), "plain field label")
 
-# 5. Korean text.
+# 5. Researcher-digitized CSV (option B).
+csv <- tempfile(fileext = ".csv")
+writeBin(charToRaw("\xef\xbb\xbfTime;Survival\r\n6;0.81\r\n0;1\r\n3;0.9\r\n\r\n"), csv)
+z <- web_b2_km_csv_points(csv, "arm A.csv")
+ok(identical(z$text, "0,1; 3,0.9; 6,0.81") && z$points == 3L && identical(z$name, "arm A.csv") &&
+  identical(z$sha256, digest::digest(file = csv, algo = "sha256")), "CSV with BOM, header and semicolons becomes sorted points with its checksum")
+writeLines(c("0,1", "x,0.9"), csv)
+ok(inherits(tryCatch(web_b2_km_csv_points(csv), error = identity), "error"), "a non-numeric line after the header is refused")
+writeLines(c("0,1", "-2,0.9"), csv)
+ok(inherits(tryCatch(web_b2_km_csv_points(csv), error = identity), "error"), "a negative time is refused")
+src_text <- web_b2_km_coordinate_source(list(Comparator = z))
+ok(grepl("^Intervention curve: AI-read points; Comparator curve: researcher-digitized CSV arm A.csv \\(3 points, sha256 [0-9a-f]{64}\\)$", src_text),
+  "coordinate source records the file and checksum per curve")
+ok(web_b2_ui_is_km_row(list(human_verified_data_type = "km_curve")) && web_b2_ui_is_km_row(list(km_intervention_points = "0,1; 3,0.9")) &&
+  !web_b2_ui_is_km_row(list(data_type = "reported_effect")), "the upload is shown only for Kaplan-Meier rows")
+ok(grepl('shiny::fileInput("evidence_km_csv_intervention"', ui, fixed = TRUE) &&
+  grepl('shiny::fileInput("evidence_km_csv_comparator"', ui, fixed = TRUE), "one upload per curve in the verification form")
+
+# 6. Korean text.
 ko <- jsonlite::fromJSON("web/ui/i18n_ko.json", simplifyVector = FALSE)
-labels <- vapply(km_fields, function(f) web_b2_field_label(f), character(1))
-for (l in c(labels, paste("Verified:", labels), "A Kaplan-Meier curve gives a hazard ratio (HR).", m$detail))
+labels <- vapply(c(km_fields, "km_coordinate_source"), function(f) web_b2_field_label(f), character(1))
+upload_text <- c("Digitized points (optional)", "Upload digitized points for the intervention curve (CSV: time, value)",
+  "Upload digitized points for the comparator curve (CSV: time, value)", "Every line after the header needs two numbers: time and curve value.",
+  "Upload a CSV file of at most 1 MB.", "The CSV needs between 2 and 5000 points.", "A time in the CSV is negative.")
+for (l in c(labels, paste("Verified:", labels), "A Kaplan-Meier curve gives a hazard ratio (HR).", m$detail, upload_text))
   ok(!is.null(ko$exact[[l]]), paste("Korean text for:", l))
 pat <- vapply(ko$patterns, function(p) p[[1]], character(1))
-ok(any(vapply(pat, function(p) grepl(p, "Kaplan-Meier curve with numbers at risk; hazard ratio rebuilt in R/26 (time in months)"), logical(1))),
-  "Korean pattern for the summary")
+for (msg in c("Kaplan-Meier curve with numbers at risk; hazard ratio rebuilt in R/26 (time in months)",
+  "12 digitized points loaded for the intervention curve. Check them against the figure, then save.",
+  "12 digitized points loaded for the comparator curve. Check them against the figure, then save."))
+  ok(any(vapply(pat, function(p) grepl(p, msg), logical(1))), paste("Korean pattern for:", msg))
 cat("km_web: PASS\n")
