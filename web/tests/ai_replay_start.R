@@ -3,13 +3,14 @@
 #   ...
 #   replay$stop()
 # "record" forwards unmatched requests to the real API with the key from the
-# repository .env (paid); the key is read by the server only, never here.
+# repository .env (paid), or from the file named by SRMA_AI_RECORD_ENV_FILE (a
+# worktree without its own .env); the key is read by the server only, never here.
 ai_replay_start <- function(recordings, mode = "replay") {
   stopifnot(mode %in% c("replay", "record"))
   port <- sample(20000:39999, 1L); ready <- tempfile("replay-ready-")
   log <- file.path(tempdir(), "replay-server.log")
   args <- c("--vanilla", normalizePath("web/tests/ai_replay_server.R"), mode, recordings, port, ready,
-    if (identical(mode, "record")) normalizePath(".env") else NULL)
+    if (identical(mode, "record")) normalizePath(Sys.getenv("SRMA_AI_RECORD_ENV_FILE", ".env"), mustWork = TRUE) else NULL)
   old_libs <- Sys.getenv("R_LIBS"); Sys.setenv(R_LIBS = normalizePath("web/.library"))
   system2(Sys.getenv("SRMA_RSCRIPT", file.path(R.home("bin"), "Rscript")), shQuote(args), wait = FALSE,
     stdout = log, stderr = log)

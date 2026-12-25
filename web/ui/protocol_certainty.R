@@ -96,6 +96,9 @@ web_pc_server <- function(input, output, session, request, safe, notice, refresh
         if (dta) shiny::tags$small(style = "display:block;color:#475569;",
           "For diagnostic accuracy: judge indirectness from the QUADAS-2 applicability concerns, and inconsistency from the prediction interval and tau\u00b2 (not I\u00b2)."),
         if (dta && identical(a$component, "sensitivity")) srma_pc_dta_sof(a, p, i),
+        if (length(unlist(a$km_studies))) shiny::tags$small(class = "srma-km-grade", style = "display:block;color:#475569;",
+          paste0("Hazard ratio rebuilt from a published Kaplan-Meier curve: ", paste(unlist(a$km_studies), collapse = ", "),
+            ". Consider this in the risk-of-bias and imprecision judgements.")),
         lapply(names(domain_label), function(k) shiny::fluidRow(
           shiny::column(3, shiny::selectInput(paste0("pc_g_", i, "_", k), domain_label[[k]],
             c("No downgrade" = "0", "Downgrade 1" = "1", "Downgrade 2" = "2"),

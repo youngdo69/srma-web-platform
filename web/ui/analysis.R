@@ -3,6 +3,7 @@ web_c1_ui <- function() shiny::tabPanel("Meta-analysis",
  srma_step(1,"Choose the study data",hint="Pick a group of comparable results from your approved study data.",
   shiny::tableOutput("analysis_groups"),
   shiny::selectInput("analysis_group","Result group",character()),shiny::selectInput("analysis_rows","Data rows to include",character(),multiple=TRUE),
+  shiny::uiOutput("analysis_km_note"),
   shiny::actionButton("analysis_catalog","Reload study data",class="btn-link btn-sm")),
  srma_step(2,"Set up the analysis plan",hint="Each choice is recorded with the plan.",
   shiny::selectInput("analysis_role","Analysis role",c("Choose"="","Primary"="PRIMARY","Secondary"="SECONDARY","Sensitivity"="SENSITIVITY","Subgroup"="SUBGROUP","Exploratory"="EXPLORATORY")),
@@ -43,6 +44,32 @@ web_c1_server <- function(input,output,session,request,safe,notice,refresh) {
   use_catalog(quiet("analysis_catalog"));packet(quiet("analysis_view"))},priority=-10)
  output$analysis_groups<-shiny::renderTable({x<-catalog();shiny::req(x);g<-x$groups[,intersect(c("analysis_group","meta_analysis_role","study_count","study_design","outcome","timepoint","effect_measure","next_action"),names(x$groups)),drop=FALSE]
   if("next_action" %in% names(g))g$next_action<-srma_plain_text(as.character(g$next_action));g})
+ # Hazard ratios rebuilt from Kaplan-Meier curves: say so and offer the two
+ # plan suggestions (reported HR first; sensitivity analysis without them).
+ output$analysis_km_note<-shiny::renderUI({x<-catalog();g<-input$analysis_group %||b2% "";shiny::req(x,nzchar(g))
+  km<-x$km[[g]];if(is.null(km)||!any(km$km))return(NULL)
+  parents<-Filter(function(p)identical(p$group,g),x$parent_rows)
+  shiny::div(class="srma-km-note",style="border-left:4px solid #2563eb;background:#f1f7fe;padding:10px 14px;margin:8px 0 12px;",
+   shiny::strong("Hazard ratios rebuilt from Kaplan-Meier curves"),
+   shiny::p(style="margin:6px 0;",paste0(sum(km$km)," hazard ratio(s) in this group were rebuilt from a published Kaplan-Meier curve: ",
+    paste(unique(km$study_id[km$km]),collapse=", "),". A reported hazard ratio is used first; a sensitivity analysis without the rebuilt values is recommended.")),
+   shiny::actionButton("analysis_km_reported_first","Select rows: reported hazard ratio first",class="btn-sm"),
+   if(length(parents))shiny::actionButton("analysis_km_sensitivity","Set up the sensitivity analysis without rebuilt hazard ratios",class="btn-sm"))})
+ shiny::observeEvent(input$analysis_km_reported_first,{x<-catalog();g<-input$analysis_group;shiny::req(x,nzchar(g %||b2% ""))
+  z<-web_c1_km_suggestion(x$km[[g]],"reported_first");shiny::req(z)
+  shiny::updateSelectInput(session,"analysis_rows",selected=z$rows)
+  if(length(z$dropped))shiny::updateTextAreaInput(session,"analysis_exclusion_reason",value=z$reason)
+  notice("Rows selected: reported hazard ratios first. Check the selection, then complete and save the plan.")})
+ shiny::observeEvent(input$analysis_km_sensitivity,{x<-catalog();g<-input$analysis_group;shiny::req(x,nzchar(g %||b2% ""))
+  ids<-names(Filter(function(p)identical(p$group,g),x$parent_rows))
+  parent<-if(input$analysis_parent %in% ids)input$analysis_parent else ids[1]
+  z<-safe(web_c1_km_suggestion(x$km[[g]],"without_km",x$parent_rows[[parent]]$row_ids));shiny::req(z)
+  shiny::updateSelectInput(session,"analysis_role",selected="SENSITIVITY")
+  shiny::updateSelectInput(session,"analysis_parent",selected=parent)
+  shiny::updateSelectInput(session,"analysis_rows",selected=z$rows)
+  shiny::updateTextAreaInput(session,"analysis_exclusion_reason",value=z$reason)
+  shiny::updateTextAreaInput(session,"analysis_rationale",value=z$rationale)
+  notice("Sensitivity analysis set up without rebuilt hazard ratios. Check the selection, then complete and save the plan.")})
  shiny::observeEvent(input$analysis_group,{x<-catalog();shiny::req(x,nzchar(input$analysis_group));m<-x$groups[x$groups$analysis_group==input$analysis_group,,drop=FALSE];shiny::req(nrow(m)==1);rows<-x$rows[x$rows$outcome_row_id %in% unlist(x$group_rows[[input$analysis_group]]),,drop=FALSE];shiny::updateSelectInput(session,"analysis_rows",choices=stats::setNames(rows$outcome_row_id,paste(rows$screening_id,rows$outcome_name,rows$timepoint)),selected=character());for(k in c("outcome","timepoint"))shiny::updateTextInput(session,paste0("analysis_",k),value=m[[k]]);shiny::updateTextInput(session,"analysis_design",value=m$study_design)})
  # Saved method settings, described for the researcher (the stored values are unchanged).
  output$analysis_methods<-shiny::renderText({m<-web_c1_methods()

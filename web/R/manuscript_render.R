@@ -257,7 +257,18 @@ web_c2_render <- function(x,engine,strict=TRUE) {
 }
 
 web_c2_artifact_labels <- function(x) {
- setNames(vapply(seq_along(x$source$artifacts),function(i){a<-x$source$artifacts[[i]];plan<-x$source$analyses[[a$analysis_version]]$plan;paste(if(a$type=="table")"Table" else "Figure",i,"—",plan$role,plan$outcome,plan$timepoint)},character(1)),names(x$source$artifacts))
+ setNames(vapply(seq_along(x$source$artifacts),function(i){a<-x$source$artifacts[[i]];an<-x$source$analyses[[a$analysis_version]];plan<-an$plan
+  paste0(paste(if(a$type=="table")"Table" else "Figure",i,"—",plan$role,plan$outcome,plan$timepoint),web_c2_km_legend_note(an$result$study_effects))},character(1)),names(x$source$artifacts))
+}
+# Legend note naming the studies whose hazard ratio was rebuilt from a
+# published Kaplan-Meier curve (R/26, effect_source KM_RECONSTRUCTED).
+web_c2_km_legend_note <- function(rows) {
+ if(!is.list(rows)||!length(rows))return("")
+ one<-function(v){v<-as.character(unlist(v));if(!length(v)||is.na(v[1]))"" else trimws(v[1])}
+ km<-Filter(function(r)identical(one(r$effect_source),"KM_RECONSTRUCTED"),rows)
+ if(!length(km))return("")
+ who<-unique(vapply(km,function(r){l<-one(r$study_label);if(nzchar(l))l else one(r$study_id)},character(1)))
+ paste0(". Hazard ratio",if(length(who)>1L)"s" else ""," of ",paste(who,collapse=", ")," estimated from the published Kaplan-Meier curve")
 }
 
 # Markdown, the numbering map, and the layout data form the render source.

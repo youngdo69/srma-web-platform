@@ -1,4 +1,4 @@
-# Plain labels for the diagnostic accuracy (2x2) fields; other fields keep
+# Plain labels for the diagnostic accuracy (2x2) and Kaplan-Meier fields; other fields keep
 # their field name with spaces.
 web_b2_field_label <- function(k) {
   plain<-c(threshold="Threshold (cut-off) of the index test",
@@ -10,6 +10,13 @@ web_b2_field_label <- function(k) {
     reported_specificity="Specificity as reported",
     diseased_n="Number with the condition (reference standard)",
     non_diseased_n="Number without the condition (reference standard)",
+    km_time_unit="Kaplan-Meier time unit",
+    km_y_scale="Kaplan-Meier y-axis, as labelled",
+    km_intervention_points="Kaplan-Meier points, intervention curve (time,value; ...)",
+    km_comparator_points="Kaplan-Meier points, comparator curve (time,value; ...)",
+    km_intervention_at_risk="Numbers at risk, intervention (time,number; ...)",
+    km_comparator_at_risk="Numbers at risk, comparator (time,number; ...)",
+    km_coordinate_source="Source of the Kaplan-Meier points",
     index_test="Index test", reference_standard="Reference standard",
     target_condition="Target condition")
   base<-sub("^human_verified_","",k)
@@ -2138,6 +2145,10 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
       "human_verified_false_negative","human_verified_true_negative",
       "human_verified_reported_sensitivity","human_verified_reported_specificity",
       "human_verified_diseased_n","human_verified_non_diseased_n",
+      "human_verified_km_time_unit","human_verified_km_y_scale",
+      "human_verified_km_intervention_points","human_verified_km_comparator_points",
+      "human_verified_km_intervention_at_risk","human_verified_km_comparator_at_risk",
+      "human_verified_km_coordinate_source",
       "human_verified_effect_measure","human_verified_effect_estimate",
       "human_verified_lower_ci","human_verified_upper_ci",
       "human_verified_adjusted","human_verified_adjustment_variables",
@@ -2417,9 +2428,57 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
      "Check the project's defined outcomes and the source PDF. Do not approve or include this row in planned analysis until the endpoint-to-value correspondence is clear. No AI result has been split or changed.")),
    if(outcome_editor)
      shiny::div(style="width:100%;max-width:1100px;",controls)
-   else controls
+   else controls,
+   if(outcome_editor && "human_verified_km_intervention_points" %in% fields &&
+      web_b2_ui_is_km_row(a))
+    shiny::div(class="srma-km-upload",style="border:1px solid #d4dce7;background:#f8fafc;border-radius:9px;padding:12px 15px;margin:14px 0;max-width:1100px;",
+     shiny::strong("Digitized points (optional)"),
+     shiny::p(style="margin:6px 0 9px;",
+      "If the AI-read points do not follow the published curve, digitize the curve yourself (for example with WebPlotDigitizer) and upload a CSV with two columns: time and curve value, in the units of the figure. The upload fills the points field below; check it and save."),
+     shiny::fileInput("evidence_km_csv_intervention","Upload digitized points for the intervention curve (CSV: time, value)",accept=c(".csv","text/csv")),
+     shiny::fileInput("evidence_km_csv_comparator","Upload digitized points for the comparator curve (CSV: time, value)",accept=c(".csv","text/csv")),
+     shiny::strong("Check the rebuilt curve against the figure"),
+     shiny::p(style="margin:6px 0;",paste0("Figure: ",as.character(a$human_verified_source_location %||b2% a$source_location %||b2% "not recorded"),
+      ". The lines are the curves rebuilt from the points and numbers at risk below; the dots are the read points. Compare them with the figure in the PDF.")),
+     shiny::downloadButton("evidence_km_pdf","Open the PDF of this study"),
+     shiny::actionButton("evidence_km_check_run","Rebuild the curve from the values below",class="btn-sm"),
+     shiny::uiOutput("evidence_km_check_text"),
+     shiny::plotOutput("evidence_km_plot",height="440px"))
   )
  })
+ km_preview<-shiny::reactiveVal(NULL)
+ shiny::observeEvent(input$evidence_row,km_preview(NULL),ignoreInit=FALSE)
+ shiny::observeEvent(input$evidence_km_check_run,{
+  fields<-as.character(field_names());a<-selected();shiny::req(length(fields))
+  values<-lapply(a[!startsWith(names(a),".")],function(v)paste(as.character(unlist(v)),collapse="; "))
+  for(i in seq_along(fields))values[[fields[i]]]<-as.character(input[[paste0("evf_",i)]] %||b2% "")
+  km_preview(safe(request("evidence_km_check",list(project_id=input$project,version_id=input$version,values=values))))
+ })
+ output$evidence_km_check_text<-shiny::renderUI({z<-km_preview();shiny::req(z)
+  col<-switch(z$status,PASS="#166534",WARN="#92400e","#991b1b")
+  shiny::div(style=paste0("margin:8px 0;color:",col,";"),shiny::p(style="margin:0;",z$message),
+   if(!is.null(z$hr))shiny::p(style="margin:2px 0 0;color:#334155;",z$hr))})
+ output$evidence_km_plot<-shiny::renderPlot({z<-km_preview();shiny::req(z,z$result)
+  a<-selected();web_b2_km_plot(z,as.character(a$human_verified_km_time_unit %||b2% a$km_time_unit %||b2% ""))})
+ output$evidence_km_pdf<-shiny::downloadHandler(filename=function()paste0(as.character(selected()$screening_id %||b2% "study"),".pdf"),
+  content=function(file){shiny::req(!is.null(safe(request("evidence_pdf",list(project_id=input$project,version_id=input$version,
+   screening_id=as.character(selected()$screening_id),destination=file)))))},contentType="application/pdf")
+ km_sources<-shiny::reactiveVal(list())
+ shiny::observeEvent(input$evidence_row,km_sources(list()),ignoreInit=FALSE)
+ km_upload<-function(file,group,field){
+  shiny::req(file,isTRUE(control_visibility()$save))
+  fields<-as.character(field_names())
+  i<-match(field,fields);j<-match("human_verified_km_coordinate_source",fields)
+  shiny::req(!is.na(i))
+  z<-tryCatch(web_b2_km_csv_points(file$datapath,file$name),error=function(e)e)
+  if(inherits(z,"error")){notice(conditionMessage(z));return(invisible())}
+  s<-km_sources();s[[group]]<-z;km_sources(s)
+  shiny::updateTextAreaInput(session,paste0("evf_",i),value=z$text)
+  if(!is.na(j))shiny::updateTextAreaInput(session,paste0("evf_",j),value=web_b2_km_coordinate_source(s))
+  notice(paste0(z$points," digitized points loaded for the ",tolower(group)," curve. Check them against the figure, then save."))
+ }
+ shiny::observeEvent(input$evidence_km_csv_intervention,km_upload(input$evidence_km_csv_intervention,"Intervention","human_verified_km_intervention_points"))
+ shiny::observeEvent(input$evidence_km_csv_comparator,km_upload(input$evidence_km_csv_comparator,"Comparator","human_verified_km_comparator_points"))
  shiny::observeEvent(input$proposal_review,saved(safe(request("evidence_review_proposal",list(project_id=input$project,version_id=input$version,table=input$evidence_table,row_id=input$evidence_row,decision=input$proposal_decision,rationale=input$proposal_rationale)))))
  # Adding an outcome creates an immutable version. Auto-load it and select
  # the newly generated row by its exact ID difference (never row order).

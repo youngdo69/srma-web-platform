@@ -33,14 +33,40 @@ web_c1_catalog <- function(con,settings,actor,project_id,version_id) {
  m<-web_c1_csv(file.path(root,"data/processed/meta_analysis_ready/meta_analysis_manifest.csv"))
  group_rows<-setNames(lapply(m$dataset_file,function(p){rel<-file.path("data/processed/meta_analysis_ready",basename(p));web_assert(rel %in% names(c$version$manifest),"Unknown evidence dataset.");as.list(web_c1_csv(web_inside(file.path(root,rel),root))$outcome_row_id)}),m$analysis_group)
  parents<-web_query(con,"SELECT a.version_id,v.version FROM analysis_versions a JOIN project_versions v ON v.id=a.version_id WHERE a.project_id=?p AND a.evidence_version_id=?e AND a.stage='APPROVED' ORDER BY v.version DESC",p=project_id,e=version_id)
- parents$label<-character(nrow(parents));keep<-logical(nrow(parents))
- for(i in seq_len(nrow(parents))){px<-web_c1_context(con,settings,actor,project_id,parents$version_id[i])$packet;keep[i]<-px$plan$role %in% c("PRIMARY","SECONDARY");parents$label[i]<-paste("Version",parents$version[i],px$plan$role,px$plan$outcome,px$plan$timepoint)}
+ parents$label<-character(nrow(parents));keep<-logical(nrow(parents));parent_rows<-list()
+ for(i in seq_len(nrow(parents))){px<-web_c1_context(con,settings,actor,project_id,parents$version_id[i])$packet;keep[i]<-px$plan$role %in% c("PRIMARY","SECONDARY");parent_rows[[parents$version_id[i]]]<-list(group=px$plan$group,row_ids=unlist(px$plan$row_ids));parents$label[i]<-paste("Version",parents$version[i],px$plan$role,px$plan$outcome,px$plan$timepoint)}
  parents<-parents[keep,,drop=FALSE]
  # Prefill the plan timepoint with the harmonized analysis window when uniform.
  for(i in seq_len(nrow(m))){rel<-file.path("data/processed/meta_analysis_ready",basename(m$dataset_file[i]))
   tp<-unique(web_c1_analysis_timepoints(web_c1_csv(web_inside(file.path(root,rel),root))))
   if(length(tp)==1L&&nzchar(tp))m$timepoint[i]<-tp}
- list(groups=m,group_rows=group_rows,parents=parents,methods=web_c1_methods(),rows=web_b2_table(c$packet$tables$Target_Outcome_Verification),evidence_version=version_id)
+ # Hazard ratios rebuilt from Kaplan-Meier curves (R/26), per group, for the
+ # plan suggestions (reported HR first; sensitivity analysis without them).
+ km<-setNames(lapply(m$dataset_file,function(p){d<-web_c1_csv(web_inside(file.path(root,"data/processed/meta_analysis_ready",basename(p)),root))
+  if(!"effect_source" %in% names(d))return(data.frame(outcome_row_id=character(),study_id=character(),km=logical()))
+  data.frame(outcome_row_id=as.character(d$outcome_row_id),study_id=as.character(d$study_id %||b2% d$screening_id),
+   km=as.character(d$effect_source) %in% "KM_RECONSTRUCTED",stringsAsFactors=FALSE)}),m$analysis_group)
+ list(groups=m,group_rows=group_rows,parents=parents,parent_rows=parent_rows[parents$version_id],km=km,methods=web_c1_methods(),rows=web_b2_table(c$packet$tables$Target_Outcome_Verification),evidence_version=version_id)
+}
+# Plan suggestions for hazard ratios rebuilt from Kaplan-Meier curves (PM
+# decision D3). "reported_first": all rows of the group except a rebuilt HR
+# of a study that also has a reported HR in the group. "without_km": the
+# approved parent's rows without any rebuilt HR (sensitivity analysis).
+# Suggestions only: the researcher still saves and approves the plan.
+web_c1_km_suggestion <- function(km,mode,parent_rows=NULL) {
+ if(is.null(km)||!nrow(km)||!any(km$km))return(NULL)
+ if(identical(mode,"reported_first")) {
+  reported<-unique(km$study_id[!km$km])
+  drop<-km$outcome_row_id[km$km&km$study_id %in% reported]
+  return(list(rows=setdiff(km$outcome_row_id,drop),dropped=drop,
+   reason="A reported hazard ratio is used for these studies; the hazard ratio rebuilt from their Kaplan-Meier curve is left out (reported hazard ratio first)."))
+ }
+ web_assert(identical(mode,"without_km")&&length(parent_rows),"Choose the approved main analysis first.","USER_ACTION_REQUIRED")
+ keep<-setdiff(parent_rows,km$outcome_row_id[km$km])
+ web_assert(length(keep)>0L,"Every study of the main analysis uses a rebuilt hazard ratio, so there is nothing left to analyse without them.","USER_ACTION_REQUIRED")
+ list(rows=keep,dropped=intersect(parent_rows,km$outcome_row_id[km$km]),
+  reason="Hazard ratios rebuilt from published Kaplan-Meier curves are left out (sensitivity analysis).",
+  rationale="Sensitivity analysis without hazard ratios rebuilt from Kaplan-Meier curves (Guyot 2012).")
 }
 web_c1_context <- function(con,settings,actor,project_id,version_id,current=FALSE) {
  v<-web_version_root(con,settings,actor,project_id,version_id)

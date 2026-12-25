@@ -409,7 +409,7 @@ resume_enabled <- isTRUE(
   agent_config$processing$resume_from_checkpoint
 )
 
-prompt_version <- "multimodal_data_extraction_v5"
+prompt_version <- "multimodal_data_extraction_v6"
 
 
 # ============================================================
@@ -870,6 +870,24 @@ build_extraction_prompt <- function(
     "reference_standard and target_condition. Leave the intervention, comparator, ",
     "effect_estimate and CI fields empty; put reported CIs of sensitivity or specificity in ",
     "extraction_notes. For other study designs leave the diagnostic fields empty.\n",
+    "7h. When a two-group time-to-event comparison is shown as a Kaplan-Meier curve ",
+    "with a numbers-at-risk table and the paper reports NO hazard ratio for it, add a ",
+    "row with data_type 'km_curve' and 'HR' in effect_measure, and leave effect_estimate ",
+    "and the CI fields empty (never estimate a hazard ratio from the figure). Put the ",
+    "figure in source_location, the time-axis unit in km_time_unit (for example months), ",
+    "and the y-axis exactly as labelled in km_y_scale (for example 'Survival probability' ",
+    "or 'Cumulative incidence (%)'). Read the points of each curve in km_intervention_points ",
+    "and km_comparator_points as 'time,value; time,value; ...' in the axis units: the start ",
+    "of the curve, the top and the bottom of every visible step, and at least one point at ",
+    "every time-axis tick. Copy the numbers-at-risk table exactly as printed in ",
+    "km_intervention_at_risk and km_comparator_at_risk as 'time,number; time,number; ...'. ",
+    "Put the total number of events of each group in intervention_events and ",
+    "comparator_events, and the group sizes in intervention_total and comparator_total, ",
+    "only when the text or a table reports them. Write 'No' in adjusted unless the ",
+    "figure says the curves are adjusted. The intervention curve is the ",
+    "intervention, exposure or prognostic-factor-present group. When a hazard ratio is ",
+    "reported, extract it as a reported effect instead and leave all km fields empty; ",
+    "otherwise leave the km fields empty.\n",
     "8. For continuous outcomes, extract mean, SD, and N only when explicitly ",
     "reported. Do not convert median/IQR to mean/SD.\n",
     "9. For time-to-event/reported-effect results, preserve effect measure, estimate, ",

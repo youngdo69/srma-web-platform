@@ -1054,6 +1054,114 @@ web_b2_result_inventory <- function(x) {
 # labelled analysis candidate; never present RR/MD defaults as PDF findings.
 # Historical v1 PDF discoveries lack this field and must remain usable without
 # new AI calls. Human numerical verification remains a separate, mandatory gate.
+# Researcher-digitized Kaplan-Meier points (plan option B): a two-column
+# CSV of time and curve value, for example exported from WebPlotDigitizer.
+# A header row is allowed; the separator may be a comma, semicolon or tab.
+# Returns the points in the verification text format and the file checksum,
+# which the coordinate-source field records with the file name.
+web_b2_km_csv_points <- function(path, name="points.csv") {
+  web_assert(file.exists(path)&&file.info(path)$size<=1048576,"Upload a CSV file of at most 1 MB.","USER_ACTION_REQUIRED")
+  lines<-trimws(readLines(path,warn=FALSE,encoding="UTF-8"))
+  lines<-sub("^\ufeff","",lines);lines<-lines[nzchar(lines)]
+  cells<-strsplit(lines,"[,;\t]")
+  num<-lapply(cells,function(z)suppressWarnings(as.numeric(trimws(z))))
+  data_rows<-vapply(num,function(z)length(z)>=2L&&all(is.finite(z[1:2])),logical(1))
+  # Only a first header line may be non-numeric.
+  if(length(data_rows)&&!data_rows[[1L]])data_rows[[1L]]<-NA
+  web_assert(!any(!data_rows,na.rm=TRUE),"Every line after the header needs two numbers: time and curve value.","USER_ACTION_REQUIRED")
+  keep<-which(data_rows %in% TRUE)
+  web_assert(length(keep)>=2L&&length(keep)<=5000L,"The CSV needs between 2 and 5000 points.","USER_ACTION_REQUIRED")
+  t<-vapply(num[keep],function(z)z[[1L]],numeric(1));v<-vapply(num[keep],function(z)z[[2L]],numeric(1))
+  web_assert(all(t>=-1e-9),"A time in the CSV is negative.","USER_ACTION_REQUIRED")
+  o<-order(t,-v);t<-pmax(0,t[o]);v<-v[o]
+  one<-function(z)vapply(z,function(w)format(signif(w,6),scientific=FALSE,trim=TRUE),character(1))
+  text<-paste(paste0(one(t),",",one(v)),collapse="; ")
+  list(text=text,points=length(keep),sha256=digest::digest(file=path,algo="sha256"),name=basename(name))
+}
+# The coordinate-source field: one entry per curve, AI-read unless replaced.
+web_b2_km_coordinate_source <- function(sources) {
+  one<-function(group){z<-sources[[group]]
+    if(is.null(z))paste0(group," curve: AI-read points") else
+      paste0(group," curve: researcher-digitized CSV ",z$name," (",z$points," points, sha256 ",z$sha256,")")}
+  paste(one("Intervention"),one("Comparator"),sep="; ")
+}
+
+# A Kaplan-Meier row: the verified data type, else the AI data type, is
+# km_curve; when neither is given, read points are present.
+web_b2_ui_is_km_row <- function(a) {
+  v<-function(k)tolower(trimws(as.character(a[[k]] %||b2% "")))
+  dt<-if(nzchar(v("human_verified_data_type")))v("human_verified_data_type") else v("data_type")
+  if(nzchar(dt))return(identical(dt,"km_curve"))
+  any(nzchar(c(v("km_intervention_points"),v("human_verified_km_intervention_points"))))
+}
+# Kaplan-Meier check of one outcome row (verified values first, then the AI
+# values), with the engine's own reconstruction (R/utils/km_reconstruction.R).
+# Returns NULL for a row that is not a Kaplan-Meier row.
+web_b2_km_engine <- function(engine_root) {
+  e<-new.env(parent=globalenv());sys.source(file.path(engine_root,"R/utils/km_reconstruction.R"),envir=e);e
+}
+web_b2_km_check <- function(row,engine_root) {
+  if(!web_b2_ui_is_km_row(row))return(NULL)
+  v<-function(k){h<-as.character(row[[paste0("human_verified_",k)]] %||b2% "");if(nzchar(trimws(h)))h else as.character(row[[k]] %||b2% "")}
+  e<-web_b2_km_engine(engine_root)
+  res<-tryCatch(e$km_row_hr(v("km_intervention_points"),v("km_comparator_points"),v("km_intervention_at_risk"),
+    v("km_comparator_at_risk"),v("km_y_scale"),v("intervention_events"),v("comparator_events")),km_input_error=function(err)err)
+  if(inherits(res,"km_input_error"))
+    return(list(ok=FALSE,status="FAIL",message=paste0("The curve cannot be rebuilt: ",conditionMessage(res)),result=NULL))
+  g<-res$groups;gap<-function(x)x$checks$max_gap
+  worst<-if(gap(g$experimental)>=gap(g$comparator))g$experimental else g$comparator
+  risk<-max(g$experimental$checks$max_risk_diff,g$comparator$checks$max_risk_diff)
+  msg<-if(identical(res$status,"PASS"))
+    sprintf("The rebuilt curves match the read points (largest gap %.3f). Numbers at risk match within 1 at every time.",gap(worst)) else
+    sprintf("%s: the rebuilt %s curve differs from the read points by up to %.3f at time %s, and numbers at risk differ by up to %d. Check the points or upload digitized points.",
+      if(identical(res$status,"FAIL"))"Not usable" else "Warning",tolower(worst$label),gap(worst),format(worst$checks$gap_time),as.integer(risk))
+  list(ok=!identical(res$status,"FAIL"),status=res$status,message=msg,
+    hr=sprintf("Rebuilt hazard ratio %.2f (95%% CI %.2f to %.2f)",res$hr,res$lower,res$upper),result=res)
+}
+# Overlay of the rebuilt curves (lines) on the read points (dots), with the
+# printed numbers at risk underneath.
+web_b2_km_plot <- function(check,time_unit="") {
+  res<-check$result;if(is.null(res))return(invisible(NULL))
+  cols<-c(experimental="#2563eb",comparator="#d97706")
+  graphics::layout(matrix(1:2,ncol=1),heights=c(4,1.3));op<-graphics::par(mar=c(4,4.5,1.5,1));on.exit({graphics::par(op);graphics::layout(1)})
+  tmax<-max(unlist(lapply(res$groups,function(g)c(g$prep$time,g$prep$risk_all$time))))
+  graphics::plot(NA,xlim=c(0,tmax),ylim=c(0,1),xlab=paste0("Time",if(nzchar(time_unit))paste0(" (",time_unit,")") else ""),
+    ylab="Survival probability",las=1)
+  for(k in names(res$groups)){g<-res$groups[[k]]
+    fit<-survival::survfit(survival::Surv(time,event)~1,data=g$ipd)
+    graphics::lines(c(0,fit$time),c(1,fit$surv),type="s",col=cols[[k]],lwd=2)
+    graphics::points(g$prep$printed$time,g$prep$printed$survival,col=cols[[k]],pch=16,cex=.6)}
+  graphics::legend("topright",bty="n",col=cols,lwd=2,legend=c("Intervention: rebuilt (line), read (dots)","Comparator: rebuilt (line), read (dots)"),cex=.85)
+  graphics::par(mar=c(2,4.5,0.5,1))
+  graphics::plot(NA,xlim=c(0,tmax),ylim=c(0.5,2.5),axes=FALSE,xlab="",ylab="")
+  graphics::axis(2,at=c(2,1),labels=c("Interv.","Compar."),las=1,tick=FALSE,cex.axis=.85)
+  for(k in names(res$groups)){r<-res$groups[[k]]$prep$risk_all;y<-if(k=="experimental")2 else 1
+    graphics::text(r$time,y,r$n,col=cols[[k]],cex=.85)}
+  graphics::mtext("Numbers at risk (as printed)",side=3,line=-0.2,adj=0,cex=.8)
+  invisible(NULL)
+}
+# Preview of the rebuild from the unsaved verification form (read-only).
+web_b2_km_preview <- function(con,settings,actor,project_id,version_id,values) {
+  web_authorize(con,actor,project_id)
+  web_assert(is.list(values)&&all(vapply(values,function(v)is.character(v)&&length(v)==1L&&nchar(v)<=200000L,logical(1))),
+    "Use a single bounded text value per field.")
+  web_b2_km_check(values,settings$engine_root)
+}
+# The full-text PDF of one included report, for checking a figure during
+# verification. Read-only; the stored checksum must still match.
+web_b2_report_pdf <- function(con,settings,actor,project_id,version_id,screening_id,destination) {
+  p<-web_authorize(con,actor,project_id)
+  c<-web_b2_context(con,settings,actor,project_id,version_id);x<-c$packet
+  hit<-Filter(function(a)identical(as.character(a$screening_id %||b2% ""),as.character(screening_id)),x$tables$Author_Final_Review %||b2% list())
+  web_assert(length(hit)==1L&&nzchar(as.character(hit[[1]]$.pdf_relative %||b2% ""))&&nzchar(as.character(hit[[1]]$.pdf_sha256 %||b2% "")),
+    "No full-text PDF is saved for this report.","USER_ACTION_REQUIRED")
+  path<-web_inside(file.path(c$version$root,hit[[1]]$.pdf_relative),c$version$root)
+  web_assert(identical(web_sha(path),hit[[1]]$.pdf_sha256),"The saved PDF does not match its checksum.","SYSTEM_FAILED")
+  web_assert(file.copy(path,destination,overwrite=TRUE),"Could not prepare the PDF.","SYSTEM_FAILED")
+  web_audit(con,p,"FULLTEXT_VIEWED",version_id,actor,list(report=screening_id,sha256=hit[[1]]$.pdf_sha256))
+  invisible(destination)
+}
+
 web_b2_resolve_effect_measure <- function(g, source_row_id="") {
   measures<-c("RR","OR","HR","RD","MD","SMD","PROP","MEAN","IR","COR","DTA")
   as_one<-function(v) {
@@ -1071,6 +1179,9 @@ web_b2_resolve_effect_measure <- function(g, source_row_id="") {
   if(nzchar(src_id)) {
     matches<-Filter(function(r)identical(as_one(r$.row_id),src_id),sources)
     if(length(matches)==1L) {
+      if(identical(tolower(as_one(matches[[1L]]$data_type)),"km_curve"))
+        return(list(measure="HR",status="ANALYSIS_CANDIDATE",
+          detail="Hazard ratio to be rebuilt from the Kaplan-Meier curve and numbers at risk (R/26), NOT PDF-reported. Verify the read points and the numbers at risk against the figure before analysis."))
       measure<-toupper(as_one(matches[[1L]]$effect_measure))
       if(measure %in% measures)
         return(list(measure=measure,status="R25_SOURCE",
@@ -1128,6 +1239,11 @@ web_b2_resolve_effect_measure <- function(g, source_row_id="") {
       any(vapply(raw_rows,has_fields,logical(1),fields=c("reported_sensitivity","reported_specificity")))))
     return(list(measure="DTA",status="ANALYSIS_CANDIDATE",
       detail="Diagnostic accuracy from R/25 2x2 counts or reported sensitivity/specificity, NOT PDF-reported as a pooled measure. Verify the counts, the group sizes and the threshold before analysis."))
+  # A Kaplan-Meier curve with numbers at risk: R/26 rebuilds the hazard ratio.
+  if(identical(kind,"time_to_event")&&any(vapply(raw_rows,has_fields,logical(1),
+      fields=c("km_intervention_points","km_comparator_points","km_intervention_at_risk","km_comparator_at_risk"))))
+    return(list(measure="HR",status="ANALYSIS_CANDIDATE",
+      detail="Hazard ratio to be rebuilt from the Kaplan-Meier curve and numbers at risk (R/26), NOT PDF-reported. Verify the read points and the numbers at risk against the figure before analysis."))
   if(identical(kind,"continuous")&&any(vapply(raw_rows,has_fields,logical(1),
       fields=c("intervention_mean","intervention_sd","intervention_n","comparator_mean","comparator_sd","comparator_n"))))
     return(list(measure="MD",status="ANALYSIS_CANDIDATE",
@@ -1276,7 +1392,11 @@ web_b2_save_human_harmonization <- function(con,settings,actor,project_id,versio
     # "binary" may still be pooled as MEAN or PROP, because Human numeric
     # verification and the engine then require the one-group inputs.
     kind<-tolower(as.character(g$result_kind %||b2% ""))
-    if(nzchar(a$effect_measure)&&identical(kind,"binary"))
+    # A Kaplan-Meier source row is a time-to-event result even when the AI
+    # labelled the PDF result "binary" (deaths); its own rule below (HR only)
+    # applies instead.
+    km_src<-identical(tolower(as.character(src$data_type %||b2% "")),"km_curve")
+    if(nzchar(a$effect_measure)&&identical(kind,"binary")&&!km_src)
       web_assert(a$effect_measure %in% c("RR","OR","RD","PROP"),"A binary result needs RR, OR, RD or, for one group, the proportion.","USER_ACTION_REQUIRED")
     if(nzchar(a$effect_measure)&&identical(kind,"continuous"))
       web_assert(a$effect_measure %in% c("MD","SMD","MEAN"),"A continuous result needs MD, SMD or, for one group, the mean.","USER_ACTION_REQUIRED")
@@ -1305,6 +1425,8 @@ web_b2_save_human_harmonization <- function(con,settings,actor,project_id,versio
     if(identical(a$effect_measure,"DTA")&&nzchar(kind))
       web_assert(identical(kind,"diagnostic_accuracy"),"The diagnostic accuracy measure is only for an index test against a reference standard.","USER_ACTION_REQUIRED")
     dt<-tolower(as.character(src$data_type %||b2% ""))
+    if(identical(dt,"km_curve")&&nzchar(a$effect_measure))
+      web_assert(identical(a$effect_measure,"HR"),"A Kaplan-Meier curve gives a hazard ratio (HR).","USER_ACTION_REQUIRED")
     if(identical(dt,"diagnostic_accuracy")&&nzchar(a$effect_measure))
       web_assert(identical(a$effect_measure,"DTA"),"A diagnostic accuracy result needs the diagnostic accuracy measure.","USER_ACTION_REQUIRED")
     if(identical(dt,"proportion")&&nzchar(a$effect_measure))
@@ -1316,7 +1438,9 @@ web_b2_save_human_harmonization <- function(con,settings,actor,project_id,versio
       web_assert(identical(a$effect_measure,"MEAN"),"A single-group mean needs the mean measure.","USER_ACTION_REQUIRED")
     if(identical(dt,"incidence_rate")&&nzchar(a$effect_measure))
       web_assert(identical(a$effect_measure,"IR"),"An incidence rate needs the incidence-rate measure.","USER_ACTION_REQUIRED")
-    if(!single_dt&&grepl("dichotom|binary|event",dt)&&nzchar(a$effect_measure))
+    # "event" means event counts; a time-to-event row (reported HR) is not one.
+    tte_dt<-dt %in% c("time_to_event","time-to-event")
+    if(!single_dt&&!tte_dt&&grepl("dichotom|binary|event",dt)&&nzchar(a$effect_measure))
       web_assert(a$effect_measure %in% c("RR","OR","RD"),"Binary raw inputs require RR/OR/RD.","USER_ACTION_REQUIRED")
     if(!single_dt&&grepl("continuous|mean",dt)&&nzchar(a$effect_measure))
       web_assert(a$effect_measure %in% c("MD","SMD"),"Continuous raw inputs require MD/SMD.","USER_ACTION_REQUIRED")
@@ -1382,7 +1506,8 @@ web_b2_save_human_harmonization <- function(con,settings,actor,project_id,versio
       "intervention_mean","intervention_sd","intervention_n","comparator_mean",
       "comparator_sd","comparator_n","threshold","true_positive","false_positive",
       "false_negative","true_negative","reported_sensitivity","reported_specificity",
-      "diseased_n","non_diseased_n"))
+      "diseased_n","non_diseased_n","km_time_unit","km_y_scale","km_intervention_points",
+      "km_comparator_points","km_intervention_at_risk","km_comparator_at_risk"))
       if(is.null(row[[k]]))row[[k]]<-as.character(src[[k]] %||b2% "")
     companion<-web_b2_dta_companion(src,g$sources,a$effect_measure)
     if(!is.null(companion)) {
@@ -1418,7 +1543,7 @@ web_b2_save_human_harmonization <- function(con,settings,actor,project_id,versio
     row$human_verified_effect_measure<-a$effect_measure
     numeric_keys<-c("intervention_events","comparator_events","intervention_mean","comparator_mean",
       "effect_estimate","lower_ci","upper_ci","true_positive","false_positive","false_negative",
-      "true_negative","reported_sensitivity","reported_specificity")
+      "true_negative","reported_sensitivity","reported_specificity","km_intervention_points","km_comparator_points")
     has_source_value<-any(vapply(numeric_keys,function(k)nzchar(trimws(as.character(row[[k]] %||b2% ""))),logical(1)))
     row$value_status<-if(has_source_value)"REPORTED" else "MISSING"
     row$.row_id<-web_id()
@@ -1718,6 +1843,10 @@ web_b2_verified_numerical_summary <- function(r) {
   }
   # Diagnostic accuracy: the 2x2 counts, or the reported sensitivity and
   # specificity with the group sizes (R/26 settles the table).
+  # Kaplan-Meier curve: R/26 rebuilds the hazard ratio from the read points.
+  if(identical(measure,"HR")&&!nzchar(effect)&&nzchar(get("km_intervention_points"))&&nzchar(get("km_comparator_points")))
+    return(paste0("Kaplan-Meier curve with numbers at risk; hazard ratio rebuilt in R/26",
+      if(nzchar(get("km_time_unit")))paste0(" (time in ",get("km_time_unit"),")") else ""))
   if(identical(measure,"DTA")) {
     cells<-vapply(c("true_positive","false_positive","false_negative","true_negative"),get,character(1))
     if(all(nzchar(cells)))
@@ -2173,6 +2302,10 @@ web_b2_edit <- function(con,settings,actor,project_id,version_id,table,row_id,va
      "human_verified_false_negative","human_verified_true_negative",
      "human_verified_reported_sensitivity","human_verified_reported_specificity",
      "human_verified_diseased_n","human_verified_non_diseased_n",
+     "human_verified_km_time_unit","human_verified_km_y_scale",
+     "human_verified_km_intervention_points","human_verified_km_comparator_points",
+     "human_verified_km_intervention_at_risk","human_verified_km_comparator_at_risk",
+     "human_verified_km_coordinate_source",
      "human_verified_effect_measure","human_verified_effect_estimate",
      "human_verified_lower_ci","human_verified_upper_ci",
      "human_verified_adjusted","human_verified_adjustment_variables",
@@ -2244,6 +2377,12 @@ web_b2_verify <- function(con,settings,actor,project_id,version_id,table,row_id,
    web_assert(isTRUE(single_reviewer)&&nchar(reason)>=15L&&nchar(reason)<=2000L,
      "A second person must independently verify extracted values. If you are the only reviewer, choose single-reviewer verification and give a reason (at least 15 characters); it will be reported as a limitation.")
  web_assert(nzchar(row$source_location %||b2% "")&&nzchar(row$source_evidence %||b2% ""),"Record source location and evidence before verification.")
+ # A Kaplan-Meier row whose curve cannot be rebuilt, or is rebuilt with a gap
+ # above the FAIL limit, cannot be verified for analysis.
+ if(identical(table,"Target_Outcome_Verification")&&identical(as.character(row$human_include_in_planned_analysis %||b2% ""),"Yes")) {
+  km<-web_b2_km_check(row,settings$engine_root)
+  if(!is.null(km))web_assert(isTRUE(km$ok),paste("This Kaplan-Meier row cannot be verified.",km$message),"USER_ACTION_REQUIRED")
+ }
  row$verification_status<-"Verified";row$verifier<-actor;row$verified_at<-web_now();row$.verified_by<-actor;row$.source<-if(same)"HUMAN VERIFIED (SINGLE REVIEWER)" else "HUMAN VERIFIED";row$.verification_rationale<-rationale;
  row$.verification_mode<-if(same)"SINGLE_REVIEWER" else "INDEPENDENT";row$.single_reviewer_reason<-if(same)reason else NULL;
  for(k in names(row$.values)){row$.values[[k]]$verification<-"HUMAN VERIFIED";row$.values[[k]]$verifier<-actor;row$.values[[k]]$verified_at<-web_now()};x$tables[[table]][[i]]<-row

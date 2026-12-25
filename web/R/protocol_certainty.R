@@ -233,6 +233,9 @@ web_pc_view <- function(con, settings, actor, project_id, version_id) {
       effect_measure = s$effect_measure, pooled_effect = s$pooled_effect, lower_ci = s$lower_ci,
       upper_ci = s$upper_ci, i2 = s$i2, report_ids = x$plan$report_ids,
       effect_unit = as.character(s$effect_unit %||% ""),
+      # Studies whose hazard ratio was rebuilt from a Kaplan-Meier curve, for
+      # the risk-of-bias and imprecision judgements (no automatic downgrade).
+      km_studies = web_pc_km_studies(x$result$study_effects),
       # GRADE for an overall prevalence or incidence estimate, or an
       # association (Iorio et al., BMJ 2015), starts from High with suitable
       # observational studies, as does a prognostic factor association
@@ -303,6 +306,12 @@ web_pc_certainty_save <- function(con, settings, actor, project_id, version_id, 
     e
   })
   web_certainty_record(con, settings, actor, project_id, version_id, entries, rationale)
+}
+
+web_pc_km_studies <- function(rows) {
+  one <- function(v) { v <- as.character(unlist(v)); if (!length(v) || is.na(v[1])) "" else trimws(v[1]) }
+  km <- Filter(function(r) identical(one(r$effect_source), "KM_RECONSTRUCTED"), rows %||b2% list())
+  unique(vapply(km, function(r) { l <- one(r$study_label); if (nzchar(l)) l else one(r$study_id) }, character(1)))
 }
 
 # ---------------------------------------------------------- GRADE-DTA --

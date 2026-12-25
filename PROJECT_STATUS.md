@@ -1,3 +1,34 @@
+# KM — Hazard ratio rebuilt from Kaplan–Meier curves — 2026-12-25
+
+**Scope.** Branch `feature/km-reconstruction`. Plan
+`docs/KM_RECONSTRUCTION_PLAN.md`, approved by the PM on 2026-12-25 (D1–D5);
+implementation changes in its section 11.
+- Engine: `R/utils/km_reconstruction.R` (own Guyot 2012; Cox HR with Wald
+  95% CI; PH note; PASS/WARN/FAIL; deterministic). R/26 turns a verified
+  km_curve row into a reported HR marked KM_RECONSTRUCTED; R/27 pools it.
+- Extraction: schema km fields, R/25 prompt v6 rule 7h, discovery wording.
+- Web: HR suggestion and harmonization rule, editable km fields, CSV upload
+  of digitized points with checksum (option B), overlay of the rebuilt
+  curves on the read points with the check result, PDF of the study,
+  verification refused for an unusable curve, analysis-plan suggestions
+  (reported HR first; sensitivity analysis without rebuilt HRs).
+- Manuscript: methods sentence, legend note, certainty-card note.
+- Validation: km_engine, km_r26_r27, km_web, km_manuscript and the related
+  regression tests passed. Simulated HR 0.6, 200 per group: true log HR
+  -0.362, rebuilt -0.361.
+- AI replay `b2_ai_replay_km` (synthetic PDFs with a drawn KM figure and
+  risk table; live-recorded with PM approval): the AI read the points and
+  the risk table, the check passed (largest gap 0.007) and R/26 rebuilt
+  HR 1.674 (1.191-2.352) against 1.645 from the simulated individual data.
+  b2_ai_replay and b2_ai_replay_dta re-recorded for prompt v6 and pass.
+- Defects found by the replay and fixed: a time-to-event row with a
+  reported HR was refused as "binary raw inputs" (the check matched
+  "event"; pre-existing); a KM row in a result the AI labelled binary was
+  refused HR. Recording from a worktree may name the key file with
+  SRMA_AI_RECORD_ENV_FILE.
+
+**Next.** Run the full suite, then push.
+
 # TEST SUITE — Tests follow the current product; five defects fixed — 2026-12-23
 
 **Scope.** Branch `fix/test-suite`, merged as PR #15 (96de5a7). The full

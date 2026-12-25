@@ -281,6 +281,20 @@ web_stat_report <- function(x,evidence,profiles,protocol,verified_analyses=chara
             "For studies in which no participant or every participant had the outcome, 0.5 was added to the event and non-event counts before the logit transformation."
         },proof)
     }
+    # Hazard ratios rebuilt from Kaplan-Meier curves (R/26, Guyot algorithm),
+    # stated only when one contributes; the sensitivity analysis without them
+    # is named only when an approved one is linked to this analysis.
+    km_rows<-vapply(study,function(row)identical(web_stat_text(row$effect_source),"KM_RECONSTRUCTED"),logical(1))
+    if(any(km_rows)) {
+      linked<-Filter(function(o)identical(web_stat_text(o$plan$role),"SENSITIVITY") &&
+        identical(web_stat_text(o$plan$parent_version),id) &&
+        !any(vapply(o$result$study_effects %||b2% list(),function(row)identical(web_stat_text(row$effect_source),"KM_RECONSTRUCTED"),logical(1))),
+        s$analyses[intersect(names(s$analyses),verified_analyses)])
+      add(id,"km_reconstruction",paste0("When a study did not report a hazard ratio, individual participant data were reconstructed",
+        " from the published Kaplan-Meier curves and numbers at risk with the Guyot algorithm, and the hazard ratio was estimated",
+        " with a Cox proportional hazards model.",if(length(linked))" A sensitivity analysis excluded these estimates." else ""),
+        c(proof,list(km_rebuilt_studies=sum(km_rows),sensitivity=names(linked))))
+    }
     if(p$role %in% c("SUBGROUP","SENSITIVITY","EXPLORATORY")) {
       parent<-s$analyses[[web_stat_text(p$parent_version)]]
       if(is.null(parent) || !p$parent_version %in% verified_analyses || !nzchar(web_stat_text(p$rationale)))gap(id,"linked_analysis") else

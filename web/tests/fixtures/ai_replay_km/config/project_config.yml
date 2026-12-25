@@ -1,0 +1,187 @@
+schema_version: '1.0'
+project:
+  project_id: synthetic-ai-replay-km
+  title: 'Synthetic test review: plasma marker SYN-1 and overall survival after major surgery'
+  short_name: synthetic-ai-replay-km
+  output_prefix: synthetic-ai-replay-km
+  version: '1.0'
+  status: protocol_and_search_development
+  principal_investigator: ''
+  clinical_field: Prognostic factor research
+  protocol_registration:
+    registry: ''
+    registration_number: ''
+    registration_date: ''
+research_question:
+  framework: PICOTS for prognostic factor reviews
+  question: In adults undergoing major surgery, is a high preoperative plasma SYN-1
+    level associated with overall survival, compared with a low level?
+  population:
+    description: Adults undergoing major surgery
+    values:
+    - Adults undergoing major surgery
+  intervention:
+    description: 'Prognostic factor: high preoperative plasma SYN-1 level'
+    values: High plasma SYN-1
+  comparator:
+    description: Low preoperative plasma SYN-1 level
+    values:
+    - Low plasma SYN-1
+  outcomes:
+    primary: Overall survival (hazard ratio, high versus low SYN-1)
+    secondary:
+    - Survival at 2 years
+  framework_elements:
+  - label: Population
+    values: Adults undergoing major surgery
+  - label: Prognostic factor
+    values: High plasma SYN-1
+  - label: Comparator
+    values: Low plasma SYN-1
+  - label: Outcome
+    values: Overall survival
+  - label: Timing
+    values: Up to 3 years after surgery
+  - label: Setting
+    values: Hospital
+eligibility:
+  inclusion:
+  - Adults undergoing major surgery.
+  - Preoperative plasma SYN-1 measured and patients grouped as high or low.
+  - Cohort study reporting overall survival by SYN-1 group (a hazard ratio or a Kaplan-Meier
+    curve with numbers at risk).
+  - Publication status is eligible under the selected publication-status policy.
+  - Language is eligible under the selected language policy.
+  exclusion:
+  - Children.
+  - SYN-1 not measured before surgery.
+  - No survival outcome by SYN-1 group.
+  - Study design is not a cohort study.
+  - Duplicate or overlapping report without unique usable data.
+  - Publication format is ineligible under the selected publication-status policy.
+  study_designs:
+    include:
+    - Prospective or retrospective cohort studies
+    exclude:
+    - Randomized controlled trials
+    - Cross-sectional studies
+    - Case reports
+    - Reviews
+    - Systematic reviews
+    - Meta-analyses
+    - Editorials
+  language_restriction: No language restrictions
+  publication_status:
+    include_peer_reviewed_articles: yes
+    include_preprints: no
+    include_conference_abstracts: no
+  minimum_sample_size: 0
+search:
+  terms_file: config/search_terms.yml
+  databases:
+    pubmed:
+      enabled: yes
+      display_name: PubMed/MEDLINE
+    embase:
+      enabled: no
+      display_name: Embase
+    central:
+      enabled: no
+      display_name: Cochrane CENTRAL
+  additional_sources:
+  - Backward citation chasing of included studies and relevant reviews
+  - Forward citation chasing of included studies and relevant reviews
+  search_start_date: inception
+  search_end_date: ''
+screening:
+  number_of_reviewers: 2
+  independent_screening: yes
+  disagreement_resolution: Resolve disagreements through discussion; unresolved disagreements
+    are adjudicated by the third reviewer.
+  decisions:
+  - Include
+  - Exclude
+  - Unclear
+  decision_rules:
+    include:
+    - The record clearly or potentially describes a cohort study of preoperative plasma
+      SYN-1 and survival after major surgery in adults.
+    - Retain at title and abstract screening when eligibility cannot be confidently
+      excluded.
+    exclude:
+    - Exclude only when the record clearly meets at least one predefined exclusion
+      reason.
+    - Assign one primary exclusion reason at full-text screening.
+    unclear:
+    - Use when available information is insufficient to determine eligibility.
+    - Retrieve the full text or seek clarification before making a final decision.
+  exclusion_reasons:
+  - code: E01
+    label: Ineligible population
+    description: The participants are not adults undergoing major surgery.
+  - code: E02
+    label: Ineligible prognostic factor
+    description: SYN-1 was not measured before surgery or not grouped as high or low.
+  - code: E03
+    label: No survival outcome
+    description: No overall survival by SYN-1 group (no hazard ratio and no Kaplan-Meier
+      curve with numbers at risk).
+  - code: E04
+    label: Ineligible study design
+    description: The study is not a cohort study.
+  - code: E05
+    label: Duplicate or overlapping report
+    description: The report duplicates an included dataset and provides no unique
+      usable data.
+  - code: E06
+    label: Ineligible publication format
+    description: The report is not eligible under the selected publication-status
+      policy.
+  reviewers:
+    reviewer_1:
+      name: ''
+      initials: ''
+    reviewer_2:
+      name: ''
+      initials: ''
+    third_reviewer:
+      name: ''
+      initials: ''
+data_extraction:
+  reviewers: 2
+  independent_extraction: yes
+  disagreement_resolution: Resolve discrepancies through consensus; unresolved discrepancies
+    are adjudicated by a third reviewer.
+risk_of_bias:
+  randomized_trials: Not applicable because randomized trials are not eligible.
+  nonrandomized_studies: QUIPS for prognostic factor studies.
+certainty_of_evidence:
+  framework: GRADE for prognostic factors.
+reporting:
+  guideline: PRISMA 2020
+  target_journal: ''
+naming:
+  pubmed_basename: pubmed_synthetic-ai-replay-km
+  embase_basename: embase_synthetic-ai-replay-km
+  central_basename: central_synthetic-ai-replay-km
+  merged_records_basename: all_database_records_before_deduplication
+  deduplicated_records_basename: deduplicated_records_for_screening
+  removed_duplicates_basename: removed_duplicate_records
+  deduplication_map_basename: deduplication_map
+  prisma_counts_basename: search_and_deduplication_counts
+  screening_workbook_basename: title_abstract_screening_workbook
+  completed_screening_workbook_basename: title_abstract_screening_completed
+paths:
+  search_terms_file: config/search_terms.yml
+  search_strategies_directory: search_strategies
+  raw_search_directory: data/raw/search
+  pubmed_directory: data/raw/search/pubmed
+  embase_directory: data/raw/search/embase
+  central_directory: data/raw/search/central
+  processed_search_directory: data/processed/search
+  processed_screening_directory: data/processed/screening
+  screening_results_directory: results/screening
+  logs_directory: results/logs
+  figures_directory: results/figures
+  tables_directory: results/tables
+  manuscript_directory: results/manuscript
