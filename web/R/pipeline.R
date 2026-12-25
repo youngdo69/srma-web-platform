@@ -338,7 +338,105 @@ web_paths_overlap <- function(a, b) {
   identical(a, b) || startsWith(a, paste0(b, ".")) || startsWith(b, paste0(a, "."))
 }
 
-web_assert_no_edit_decision_conflicts <- function(decisions, selections, edit_names) {
+
+# A direct edit of the prepared search concepts arrives as a whole YAML
+# document. Only the parts the researcher actually changed count as the edit:
+# search concepts compared one record at a time (by concept_id), every other
+# field one value at a time. Each change is list(path, record, value, removed).
+web_terms_edit_changes <- function(original, edited) {
+  changes <- list()
+  add <- function(path, record = "", value = NULL, removed = FALSE)
+    changes[[length(changes) + 1L]] <<- list(path = path, record = record, value = value, removed = removed)
+  named <- function(x) is.list(x) && length(x) > 0L && !is.null(names(x)) && all(nzchar(names(x)))
+  ids <- function(records) vapply(records, function(r)
+    if (is.list(r) && length(r$concept_id) == 1L) as.character(r$concept_id) else "", character(1))
+  walk <- function(a, b, path) {
+    if (identical(path, "search.concepts") && is.list(a) && is.list(b)) {
+      ia <- ids(a); ib <- ids(b)
+      if (all(nzchar(c(ia, ib))) && !anyDuplicated(ia) && !anyDuplicated(ib)) {
+        for (id in union(ia, ib)) {
+          ra <- if (id %in% ia) a[[match(id, ia)]] else NULL
+          rb <- if (id %in% ib) b[[match(id, ib)]] else NULL
+          if (!identical(ra, rb)) add(path, id, rb, is.null(rb))
+        }
+        if (!identical(intersect(ia, ib), intersect(ib, ia))) add(path, "", b)
+        return(invisible())
+      }
+    }
+    if (named(a) && named(b)) {
+      for (k in union(names(a), names(b))) {
+        child <- if (nzchar(path)) paste(path, k, sep = ".") else k
+        if (!identical(a[[k]], b[[k]])) {
+          if (is.null(b[[k]])) add(child, removed = TRUE)
+          else if (is.null(a[[k]])) add(child, value = b[[k]])
+          else walk(a[[k]], b[[k]], child)
+        }
+      }
+      return(invisible())
+    }
+    if (!identical(a, b)) add(path, value = b)
+  }
+  walk(original, edited, "")
+  changes
+}
+
+# Put the researcher's changes onto search concepts that the selected Human
+# Decisions have already patched.
+web_terms_apply_changes <- function(terms, changes) {
+  for (ch in changes) {
+    keys <- strsplit(ch$path, ".", fixed = TRUE)[[1L]]
+    if (nzchar(ch$record)) {
+      records <- terms$search$concepts
+      if (!is.list(records)) records <- list()
+      at <- which(vapply(records, function(r) identical(as.character(r$concept_id), ch$record), logical(1)))
+      if (isTRUE(ch$removed)) {
+        if (length(at)) records <- records[-at]
+      } else if (length(at)) records[[at[[1L]]]] <- ch$value
+      else records[[length(records) + 1L]] <- ch$value
+      terms$search$concepts <- records
+    } else if (isTRUE(ch$removed)) {
+      terms <- web_terms_set(terms, keys, NULL)
+    } else {
+      terms <- web_terms_set(terms, keys, ch$value)
+    }
+  }
+  terms
+}
+web_terms_set <- function(x, keys, value) {
+  if (!length(keys) || !nzchar(keys[[1L]])) return(value)
+  if (!is.list(x)) x <- list()
+  k <- keys[[1L]]
+  if (length(keys) == 1L) {
+    if (is.null(value)) x[[k]] <- NULL else x[k] <- list(value)
+    return(x)
+  }
+  x[k] <- list(web_terms_set(x[[k]], keys[-1L], value))
+  x
+}
+
+# What part of the search concepts a decision operation touches: its path and,
+# for an operation on one concept record, that record's concept_id.
+web_terms_operation_scope <- function(operation) {
+  path <- web_normalize_patch_path(operation$path)
+  record <- ""
+  json <- function(v) tryCatch(jsonlite::fromJSON(as.character(v), simplifyVector = FALSE), error = function(e) NULL)
+  key <- as.character(unlist(operation$match_key, use.names = FALSE))
+  if (length(key) == 1L && identical(key, "concept_id") && length(operation$match_value_json)) {
+    v <- json(operation$match_value_json); if (length(v) == 1L && !is.list(v)) record <- as.character(v)
+  } else if (identical(path, "search.concepts") && identical(as.character(operation$operation), "append_record")) {
+    v <- json(operation$value_json); if (is.list(v) && length(v$concept_id) == 1L) record <- as.character(v$concept_id)
+  }
+  list(path = path, record = record)
+}
+web_terms_change_overlaps <- function(change, scope) {
+  cp <- web_normalize_patch_path(change$path)
+  if (!web_paths_overlap(cp, scope$path)) return(FALSE)
+  # Two different concept records do not overlap.
+  !(identical(cp, "search.concepts") && identical(scope$path, "search.concepts") &&
+    nzchar(change$record) && nzchar(scope$record) && !identical(change$record, scope$record))
+}
+
+web_assert_no_edit_decision_conflicts <- function(decisions, selections, edit_names, terms_changes = NULL) {
   if (!length(edit_names) || !length(decisions) || !length(selections)) return(invisible(TRUE))
   conflicts <- character()
 
@@ -369,10 +467,12 @@ web_assert_no_edit_decision_conflicts <- function(decisions, selections, edit_na
         target <- if (!length(target_parts)) "" else paste(target_parts, collapse = ".")
         path <- if (is.null(operation$path)) "" else operation$path
         if (!identical(target, edit_scope$target)) next
-        if (identical(target, "search_terms") ||
-            any(vapply(edit_scope$paths, web_paths_overlap, logical(1), b = path))) {
-          conflicts <- c(conflicts, edit_name)
-        }
+        overlap <- if (identical(target, "search_terms")) {
+          # Without the list of changed parts, any search-concept edit overlaps.
+          is.null(terms_changes) || any(vapply(terms_changes, web_terms_change_overlaps, logical(1),
+            scope = web_terms_operation_scope(operation)))
+        } else any(vapply(edit_scope$paths, web_paths_overlap, logical(1), b = path))
+        if (overlap) conflicts <- c(conflicts, paste0(edit_name, " (", decision_id, ")"))
       }
     }
   }
@@ -381,10 +481,12 @@ web_assert_no_edit_decision_conflicts <- function(decisions, selections, edit_na
   web_assert(
     !length(conflicts),
     paste0(
-      "Use the listed Human Decision instead of direct Edit for: ",
+      "A direct edit changes the same part of the plan as a decision you chose. ",
+      "Undo that edit, or make the change through the decision: ",
       paste(conflicts, collapse = ", "),
       "."
-    )
+    ),
+    "USER_ACTION_REQUIRED"
   )
   invisible(TRUE)
 }
@@ -406,7 +508,9 @@ web_activate_draft <- function(con,settings,actor,project_id,version_id,selectio
   # canonical draft plus the selected canonical patches only.
   edit_preview <- web_apply_initialization_edits(original_config, original_terms, edits)
   edited_fields <- edit_preview$edited_fields
-  web_assert_no_edit_decision_conflicts(review$decisions, selections, edited_fields)
+  terms_changes <- if ("search_terms" %in% edited_fields)
+    web_terms_edit_changes(original_terms, edit_preview$terms) else NULL
+  web_assert_no_edit_decision_conflicts(review$decisions, selections, edited_fields, terms_changes)
 
   rationale <- if (length(edited_fields)) {
     paste0("Human review completed in Web UI. Edited generated fields: ", paste(edited_fields, collapse = ", "), ".")
@@ -443,7 +547,10 @@ web_activate_draft <- function(con,settings,actor,project_id,version_id,selectio
   if (length(edited_fields)) {
     final_edited <- web_apply_initialization_edits(activated_config, activated_terms, edits)
     activated_config <- final_edited$config
-    activated_terms <- final_edited$terms
+    # The search-concept edit adds only what the researcher changed, on top of
+    # the concepts the selected decisions produced.
+    if ("search_terms" %in% edited_fields)
+      activated_terms <- web_terms_apply_changes(activated_terms, terms_changes)
 
     yaml::write_yaml(activated_config,file.path(root,"config/project_config.yml"))
     yaml::write_yaml(activated_terms,file.path(root,active_terms_path))
