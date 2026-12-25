@@ -90,7 +90,35 @@ ok(grepl('shiny::uiOutput("analysis_km_note")', an_ui, fixed = TRUE) && grepl("a
   "the analysis step shows the note and the two suggestions")
 ok(grepl("Write 'No' in adjusted unless the ", r25, fixed = TRUE), "R/25 marks Kaplan-Meier rows as unadjusted")
 
-# 7. Korean text.
+# 7. Verification check, overlay plot and guard (Phase 4).
+sim <- function(n, rate, seed) { set.seed(seed); te <- stats::rexp(n, rate); tc <- pmin(stats::runif(n, 4, 24), 15)
+  data.frame(time = round(pmin(te, tc), 3), event = as.integer(te <= tc)) }
+kme <- new.env(); sys.source("R/utils/km_reconstruction.R", envir = kme)
+corner <- function(d) { f <- survival::survfit(survival::Surv(time, event) ~ 1, data = d); ev <- f$n.event > 0; t <- f$time[ev]; s <- f$surv[ev]
+  kme$km_format_pairs(c(0, rep(t, each = 2)), round(c(1, as.vector(rbind(c(1, s[-length(s)]), s))), 4)) }
+risk <- function(d, t = seq(0, 15, 3)) kme$km_format_pairs(t, vapply(t, function(x) sum(d$time >= x), numeric(1)))
+d1 <- sim(120, 0.05, 1); d2 <- sim(120, 0.09, 2)
+good <- list(data_type = "km_curve", km_y_scale = "Survival probability", km_time_unit = "months",
+  human_verified_km_intervention_points = corner(d1), human_verified_km_comparator_points = corner(d2),
+  human_verified_km_intervention_at_risk = risk(d1), human_verified_km_comparator_at_risk = risk(d2))
+chk <- web_b2_km_check(good, getwd())
+ok(identical(chk$status, "PASS") && isTRUE(chk$ok) && grepl("^The rebuilt curves match the read points", chk$message) &&
+  grepl("^Rebuilt hazard ratio [0-9.]+ \\(95% CI", chk$hr), "a well-read curve passes with a plain message and the rebuilt HR")
+bad <- good; bad$human_verified_km_intervention_at_risk <- "0,120; 3,130"
+chk_bad <- web_b2_km_check(bad, getwd())
+ok(!isTRUE(chk_bad$ok) && grepl("^The curve cannot be rebuilt: Intervention: the numbers at risk increase", chk_bad$message), "an impossible risk table is not usable")
+ok(is.null(web_b2_km_check(list(data_type = "reported_effect", km_intervention_points = "0,1; 3,0.9"), getwd())), "a reported-effect row is not checked")
+png_file <- tempfile(fileext = ".png"); grDevices::png(png_file, 800, 600); web_b2_km_plot(chk, "months"); grDevices::dev.off()
+ok(file.exists(png_file) && file.info(png_file)$size > 5000, "overlay plot of rebuilt curves, read points and numbers at risk")
+ok(grepl('km<-web_b2_km_check(row,settings$engine_root)', ev, fixed = TRUE) &&
+  grepl("This Kaplan-Meier row cannot be verified.", ev, fixed = TRUE), "verification refuses a Kaplan-Meier row that is not usable")
+idn <- paste(readLines("web/R/identity.R", warn = FALSE), collapse = "\n")
+ok(grepl('evidence_km_check=c("project_id","version_id","values")', idn, fixed = TRUE) &&
+  grepl('"evidence_pdf", "evidence_km_check",', idn, fixed = TRUE), "preview and PDF are read-only requests")
+ok(grepl('shiny::plotOutput("evidence_km_plot"', ui, fixed = TRUE) && grepl('shiny::downloadButton("evidence_km_pdf"', ui, fixed = TRUE),
+  "the verification box shows the plot and the PDF button")
+
+# 8. Korean text.
 ko <- jsonlite::fromJSON("web/ui/i18n_ko.json", simplifyVector = FALSE)
 labels <- vapply(c(km_fields, "km_coordinate_source"), function(f) web_b2_field_label(f), character(1))
 upload_text <- c("Digitized points (optional)", "Upload digitized points for the intervention curve (CSV: time, value)",
@@ -100,13 +128,18 @@ upload_text <- c("Digitized points (optional)", "Upload digitized points for the
   "Set up the sensitivity analysis without rebuilt hazard ratios", "Choose the approved main analysis first.",
   "Rows selected: reported hazard ratios first. Check the selection, then complete and save the plan.",
   "Sensitivity analysis set up without rebuilt hazard ratios. Check the selection, then complete and save the plan.",
-  "Every study of the main analysis uses a rebuilt hazard ratio, so there is nothing left to analyse without them.")
+  "Every study of the main analysis uses a rebuilt hazard ratio, so there is nothing left to analyse without them.",
+  "Check the rebuilt curve against the figure", "Open the PDF of this study", "Rebuild the curve from the values below",
+  "No full-text PDF is saved for this report.")
 for (l in c(labels, paste("Verified:", labels), "A Kaplan-Meier curve gives a hazard ratio (HR).", m$detail, upload_text))
   ok(!is.null(ko$exact[[l]]), paste("Korean text for:", l))
 pat <- vapply(ko$patterns, function(p) p[[1]], character(1))
 for (msg in c("Kaplan-Meier curve with numbers at risk; hazard ratio rebuilt in R/26 (time in months)",
   "12 digitized points loaded for the intervention curve. Check them against the figure, then save.",
   "12 digitized points loaded for the comparator curve. Check them against the figure, then save.",
-  "2 hazard ratio(s) in this group were rebuilt from a published Kaplan-Meier curve: S2, S3. A reported hazard ratio is used first; a sensitivity analysis without the rebuilt values is recommended."))
+  "2 hazard ratio(s) in this group were rebuilt from a published Kaplan-Meier curve: S2, S3. A reported hazard ratio is used first; a sensitivity analysis without the rebuilt values is recommended.",
+  chk$message, chk$hr, chk_bad$message, paste("This Kaplan-Meier row cannot be verified.", chk_bad$message),
+  "Warning: the rebuilt comparator curve differs from the read points by up to 0.045 at time 12, and numbers at risk differ by up to 3. Check the points or upload digitized points.",
+  "Figure: Figure 2. The lines are the curves rebuilt from the points and numbers at risk below; the dots are the read points. Compare them with the figure in the PDF."))
   ok(any(vapply(pat, function(p) grepl(p, msg), logical(1))), paste("Korean pattern for:", msg))
 cat("km_web: PASS\n")

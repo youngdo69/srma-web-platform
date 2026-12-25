@@ -150,6 +150,8 @@ web_request <- function(con, token, action, args = list(), csrf = NULL, expected
     evidence_review_proposal=c("project_id","version_id","table","row_id","decision","rationale"),
     evidence_add_row=c("project_id","version_id","row_id"),
     evidence_start=c("project_id","version_id"), evidence_view=c("project_id","version_id"),
+    evidence_pdf=c("project_id","version_id","screening_id","destination"),
+    evidence_km_check=c("project_id","version_id","values"),
     evidence_accept=c("project_id","version_id","job_id"),
     evidence_edit=c("project_id","version_id","table","row_id","values"),
     evidence_verify=c("project_id","version_id","table","row_id","approved","rationale","single_reviewer","single_reviewer_reason"),
@@ -177,7 +179,7 @@ web_request <- function(con, token, action, args = list(), csrf = NULL, expected
     "The request contains unsupported fields.")
   web_assert(is.list(args) && !any(c("actor", "user_id", "identity", "con", "settings", "upload_root", "private") %in% names(args)),
     "The request contains an unsupported identity field.")
-  reads <- c("service_status","audit_list","audit_export","security_summary","release_qc_list","release_catalog","release_package_list","release_download_item","release_download_package","qc_list","qc_view","manuscript_catalog","manuscript_view","analysis_catalog","analysis_view","nma_catalog","nma_view","nma_check","evidence_view", "initialization_review", "view", "projects", "workspaces", "configuration", "download", "database_info", "download_strategy", "database_status")
+  reads <- c("service_status","audit_list","audit_export","security_summary","release_qc_list","release_catalog","release_package_list","release_download_item","release_download_package","qc_list","qc_view","manuscript_catalog","manuscript_view","analysis_catalog","analysis_view","nma_catalog","nma_view","nma_check","evidence_view", "evidence_pdf", "evidence_km_check", "initialization_review", "view", "projects", "workspaces", "configuration", "download", "database_info", "download_strategy", "database_status")
   if (!action %in% c(reads,"qc_confirmation","qc_review_pdf","manuscript_author_ready","r40_status","dossier_status","qc_final_state"))
     web_assert(is.character(csrf) && length(csrf) == 1L && !is.null(expected_csrf) && identical(csrf, expected_csrf),
       "Refresh this page before trying again.")
@@ -253,6 +255,8 @@ web_request <- function(con, token, action, args = list(), csrf = NULL, expected
     evidence_add_row=do.call(web_b2_add_row,c(list(con=con,settings=settings,actor=actor),args)),
     evidence_start=do.call(web_b2_start,c(list(con=con,settings=settings,actor=actor),args)),
     evidence_view=do.call(web_b2_view,c(list(con=con,settings=settings,actor=actor),args)),
+    evidence_pdf=do.call(web_b2_report_pdf,c(list(con=con,settings=settings,actor=actor),args)),
+    evidence_km_check=do.call(web_b2_km_preview,c(list(con=con,settings=settings,actor=actor),args)),
     evidence_accept=do.call(web_b2_accept,c(list(con=con,settings=settings,actor=actor),args)),
     evidence_edit={web_b2_assert_latest_evidence(con,args$project_id,args$version_id)
       do.call(web_b2_edit,c(list(con=con,settings=settings,actor=actor),args))},

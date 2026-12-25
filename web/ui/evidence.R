@@ -1,9 +1,3 @@
-# A Kaplan-Meier row: the curve data type, or read points already present.
-web_b2_ui_is_km_row <- function(a) {
-  v<-function(k)tolower(trimws(as.character(a[[k]] %||b2% "")))
-  any(c(v("human_verified_data_type"),v("data_type"))=="km_curve")||
-    any(nzchar(c(v("km_intervention_points"),v("human_verified_km_intervention_points"))))
-}
 # Plain labels for the diagnostic accuracy (2x2) and Kaplan-Meier fields; other fields keep
 # their field name with spaces.
 web_b2_field_label <- function(k) {
@@ -2442,9 +2436,33 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
      shiny::p(style="margin:6px 0 9px;",
       "If the AI-read points do not follow the published curve, digitize the curve yourself (for example with WebPlotDigitizer) and upload a CSV with two columns: time and curve value, in the units of the figure. The upload fills the points field below; check it and save."),
      shiny::fileInput("evidence_km_csv_intervention","Upload digitized points for the intervention curve (CSV: time, value)",accept=c(".csv","text/csv")),
-     shiny::fileInput("evidence_km_csv_comparator","Upload digitized points for the comparator curve (CSV: time, value)",accept=c(".csv","text/csv")))
+     shiny::fileInput("evidence_km_csv_comparator","Upload digitized points for the comparator curve (CSV: time, value)",accept=c(".csv","text/csv")),
+     shiny::strong("Check the rebuilt curve against the figure"),
+     shiny::p(style="margin:6px 0;",paste0("Figure: ",as.character(a$human_verified_source_location %||b2% a$source_location %||b2% "not recorded"),
+      ". The lines are the curves rebuilt from the points and numbers at risk below; the dots are the read points. Compare them with the figure in the PDF.")),
+     shiny::downloadButton("evidence_km_pdf","Open the PDF of this study"),
+     shiny::actionButton("evidence_km_check_run","Rebuild the curve from the values below",class="btn-sm"),
+     shiny::uiOutput("evidence_km_check_text"),
+     shiny::plotOutput("evidence_km_plot",height="440px"))
   )
  })
+ km_preview<-shiny::reactiveVal(NULL)
+ shiny::observeEvent(input$evidence_row,km_preview(NULL),ignoreInit=FALSE)
+ shiny::observeEvent(input$evidence_km_check_run,{
+  fields<-as.character(field_names());a<-selected();shiny::req(length(fields))
+  values<-lapply(a[!startsWith(names(a),".")],function(v)paste(as.character(unlist(v)),collapse="; "))
+  for(i in seq_along(fields))values[[fields[i]]]<-as.character(input[[paste0("evf_",i)]] %||b2% "")
+  km_preview(safe(request("evidence_km_check",list(project_id=input$project,version_id=input$version,values=values))))
+ })
+ output$evidence_km_check_text<-shiny::renderUI({z<-km_preview();shiny::req(z)
+  col<-switch(z$status,PASS="#166534",WARN="#92400e","#991b1b")
+  shiny::div(style=paste0("margin:8px 0;color:",col,";"),shiny::p(style="margin:0;",z$message),
+   if(!is.null(z$hr))shiny::p(style="margin:2px 0 0;color:#334155;",z$hr))})
+ output$evidence_km_plot<-shiny::renderPlot({z<-km_preview();shiny::req(z,z$result)
+  a<-selected();web_b2_km_plot(z,as.character(a$human_verified_km_time_unit %||b2% a$km_time_unit %||b2% ""))})
+ output$evidence_km_pdf<-shiny::downloadHandler(filename=function()paste0(as.character(selected()$screening_id %||b2% "study"),".pdf"),
+  content=function(file){shiny::req(!is.null(safe(request("evidence_pdf",list(project_id=input$project,version_id=input$version,
+   screening_id=as.character(selected()$screening_id),destination=file)))))},contentType="application/pdf")
  km_sources<-shiny::reactiveVal(list())
  shiny::observeEvent(input$evidence_row,km_sources(list()),ignoreInit=FALSE)
  km_upload<-function(file,group,field){
