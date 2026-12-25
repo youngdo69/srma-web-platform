@@ -1,0 +1,11 @@
+(
+  "Glycated Hemoglobin"[Mesh]
+  OR HbA1c[Title/Abstract]
+  OR "glycated haemoglobin"[Title/Abstract]
+  OR "glycated hemoglobin"[Title/Abstract]
+)
+AND
+(
+  "Diabetes Mellitus, Type 2"[Mesh]
+  OR diabetes[Title/Abstract]
+)
