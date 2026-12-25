@@ -1,3 +1,21 @@
+# KM — Hazard ratio rebuilt from Kaplan–Meier curves — 2026-12-25
+
+**Scope.** Branch `feature/km-reconstruction`. Plan
+`docs/KM_RECONSTRUCTION_PLAN.md`, approved by the PM on 2026-12-25 (D1–D5).
+- Phase 1 done: `R/utils/km_reconstruction.R` (own Guyot 2012
+  implementation; Cox HR with Wald 95% CI; proportional-hazards note; PASS /
+  WARN / FAIL checks; deterministic). Not yet called by the engine, so not
+  yet in the source manifest.
+- Validation: `web/tests/km_engine.R` (scientific runtime) passed.
+  Simulated HR 0.6 with 200 per group: true log HR -0.362, rebuilt -0.361.
+  Rounded and sparse readings, cumulative incidence in %, a landmark curve
+  and reported total events pass; invalid inputs are refused.
+- Known limit: a small misreading that censoring can absorb is not detected
+  from the numbers; the overlay with the PDF figure (Phase 4) is the guard.
+
+**Next.** Phase 2: extraction fields, R/25 prompt, Web discovery kind and
+the researcher CSV upload (option B).
+
 # TEST SUITE — Tests follow the current product; five defects fixed — 2026-12-23
 
 **Scope.** Branch `fix/test-suite`, merged as PR #15 (96de5a7). The full
