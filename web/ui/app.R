@@ -402,6 +402,8 @@ web_app <- function(settings) {
         .srma-identity { min-width:240px; text-align:right; font-size:17px; }
         .srma-notice { margin: 6px 0 14px; color:#1f3347; font-weight:600; font-size:17px; }
         .srma-notice.error { color:#b42318; }
+        .srma-english-input { display:none; margin:4px 0 12px; padding:10px 14px; border:1px solid #f0c36d; border-radius:9px; background:#fff8e6; color:#7a4b00; font-weight:600; font-size:16px; }
+        html[lang='ko'] .srma-english-input { display:block; }
         .nav-tabs { gap: 3px; border-bottom-color:#cbd5e1; }
         .nav-tabs .nav-link {
           color:#1f5f8b;
@@ -774,6 +776,10 @@ web_app <- function(settings) {
         ),
         shiny::div(class = "srma-identity", web_i18n_switch(), shiny::uiOutput("identity_ui"))
       ),
+      # Shown only while the screen is in Korean: what is typed is still used
+      # as English (searches, protocol, manuscript).
+      shiny::div(class = "srma-english-input", id = "srma-english-input", role = "note",
+        "Please write all entries in English: research topics, plan edits, screening notes and comments. Searches, protocols and manuscripts are produced in English."),
       shiny::div(class = "srma-notice", id = "srma-notice", shiny::textOutput("notice")),
       shiny::tags$script(shiny::HTML("(function(){function reg(){if(!window.Shiny||!Shiny.addCustomMessageHandler)return false;Shiny.addCustomMessageHandler('srma_notice_kind',function(k){var el=document.getElementById('srma-notice');if(!el)return;el.classList.remove('error','info');if(k==='error'||k==='info')el.classList.add(k);});return true;}if(!reg()){if(window.jQuery)jQuery(document).on('shiny:connected',reg);}})();")),
       shiny::uiOutput("workspace_ui")
