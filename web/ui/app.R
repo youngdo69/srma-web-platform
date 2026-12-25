@@ -4414,8 +4414,12 @@ web_app <- function(settings) {
       r<-draft_review();shiny::req(r,input$project,input$version,r$canonical)
       c <- r$canonical
       if(!identical(r$project_id,input$project)||!identical(r$version_id,input$version)) {notice("Reload the draft for this selected version.");return()}
+      # Say what is missing instead of a generic refusal.
+      if(!isTRUE(input$approve_canonical)) {notice("Tick the box above the button to confirm that you reviewed the plan, then approve again.");return()}
       selections<-setNames(lapply(seq_along(c$decisions),function(i)input[[paste0("canonical_decision_",i)]]),
         vapply(c$decisions,`[[`,character(1),"decision_id"))
+      unchosen<-names(selections)[!vapply(selections,function(x)length(x)==1L&&!is.na(x)&&nzchar(x),logical(1))]
+      if(length(unchosen)) {notice(paste0("Choose an option for every decision before approving: ",paste(unchosen,collapse=", "),"."));return()}
       saved<-safe(request("activate_draft",list(
         project_id=r$project_id,
         version_id=r$version_id,
