@@ -106,6 +106,8 @@ web_pc_server <- function(input, output, session, request, safe, notice, refresh
     shiny::div(style = "border:1px solid #e2e8f0;border-radius:8px;padding:14px;margin:12px 0;",
       shiny::h4("2. Certainty of evidence (GRADE)"),
       shiny::p("Start: High for randomized trials and for pooled one-group estimates (prevalence, mean, incidence rate, correlation), Low for other observational evidence. The certainty is calculated from the downgrades; give a reason for each downgrade."),
+      if (isTRUE(v$prognostic))
+        shiny::p("This is a prognostic factor review: the association of the prognostic factor with each outcome starts High, also from cohort studies (GRADE for prognostic factors)."),
       if (any(vapply(v$analyses, function(a) nzchar(as.character(a$component %||b2% "")), logical(1))))
         shiny::p("Diagnostic accuracy is rated twice, for sensitivity and for specificity. Accuracy studies that enrol one group of people suspected of the condition start High; case-control (two-gate) designs start Low."),
       cards,

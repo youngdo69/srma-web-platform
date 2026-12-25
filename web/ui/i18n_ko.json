@@ -3166,7 +3166,8 @@
 "A diagnostic accuracy rating is for sensitivity or specificity.": "진단 정확도 평가는 민감도 또는 특이도에 대한 것이어야 합니다.",
 "Give the prevalence as a proportion between 0 and 1.": "유병률을 0과 1 사이의 비율로 입력하세요.",
 "Tick the box above the button to confirm that you reviewed the plan, then approve again.": "버튼 위의 확인란에 체크해 계획을 검토했음을 확인한 뒤 다시 승인하세요.",
-"Please write all entries in English: research topics, plan edits, screening notes and comments. Searches, protocols and manuscripts are produced in English.": "모든 입력은 영어로 해 주세요. 연구 주제, 계획 수정, 선별 메모와 의견도 영어로 적어야 합니다. 검색식, 프로토콜과 원고는 영어로 만들어집니다."
+"Please write all entries in English: research topics, plan edits, screening notes and comments. Searches, protocols and manuscripts are produced in English.": "모든 입력은 영어로 해 주세요. 연구 주제, 계획 수정, 선별 메모와 의견도 영어로 적어야 합니다. 검색식, 프로토콜과 원고는 영어로 만들어집니다.",
+"This is a prognostic factor review: the association of the prognostic factor with each outcome starts High, also from cohort studies (GRADE for prognostic factors).": "예후 인자 리뷰입니다. 예후 인자와 각 결과의 연관성은 코호트 연구에서도 높음(High)에서 시작합니다(예후 인자용 GRADE)."
 },
 "patterns": [
 ["Choose an option for every decision before approving: (.+)\\.", "승인하기 전에 모든 판단 항목에서 선택지를 고르세요: $1."],

@@ -162,6 +162,9 @@ srma_qc_adaptive_design_catalog <- function() list(
     "cross over rct","randomized cross over trial"),tool="ROB2_CROSSOVER"),
   DTA=list(aliases=c("diagnostic test accuracy","diagnostic accuracy study","dta","diagnostic test accuracy study",
     "cross sectional diagnostic accuracy study","diagnostic accuracy"),tool="QUADAS",validator="CANONICAL_R36_R37"),
+  # Prognostic factor studies, assessed with QUIPS when the approved plan names it.
+  PROGNOSTIC=list(aliases=c("prognostic factor study","prognostic cohort study","prognostic study"),
+    tool="QUIPS",validator="CANONICAL_R36_R37"),
   EXPOSURE=list(aliases=c("exposure study","nonrandomized study of exposures"),tool="ROBINS_E"),
   PREDICTION=list(aliases=c("prediction model","prognostic prediction model"),tool="PROBAST"),
   SINGLE_ARM=list(aliases=c("single arm","single arm observational cohort","case series","single arm cohort")))
@@ -186,7 +189,7 @@ srma_qc_adaptive_tool <- function(value) {
   switch(key,"rob 2"="ROB2","cochrane rob 2"="ROB2","rob 2 2019"="ROB2","rob2"="ROB2","robins i"="ROBINS_I",
     "robins i 2016"="ROBINS_I","robins i v2"="ROBINS_I_V2","rob 2 cluster"="ROB2_CLUSTER",
     "rob 2 crossover"="ROB2_CROSSOVER","quadas 2"="QUADAS","quadas c"="QUADAS","robins e"="ROBINS_E",
-    "probast"="PROBAST",srma_qc_adaptive_tool_text(key))
+    "probast"="PROBAST","quips"="QUIPS","quips 2013"="QUIPS",srma_qc_adaptive_tool_text(key))
 }
 # A configured tool written as a sentence ("Cochrane Risk of Bias 2 (RoB 2),
 # including the cluster-randomized variant when applicable") names its main
@@ -199,6 +202,7 @@ srma_qc_adaptive_tool_text <- function(key) {
   if(grepl(" robins e ",k) || grepl("risk of bias in non randomi[sz]ed studies of exposures",k))return("ROBINS_E")
   if(grepl(" quadas",k))return("QUADAS")
   if(grepl(" probast ",k))return("PROBAST")
+  if(grepl(" quips ",k) || grepl("quality in prognosis stud",k))return("QUIPS")
   if(grepl(" rob ?2 | risk of bias 2 | risk of bias tool 2 ",k))return("ROB2")
   key
 }
@@ -206,9 +210,25 @@ srma_qc_adaptive_tool_text <- function(key) {
 srma_qc_adaptive_tools <- function(config,design) {
   if(!is.list(config))return(srma_qc_link_ids(config))
   specific<-switch(design,RCT=c("randomized_trials","RCT"),NRSI=c("nonrandomized_studies","NRSI"),
+    PROGNOSTIC=c("prognostic_studies","nonrandomized_studies","randomized_trials"),
     CLUSTER_RCT="cluster_trials",CROSSOVER_RCT="crossover_trials",character())
   chosen<-srma_qc_link_ids(config[intersect(specific,names(config))])
   if(length(chosen))chosen else srma_qc_link_ids(config[intersect(c("tool","tools","instrument"),names(config))])
+}
+
+# When the approved plan names QUIPS for non-randomized studies, a verified
+# non-randomized design (cohort, registry, or another observational design) is
+# a prognostic factor study; when it names QUIPS for randomized trials, so is a
+# trial. The canonical R/36 makes the same assignment.
+srma_qc_adaptive_prognostic <- function(design,config) {
+  quips<-function(field)is.list(config) && "QUIPS" %in% vapply(srma_qc_link_ids(config[[field]]),
+    srma_qc_adaptive_tool,character(1))
+  nonrandomized<-quips("nonrandomized_studies") || quips("prognostic_studies")
+  randomized<-quips("randomized_trials")
+  out<-design
+  out[design %in% c("NRSI","OTHER_DESIGN","SINGLE_ARM","EXPOSURE") & nonrandomized]<-"PROGNOSTIC"
+  out[design %in% c("RCT","CLUSTER_RCT","CROSSOVER_RCT") & randomized]<-"PROGNOSTIC"
+  out
 }
 
 srma_qc_adaptive_study_rob <- function(e,ids,config,protocol,links,intervention_review,manifest) {
@@ -224,8 +244,8 @@ srma_qc_adaptive_study_rob <- function(e,ids,config,protocol,links,intervention_
   selected_reports<-srma_qc_link_list(e$tables$Author_Final_Review)
   verified<-function(r)srma_qc_one(r$verification_status) %in% c("Verified","Corrected") &&
     nzchar(srma_qc_one(r$.verified_by)) && nzchar(srma_qc_one(r$source_location))
-  planned_designs<-unique(vapply(srma_qc_link_ids(config$eligibility$study_designs$include),
-    srma_qc_adaptive_design,character(1)))
+  planned_designs<-unique(srma_qc_adaptive_prognostic(vapply(srma_qc_link_ids(config$eligibility$study_designs$include),
+    srma_qc_adaptive_design,character(1)),config$risk_of_bias))
   approved<-identical(links$rob$approval,"APPROVED") && identical(links$rob$stage,"VERIFIED_SOURCE")
   reviews<-lapply(ids,function(id) {
     records<-Filter(function(r)identical(srma_qc_one(r$study_id),id),selected_reports)
@@ -236,7 +256,7 @@ srma_qc_adaptive_study_rob <- function(e,ids,config,protocol,links,intervention_
         identical(manifest[[p$.pdf_relative]],r$.pdf_sha256),logical(1))),studies)
     actual_designs<-unique(vapply(src,function(r)srma_qc_adaptive_design(
       srma_qc_one(r$human_verified_study_design,srma_qc_one(r$study_design))),character(1)))
-    actual_designs<-actual_designs[nzchar(actual_designs)]
+    actual_designs<-unique(srma_qc_adaptive_prognostic(actual_designs[nzchar(actual_designs)],config$risk_of_bias))
     design<-if(length(actual_designs)==1L)actual_designs[[1L]] else ""
     expected<-if(nzchar(design))catalog[[design]]$tool else NULL
     choices<-lapply(list(config$risk_of_bias,plan),function(z)

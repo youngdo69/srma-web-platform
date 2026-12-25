@@ -20,6 +20,10 @@
 #   QUADAS-2 (Whiting 2011) for diagnostic test accuracy studies
 #   (J Clin Epidemiol 2012;65:934-9), applied to that estimate
 #
+# Prognostic factor studies, when the approved plan names QUIPS for the
+# design (project_config risk_of_bias):
+#   QUIPS (Hayden et al. 2013, Ann Intern Med 158:280-6), six domains
+#
 # CRITICAL TOOLKIT REQUIREMENTS
 # ------------------------------------------------------------
 # - Uses only exported openxlsx APIs for workbook formatting.
@@ -972,7 +976,7 @@ infer_design_class <- function(x) {
 
   if (
     grepl(
-      "observ|cohort|retrospective|prospective|propensity|causal inference",
+      "observ|cohort|retrospective|prospective|propensity|causal inference|registry|registries",
       z
     )
   ) {
@@ -1129,6 +1133,48 @@ target_result_map <- meta_pool |>
   )
 
 
+# The approved plan names the risk-of-bias tool for each design. When it names
+# QUIPS (Quality In Prognosis Studies) for non-randomized studies, cohort,
+# registry and otherwise unclassified studies are assessed with QUIPS; when it
+# names QUIPS for randomized trials, so are trials (a prognostic analysis of a
+# trial cohort). Single-group and diagnostic accuracy results keep their tools.
+read_rob_plan <- function(path = file.path(repo_root, "config", "project_config.yml")) {
+  if (!file.exists(path)) {
+    return(list())
+  }
+  plan <- tryCatch(
+    yaml::read_yaml(path)$risk_of_bias,
+    error = function(e) NULL
+  )
+  if (is.list(plan)) plan else list()
+}
+
+names_quips <- function(x) {
+  x <- unlist(x, use.names = FALSE)
+  length(x) > 0L &&
+    any(grepl("\\bQUIPS\\b|quality in prognosis stud", as.character(x), ignore.case = TRUE, perl = TRUE))
+}
+
+rob_plan <- read_rob_plan()
+quips_nonrandomized <- names_quips(rob_plan$nonrandomized_studies) ||
+  names_quips(rob_plan[intersect(c("tool", "tools", "instrument"), names(rob_plan))])
+quips_randomized <- names_quips(rob_plan$randomized_trials)
+
+assign_prognostic_design <- function(design, quips_nonrandomized, quips_randomized) {
+  design <- as.character(design)
+  out <- design
+  out[(is.na(design) | design == "NRSI") & quips_nonrandomized] <- "PROGNOSTIC"
+  out[!is.na(design) & design == "RCT" & quips_randomized] <- "PROGNOSTIC"
+  out
+}
+
+study_metadata$discovered_design <- assign_prognostic_design(
+  study_metadata$discovered_design,
+  quips_nonrandomized,
+  quips_randomized
+)
+
+
 manifest <- study_metadata |>
   dplyr::left_join(
     target_result_map,
@@ -1140,6 +1186,7 @@ manifest <- study_metadata |>
       discovered_design == "NRSI" ~ "ROBINS-I (2016)",
       discovered_design == "PREVALENCE" ~ "Hoy prevalence (2012)",
       discovered_design == "DTA" ~ "QUADAS-2 (2011)",
+      discovered_design == "PROGNOSTIC" ~ "QUIPS (2013)",
       TRUE ~ "USER REQUIRED"
     ),
     pdf_status = dplyr::if_else(
@@ -1182,6 +1229,7 @@ readr::write_csv(
 #   ROBINS-I: Low / Moderate / Serious / Critical / No information
 #   Hoy prevalence: items Low / High; overall Low / Moderate / High
 #   QUADAS-2: domains Low / High / Unclear (risk of bias and applicability)
+#   QUIPS: domains Low / Moderate / High; overall Low / Moderate / High
 # ============================================================
 
 rob2_questions <- tibble::tribble(
@@ -1283,6 +1331,33 @@ quadas_questions <- tibble::tribble(
 )
 
 
+# QUIPS (Hayden et al. 2013): six domains with their prompting items (short
+# paraphrases; Y = low risk of bias), applied to the association between the
+# prognostic factor and the target outcome.
+quips_questions <- tibble::tribble(
+  ~domain_id, ~domain, ~question_id, ~signalling_question,
+  "D1", "Study participation", "1.1", "Was participation by eligible people adequate, with the source population, sampling and recruitment described?",
+  "D1", "Study participation", "1.2", "Were inclusion and exclusion criteria, and the period and place of recruitment, adequately described?",
+  "D1", "Study participation", "1.3", "Is the study sample representative of the population of interest on key characteristics?",
+  "D2", "Study attrition", "2.1", "Was the proportion of the baseline sample with outcome data adequate?",
+  "D2", "Study attrition", "2.2", "Were attempts to collect information on people lost to follow-up, and the reasons for loss, described?",
+  "D2", "Study attrition", "2.3", "Are people lost to follow-up similar to those who completed follow-up in key characteristics?",
+  "D3", "Prognostic factor measurement", "3.1", "Was a clear definition or description of the prognostic factor provided?",
+  "D3", "Prognostic factor measurement", "3.2", "Was the method of measuring the prognostic factor adequately valid and reliable?",
+  "D3", "Prognostic factor measurement", "3.3", "Were the same method, setting and timing of measurement used for all participants?",
+  "D3", "Prognostic factor measurement", "3.4", "Was the prognostic factor measured in an adequate proportion of the sample, with missing values handled appropriately?",
+  "D4", "Outcome measurement", "4.1", "Was a clear definition of the outcome provided?",
+  "D4", "Outcome measurement", "4.2", "Was the method of outcome measurement adequately valid and reliable?",
+  "D4", "Outcome measurement", "4.3", "Were the same method and setting of outcome measurement used for all participants?",
+  "D5", "Study confounding", "5.1", "Were important potential confounders measured, with clear definitions and valid, reliable methods?",
+  "D5", "Study confounding", "5.2", "Were important potential confounders accounted for in the design or the analysis?",
+  "D6", "Statistical analysis and reporting", "6.1", "Was there sufficient presentation of data to assess the adequacy of the analysis?",
+  "D6", "Statistical analysis and reporting", "6.2", "Was the strategy for model building appropriate and based on a conceptual framework or model?",
+  "D6", "Statistical analysis and reporting", "6.3", "Was the selected statistical model adequate for the design of the study?",
+  "D6", "Statistical analysis and reporting", "6.4", "Is there no selective reporting of results?"
+)
+
+
 # ============================================================
 # 8. Expand manifest to agent signalling-question tasks
 # ============================================================
@@ -1316,6 +1391,10 @@ tasks <- purrr::map_dfr(
       identical(design, "DTA")
     ) {
       quadas_questions
+    } else if (
+      identical(design, "PROGNOSTIC")
+    ) {
+      quips_questions
     } else {
       tibble::tibble()
     }
@@ -1670,6 +1749,17 @@ build_rob_output_schema <- function(
       "High",
       "Unclear"
     )
+  } else if (
+    grepl(
+      "^QUIPS",
+      rob_tool
+    )
+  ) {
+    c(
+      "Low",
+      "Moderate",
+      "High"
+    )
   } else {
     c(
       "Low",
@@ -1856,6 +1946,25 @@ build_rob_agent_prompt <- function(
       "domain Low, High or Unclear; use Unclear only when the paper gives insufficient ",
       "information. The overall judgement covers risk of bias only (D1-D4): Low when all ",
       "four are Low, High when any is High, otherwise Unclear. "
+    )
+  } else if (
+    grepl(
+      "^QUIPS",
+      tool
+    )
+  ) {
+    paste0(
+      "Use QUIPS (Quality In Prognosis Studies; Hayden et al. 2013) for the target ",
+      "result: the association between the review's prognostic factor and the target ",
+      "outcome in the review's population, as estimated in this study (for example an ",
+      "adjusted hazard ratio). Answer each prompting item (Y = low risk of bias). Judge ",
+      "each of the six domains (study participation, study attrition, prognostic factor ",
+      "measurement, outcome measurement, study confounding, statistical analysis and ",
+      "reporting) Low, Moderate or High; when the paper gives insufficient information ",
+      "for a domain, judge it Moderate or High and say so. For study confounding, consider ",
+      "the confounders the review considers important for this association. The overall ",
+      "judgement is Low when every domain is Low or at most one is Moderate, High when ",
+      "any domain is High or three or more are Moderate, and otherwise Moderate. "
     )
   } else {
     paste0(
@@ -2951,6 +3060,7 @@ instructions <- tibble::tibble(
     "ROBINS-I judgement vocabulary",
     "Hoy prevalence judgement vocabulary",
     "QUADAS-2 judgement vocabulary",
+    "QUIPS judgement vocabulary",
     "Missing evidence",
     "Final authority"
   ),
@@ -2962,6 +3072,7 @@ instructions <- tibble::tibble(
     "Low / Moderate / Serious / Critical / No information",
     "Items: Low / High; overall: Low / Moderate / High",
     "Risk of bias and applicability domains: Low / High / Unclear; overall (risk of bias): Low / High / Unclear",
+    "Domains: Low / Moderate / High; overall: Low / Moderate / High",
     "Do not infer unreported methods. Record No information where appropriate.",
     "Author-final judgements are authoritative for manuscript reporting."
   )
@@ -3216,6 +3327,13 @@ report_lines <- c(
     )
   ),
   paste0(
+    "QUIPS studies: ",
+    sum(
+      manifest$study_design_class == "PROGNOSTIC",
+      na.rm = TRUE
+    )
+  ),
+  paste0(
     "PDF available: ",
     sum(
       manifest$pdf_status == "AVAILABLE"
@@ -3377,6 +3495,16 @@ cat(
   "QUADAS-2 studies: ",
   sum(
     manifest$study_design_class == "DTA",
+    na.rm = TRUE
+  ),
+  "\n",
+  sep = ""
+)
+
+cat(
+  "QUIPS studies: ",
+  sum(
+    manifest$study_design_class == "PROGNOSTIC",
     na.rm = TRUE
   ),
   "\n",

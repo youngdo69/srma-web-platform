@@ -2386,6 +2386,8 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
      (if(k=="author_domain_judgement")c("Low","High") else c("Low","Moderate","High")) else
     if(grepl("^QUADAS",as.character(a$rob_tool %||b2% ""),ignore.case=TRUE))
      c("Low","High","Unclear") else
+    if(grepl("^QUIPS",as.character(a$rob_tool %||b2% ""),ignore.case=TRUE))
+     c("Low","Moderate","High") else
      c("Low","Some concerns","High")
    if(k=="author_override")choices<-c("No","Yes")
    if(k=="human_response")choices<-c("Y","PY","PN","N","NI","NA")
