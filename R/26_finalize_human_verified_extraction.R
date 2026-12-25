@@ -353,6 +353,13 @@ normalize_data_type <- function(x) {
       "reported.*effect|effect.*estimate"
     ) ~ "reported_effect",
 
+    # Kaplan-Meier curve with numbers at risk; R/26 rebuilds the hazard
+    # ratio (before "event", which "dichotomous" uses).
+    stringr::str_detect(
+      y,
+      "^km.?curve$|kaplan|^km$|survival.?curve"
+    ) ~ "km_curve",
+
     # Diagnostic test accuracy: a 2x2 table of an index test against a
     # reference standard (before "event", which "dichotomous" uses).
     stringr::str_detect(
@@ -687,6 +694,7 @@ compatible_for_sensitivity <- function(
 
 source("R/utils/config_utils.R")
 source("R/utils/path_utils.R")
+source("R/utils/km_reconstruction.R")
 
 config <- load_project_config(
   "config/project_config.yml",
@@ -1020,7 +1028,13 @@ common_fields <- c(
   "reported_specificity",
   "diseased_n",
   "non_diseased_n",
-  "threshold"
+  "threshold",
+  "km_time_unit",
+  "km_y_scale",
+  "km_intervention_points",
+  "km_comparator_points",
+  "km_intervention_at_risk",
+  "km_comparator_at_risk"
 )
 
 for (field in common_fields) {
@@ -1200,6 +1214,15 @@ for (i in seq_len(nrow(approved))) {
     approved$final_effect_measure[[i]] <- "DTA"
     approved$effect_measure_source[[i]] <- "default_DTA_for_diagnostic_accuracy"
   }
+
+  # A hazard ratio is the one measure rebuilt from a Kaplan-Meier curve.
+  if (
+    data_type_i == "km_curve" &&
+      measure_i == ""
+  ) {
+    approved$final_effect_measure[[i]] <- "HR"
+    approved$effect_measure_source[[i]] <- "default_HR_for_km_curve"
+  }
 }
 
 
@@ -1342,6 +1365,10 @@ approved$input_validation_status <- "PASS"
 approved$input_validation_note <- NA_character_
 approved$dta_table_source <- NA_character_
 approved$dta_table_note <- NA_character_
+approved$effect_source <- NA_character_
+approved$km_status <- NA_character_
+approved$km_note <- NA_character_
+approved$km_method <- NA_character_
 
 for (i in seq_len(nrow(approved))) {
 
@@ -1812,6 +1839,68 @@ for (i in seq_len(nrow(approved))) {
     }
   }
 
+  # Kaplan-Meier curve: rebuild individual data from the verified read
+  # points and numbers at risk (Guyot 2012) and estimate the hazard ratio
+  # with a Cox model. The row then enters the analysis as a reported
+  # effect marked KM_RECONSTRUCTED. Reported totals of events, when
+  # verified, go in intervention_events and comparator_events.
+  if (
+    dt == "km_curve"
+  ) {
+
+    km_i <- tryCatch(
+      km_row_hr(
+        intervention_points = approved$final_km_intervention_points[[i]],
+        comparator_points = approved$final_km_comparator_points[[i]],
+        intervention_at_risk = approved$final_km_intervention_at_risk[[i]],
+        comparator_at_risk = approved$final_km_comparator_at_risk[[i]],
+        y_scale = approved$final_km_y_scale[[i]],
+        intervention_events = approved$final_intervention_events[[i]],
+        comparator_events = approved$final_comparator_events[[i]]
+      ),
+      km_input_error = function(e) e
+    )
+
+    if (inherits(km_i, "km_input_error")) {
+      approved$input_validation_status[[i]] <- "FAIL"
+      approved$input_validation_note[[i]] <- paste0(
+        "Kaplan-Meier curve cannot be rebuilt: ",
+        conditionMessage(km_i),
+        " (",
+        approved$screening_id[[i]],
+        ")"
+      )
+    } else if (!identical(measure, "HR")) {
+      approved$input_validation_status[[i]] <- "FAIL"
+      approved$input_validation_note[[i]] <- paste0(
+        "Kaplan-Meier rows give a hazard ratio, not: ",
+        measure
+      )
+    } else if (identical(km_i$status, "FAIL")) {
+      approved$input_validation_status[[i]] <- "FAIL"
+      approved$input_validation_note[[i]] <- paste0(
+        "The rebuilt Kaplan-Meier curve differs from the read points by more than ",
+        km_warn_gap,
+        "; check the points or upload digitized points (",
+        approved$screening_id[[i]],
+        "). ",
+        paste(km_i$notes, collapse = " ")
+      )
+    } else {
+      fmt <- function(x) formatC(x, digits = 4, format = "f")
+      approved$final_effect_estimate[[i]] <- fmt(km_i$hr)
+      approved$final_lower_ci[[i]] <- fmt(km_i$lower)
+      approved$final_upper_ci[[i]] <- fmt(km_i$upper)
+      approved$final_data_type[[i]] <- "reported_effect"
+      approved$effect_source[[i]] <- "KM_RECONSTRUCTED"
+      approved$km_status[[i]] <- km_i$status
+      approved$km_note[[i]] <- paste(km_i$notes, collapse = " ")
+      approved$km_method[[i]] <- km_i$method
+      approved$meta_input_type[[i]] <- "reported_effect"
+      dt <- "reported_effect"
+    }
+  }
+
   if (
     !dt %in% c(
       "dichotomous",
@@ -1821,7 +1910,8 @@ for (i in seq_len(nrow(approved))) {
       "single_mean",
       "incidence_rate",
       "correlation",
-      "diagnostic_accuracy"
+      "diagnostic_accuracy",
+      "km_curve"
     )
   ) {
     approved$input_validation_status[[i]] <- "FAIL"

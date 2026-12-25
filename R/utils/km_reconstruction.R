@@ -365,4 +365,63 @@ km_reconstruct_hr <- function(experimental, comparator, y_scale = "survival_prob
     groups = list(experimental = ge, comparator = gc), ipd = ipd, notes = notes)
 }
 
+# ------------------------------------------------------------
+# Text formats used by extraction, verification and R/26.
+# Pairs are written "time,value; time,value; ..." (a semicolon or a line
+# break between pairs; a comma, colon or space inside a pair), for example
+# "0,1; 3,0.92; 6,0.85" for read points or "0,120; 6,98" for numbers at risk.
+# ------------------------------------------------------------
+km_parse_pairs <- function(text, label, what = "read points", value_name = "value") {
+  raw <- trimws(paste(as.character(text), collapse = ";"))
+  if (is.na(raw) || !nzchar(raw) || identical(raw, "NA"))
+    km_input_error(sprintf("%s: the %s are missing.", label, what))
+  parts <- trimws(unlist(strsplit(raw, "[;\n\r]+")))
+  parts <- parts[nzchar(parts)]
+  cells <- lapply(parts, function(x) {
+    y <- trimws(unlist(strsplit(gsub("^[[(]+|[])]+$", "", x), "[,:[:space:]]+")))
+    y[nzchar(y)]
+  })
+  bad <- which(vapply(cells, function(y) length(y) != 2L ||
+    anyNA(suppressWarnings(as.numeric(sub("%$", "", y)))), logical(1)))
+  if (length(bad))
+    km_input_error(sprintf("%s: the %s could not be read at \"%s\"; write them as time,value; time,value.",
+      label, what, parts[bad[1]]))
+  out <- data.frame(time = vapply(cells, function(y) as.numeric(y[1]), numeric(1)),
+    value = vapply(cells, function(y) as.numeric(sub("%$", "", y[2])), numeric(1)))
+  names(out)[2] <- value_name
+  out
+}
+
+km_format_pairs <- function(time, value) {
+  paste(paste0(format(time, trim = TRUE, scientific = FALSE), ",",
+    format(value, trim = TRUE, scientific = FALSE)), collapse = "; ")
+}
+
+# Free-text y-axis description -> one of km_y_scales. The values decide
+# between a probability and a percentage when the text does not say.
+km_normalize_y_scale <- function(text, values = numeric()) {
+  y <- tolower(paste(as.character(text), collapse = " "))
+  y[is.na(y)] <- ""
+  cumulative <- grepl("cumulative|incidence|failure|event|mortality|death|1 ?- ?s", y)
+  percent <- grepl("%|percent", y) || (!grepl("prob|proportion|fraction", y) &&
+    length(values) && max(values, na.rm = TRUE) > 1.5)
+  paste0(if (cumulative) "cumulative_incidence_" else "survival_", if (percent) "percent" else "probability")
+}
+
+# One verified outcome row -> hazard ratio. Fields are text as verified.
+km_row_hr <- function(intervention_points, comparator_points, intervention_at_risk, comparator_at_risk,
+                      y_scale = "", intervention_events = NA, comparator_events = NA,
+                      labels = c("Intervention", "Comparator")) {
+  pe <- km_parse_pairs(intervention_points, labels[1])
+  pc <- km_parse_pairs(comparator_points, labels[2])
+  re <- km_parse_pairs(intervention_at_risk, labels[1], "numbers at risk", "n")
+  rc <- km_parse_pairs(comparator_at_risk, labels[2], "numbers at risk", "n")
+  scale <- km_normalize_y_scale(y_scale, c(pe$value, pc$value))
+  num <- function(x) { v <- suppressWarnings(as.numeric(gsub("[[:space:],]", "", as.character(x)))); if (length(v) == 1L) v else NA_real_ }
+  out <- km_reconstruct_hr(list(points = pe, risk = re, total_events = num(intervention_events)),
+    list(points = pc, risk = rc, total_events = num(comparator_events)), scale, labels)
+  out$y_scale <- scale
+  out
+}
+
 if (!exists("%||%", mode = "function")) `%||%` <- function(a, b) if (is.null(a)) b else a
