@@ -110,6 +110,12 @@ embase_file <-
 central_file <-
   paths$central_ris
 
+wos_file <-
+  paths$wos_ris
+
+scopus_file <-
+  paths$scopus_ris
+
 validate_merge_inputs(
   config,
   paths
@@ -181,6 +187,8 @@ cat(
   "PubMed CSV:       ", pubmed_file, "\n",
   "Embase RIS:       ", embase_file, "\n",
   "CENTRAL RIS:      ", central_file, "\n",
+  "Web of Science RIS: ", wos_file, "\n",
+  "Scopus RIS:       ", scopus_file, "\n",
   "Merged output:    ", merged_output_file, "\n",
   "Deduplicated:     ", deduplicated_output_file, "\n",
   "Dedup map:        ", deduplication_map_file, "\n",
@@ -841,6 +849,39 @@ if ("central" %in% enabled_databases) {
 
 
 # ============================================================
+# 7b. Import Web of Science and Scopus RIS (2026-12-24)
+# ============================================================
+
+if ("wos" %in% enabled_databases) {
+
+  cat("Importing Web of Science RIS...\n")
+
+  wos_records <- parse_ris_file(
+    wos_file,
+    "Web of Science"
+  )
+
+} else {
+
+  wos_records <- empty_standardized_records()
+}
+
+if ("scopus" %in% enabled_databases) {
+
+  cat("Importing Scopus RIS...\n")
+
+  scopus_records <- parse_ris_file(
+    scopus_file,
+    "Scopus"
+  )
+
+} else {
+
+  scopus_records <- empty_standardized_records()
+}
+
+
+# ============================================================
 # 8. Add internal record IDs
 # ============================================================
 
@@ -883,6 +924,32 @@ central_records <- central_records |>
     )
   )
 
+wos_records <- wos_records |>
+  dplyr::mutate(
+    database_record_number =
+      dplyr::row_number(),
+    internal_record_id = paste0(
+      "WOS_",
+      sprintf(
+        "%06d",
+        database_record_number
+      )
+    )
+  )
+
+scopus_records <- scopus_records |>
+  dplyr::mutate(
+    database_record_number =
+      dplyr::row_number(),
+    internal_record_id = paste0(
+      "SCOPUS_",
+      sprintf(
+        "%06d",
+        database_record_number
+      )
+    )
+  )
+
 
 # ============================================================
 # 9. Merge all database records
@@ -891,7 +958,9 @@ central_records <- central_records |>
 all_records <- dplyr::bind_rows(
   pubmed_records,
   embase_records,
-  central_records
+  central_records,
+  wos_records,
+  scopus_records
 ) |>
   dplyr::mutate(
     original_row_number =
@@ -942,6 +1011,8 @@ all_records <- dplyr::bind_rows(
       database == "PubMed" ~ 1L,
       database == "Embase" ~ 2L,
       database == "CENTRAL" ~ 3L,
+      database == "Web of Science" ~ 4L,
+      database == "Scopus" ~ 5L,
       TRUE ~ 9L
     )
   )
@@ -1296,6 +1367,14 @@ central_count <- nrow(
   central_records
 )
 
+wos_count <- nrow(
+  wos_records
+)
+
+scopus_count <- nrow(
+  scopus_records
+)
+
 total_before_deduplication <- nrow(
   all_records
 )
@@ -1319,6 +1398,12 @@ database_counts <- tibble::tibble(
     if ("central" %in% enabled_databases) {
       "Records identified from CENTRAL"
     },
+    if ("wos" %in% enabled_databases) {
+      "Records identified from Web of Science"
+    },
+    if ("scopus" %in% enabled_databases) {
+      "Records identified from Scopus"
+    },
     "Total records before deduplication",
     "Duplicate records removed",
     "Records after deduplication"
@@ -1332,6 +1417,12 @@ database_counts <- tibble::tibble(
     },
     if ("central" %in% enabled_databases) {
       central_count
+    },
+    if ("wos" %in% enabled_databases) {
+      wos_count
+    },
+    if ("scopus" %in% enabled_databases) {
+      scopus_count
     },
     total_before_deduplication,
     duplicates_removed,
@@ -1354,7 +1445,9 @@ enabled_source_total <- sum(
   c(
     if ("pubmed" %in% enabled_databases) pubmed_count else 0L,
     if ("embase" %in% enabled_databases) embase_count else 0L,
-    if ("central" %in% enabled_databases) central_count else 0L
+    if ("central" %in% enabled_databases) central_count else 0L,
+    if ("wos" %in% enabled_databases) wos_count else 0L,
+    if ("scopus" %in% enabled_databases) scopus_count else 0L
   )
 )
 

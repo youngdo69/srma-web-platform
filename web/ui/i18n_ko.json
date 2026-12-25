@@ -1365,7 +1365,7 @@
 "Next: create the database searches and wait for the quality check.": "다음: 데이터베이스 검색식을 만들고 품질 점검을 기다리세요.",
 "Next: group into treatments": "다음: 치료로 묶기",
 "Next: retrieve the quality-approved PubMed query. PubMed records will be collected automatically.": "다음: 품질 승인된 PubMed 검색식을 가져옵니다. PubMed 레코드는 자동으로 수집됩니다.",
-"Next: run the displayed Embase/CENTRAL strategies in those databases, export all results as RIS, and save each export here.": "다음: 표시된 Embase/CENTRAL 전략을 각 데이터베이스에서 실행하고, 모든 결과를 RIS로 내보내 여기에 저장하세요.",
+"Next: run each displayed manual-database strategy (such as Embase, CENTRAL, Web of Science or Scopus) in that database, export all results as RIS, and save each export here.": "다음: 표시된 수동 데이터베이스 검색식(Embase, CENTRAL, Web of Science, Scopus 등)을 각 데이터베이스에서 실행하고, 모든 결과를 RIS로 내보내 여기에 저장하세요.",
 "No": "아니요",
 "No AI numerical extraction row was captured for this report. Compare the PDF and enter the result manually when available.": "이 보고서에서 AI 수치 추출 행을 찾지 못했습니다. PDF를 보고 결과가 있으면 직접 입력하세요.",
 "No AI row selected — enter exact PDF findings manually": "선택한 AI 행 없음 — PDF 결과를 직접 정확히 입력하세요",

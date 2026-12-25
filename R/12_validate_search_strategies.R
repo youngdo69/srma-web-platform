@@ -44,13 +44,17 @@ enabled_databases <- get_enabled_databases(
 database_display_names <- c(
   pubmed = "PubMed",
   embase = "Embase",
-  central = "CENTRAL"
+  central = "CENTRAL",
+  wos = "Web of Science",
+  scopus = "Scopus"
 )
 
 canonical_strategy_files <- c(
   pubmed = paths$pubmed_search,
   embase = paths$embase_search,
-  central = paths$central_search
+  central = paths$central_search,
+  wos = paths$wos_search,
+  scopus = paths$scopus_search
 )
 
 supported_enabled_databases <- intersect(
@@ -61,7 +65,7 @@ supported_enabled_databases <- intersect(
 if (length(supported_enabled_databases) == 0L) {
   stop(
     "No supported databases are enabled in project_config.yml.\n",
-    "Supported databases: pubmed, embase, central"
+    "Supported databases: pubmed, embase, central, wos, scopus"
   )
 }
 
@@ -541,6 +545,66 @@ validate_embase <- function(text) {
 }
 
 # ---------------------------------------------------------
+# Web of Science and Scopus checks (2026-12-24)
+# ---------------------------------------------------------
+
+foreign_syntax_checks <- function(text, database) {
+  list(
+    no_pubmed_tags = list(
+      passed = !has_regex(
+        text,
+        "\\[(Title/Abstract|Mesh|MeSH Terms)\\]"
+      ),
+      message = paste0("PubMed-style field tags were detected in ", database, ".")
+    ),
+    no_embase_syntax = list(
+      passed = !has_regex(
+        text,
+        ":ti,ab,kw|'/exp|'/de"
+      ),
+      message = paste0("Embase syntax was detected in ", database, ".")
+    ),
+    no_central_mesh = list(
+      passed = !has_regex(
+        text,
+        "\\[mh\\s"
+      ),
+      message = paste0("CENTRAL MeSH syntax was detected in ", database, ".")
+    )
+  )
+}
+
+validate_wos <- function(text) {
+  c(
+    list(
+      topic_field = list(
+        passed = has_regex(text, "(^|\\n)TS=\\(") &&
+          !has_regex(text, "TITLE-ABS-KEY\\("),
+        message = "Every Web of Science concept must be searched with TS=( ... )."
+      ),
+      no_and_not = list(
+        passed = !has_regex(text, "\\bAND\\s+NOT\\b"),
+        message = "Web of Science uses NOT directly for exclusion. Replace AND NOT with NOT."
+      )
+    ),
+    foreign_syntax_checks(text, "Web of Science")
+  )
+}
+
+validate_scopus <- function(text) {
+  c(
+    list(
+      topic_field = list(
+        passed = has_regex(text, "(^|\\n)TITLE-ABS-KEY\\(") &&
+          !has_regex(text, "(^|\\n)TS=\\("),
+        message = "Every Scopus concept must be searched with TITLE-ABS-KEY( ... )."
+      )
+    ),
+    foreign_syntax_checks(text, "Scopus")
+  )
+}
+
+# ---------------------------------------------------------
 # CENTRAL-specific checks
 # ---------------------------------------------------------
 
@@ -904,6 +968,20 @@ validate_strategy <- function(
       double_quotes = check_double_quotes(text)
     ),
     validate_central(text)
+  ),
+
+  `Web of Science` = c(
+    list(
+      double_quotes = check_double_quotes(text)
+    ),
+    validate_wos(text)
+  ),
+
+  Scopus = c(
+    list(
+      double_quotes = check_double_quotes(text)
+    ),
+    validate_scopus(text)
   ),
 
   stop(

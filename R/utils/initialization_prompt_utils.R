@@ -496,12 +496,16 @@ build_initialization_json_schema <- function() {
                 required = json_array(
                   "pubmed",
                   "embase",
-                  "central"
+                  "central",
+                  "wos",
+                  "scopus"
                 ),
                 properties = list(
                   pubmed = database_schema(),
                   embase = database_schema(),
-                  central = database_schema()
+                  central = database_schema(),
+                  wos = database_schema(),
+                  scopus = database_schema()
                 )
               ),
               additional_sources = string_array_schema(),

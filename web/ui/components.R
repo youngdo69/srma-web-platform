@@ -54,6 +54,16 @@ srma_running_note <- function(title, detail = srma_long_wait_text) {
     shiny::div(shiny::strong(title), shiny::p(detail)))
 }
 
+# Databases are shown by their configured display names (for example "Web of
+# Science Core Collection"), never by internal keys such as "wos".
+srma_database_labels <- function(databases, keys = names(databases)) {
+  vapply(keys, function(k) {
+    x <- databases[[k]]
+    n <- if (is.list(x)) x$display_name else NULL
+    if (is.character(n) && length(n) == 1L && !is.na(n) && nzchar(trimws(n))) trimws(n) else k
+  }, character(1), USE.NAMES = FALSE)
+}
+
 # Every error on screen says that the step did not finish and what to do next.
 srma_failed_notice <- function(message) {
   message <- trimws(paste(as.character(message), collapse = " "))

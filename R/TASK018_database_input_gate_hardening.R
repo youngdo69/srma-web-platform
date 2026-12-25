@@ -124,7 +124,11 @@ task018_norm_db <- function(x) {
     "embase_com" = "embase",
     "cochrane_central" = "central",
     "cochrane_library_central" = "central",
-    "cochrane_central_register_of_controlled_trials" = "central"
+    "cochrane_central_register_of_controlled_trials" = "central",
+    "web_of_science" = "wos",
+    "web_of_science_core_collection" = "wos",
+    "wos_core_collection" = "wos",
+    "elsevier_scopus" = "scopus"
   )
 
   if (x %in% names(aliases)) {
@@ -466,6 +470,54 @@ task018_builtin_registry <- function() {
         "아래 canonical CENTRAL 검색식을 그대로 사용합니다.",
         "검색을 실행합니다.",
         "검색된 전체 record를 export합니다."
+      )
+    ),
+
+    # Web of Science Core Collection and Scopus (2026-12-24): free-text
+    # topic searches; no controlled vocabulary, so no refinement mode.
+    wos = list(
+      database_id = "wos",
+      display_name = "Web of Science",
+      retrieval_mode = "guided_manual",
+      search_strategy_file = "wos_search.txt",
+      canonical_search_path_keys = c("wos_search"),
+      canonical_input_path_keys = c("wos_ris"),
+      preferred_export_format = "RIS",
+      accepted_extensions = c(
+        "ris"
+      ),
+      default_extension = "ris",
+      upstream_task = NA_character_,
+      manual_refinement_mode = "none",
+      search_instructions = c(
+        "Open Web of Science and choose the Core Collection.",
+        "Open Advanced Search (Query Builder).",
+        "Paste the canonical Web of Science strategy below unchanged.",
+        "Run the search.",
+        "Export all records as RIS (Other File Formats > RIS), in batches of up to 1,000 records if needed, and combine the files into one RIS file."
+      )
+    ),
+
+    scopus = list(
+      database_id = "scopus",
+      display_name = "Scopus",
+      retrieval_mode = "guided_manual",
+      search_strategy_file = "scopus_search.txt",
+      canonical_search_path_keys = c("scopus_search"),
+      canonical_input_path_keys = c("scopus_ris"),
+      preferred_export_format = "RIS",
+      accepted_extensions = c(
+        "ris"
+      ),
+      default_extension = "ris",
+      upstream_task = NA_character_,
+      manual_refinement_mode = "none",
+      search_instructions = c(
+        "Open Scopus.",
+        "Open Advanced document search.",
+        "Paste the canonical Scopus strategy below unchanged.",
+        "Run the search.",
+        "Select all results and export them as RIS with citation information and abstracts."
       )
     )
   )
