@@ -2,9 +2,10 @@
 # Phase 2): the AI extraction rule and schema fields, the PDF discovery
 # wording, the suggested measure, the harmonization rule, the field copy and
 # editable fields, the verified-value summary, the field labels, the
-# researcher CSV upload (option B) and the Korean text. Project-neutral
-# fixtures; the app runtime is enough.
-for (f in c("web/R/core.R", "web/R/evidence.R", "web/ui/components.R", "web/ui/evidence.R"))
+# researcher CSV upload (option B), the analysis-plan suggestions (reported
+# HR first; sensitivity analysis without rebuilt HRs) and the Korean text.
+# Project-neutral fixtures; the app runtime is enough.
+for (f in c("web/R/core.R", "web/R/evidence.R", "web/R/analysis.R", "web/ui/components.R", "web/ui/evidence.R"))
   source(f, encoding = "UTF-8")
 ok <- function(cond, msg) { if (!isTRUE(cond)) stop("FAIL: ", msg, call. = FALSE); cat("ok -", msg, "\n") }
 km_fields <- c("km_time_unit", "km_y_scale", "km_intervention_points", "km_comparator_points",
@@ -72,17 +73,40 @@ ok(web_b2_ui_is_km_row(list(human_verified_data_type = "km_curve")) && web_b2_ui
 ok(grepl('shiny::fileInput("evidence_km_csv_intervention"', ui, fixed = TRUE) &&
   grepl('shiny::fileInput("evidence_km_csv_comparator"', ui, fixed = TRUE), "one upload per curve in the verification form")
 
-# 6. Korean text.
+# 6. Analysis plan suggestions (PM decision D3).
+km <- data.frame(outcome_row_id = c("a", "b", "c", "d"), study_id = c("S1", "S2", "S2", "S3"),
+  km = c(FALSE, FALSE, TRUE, TRUE), stringsAsFactors = FALSE)
+z <- web_c1_km_suggestion(km, "reported_first")
+ok(identical(z$rows, c("a", "b", "d")) && identical(z$dropped, "c") && grepl("reported hazard ratio first", z$reason),
+  "reported HR first: a rebuilt HR is left out only where the study has a reported HR")
+z2 <- web_c1_km_suggestion(km, "without_km", c("a", "b", "d"))
+ok(identical(z2$rows, c("a", "b")) && identical(z2$dropped, "d") && grepl("Guyot 2012", z2$rationale),
+  "sensitivity analysis: the parent's rows without rebuilt HRs")
+ok(is.null(web_c1_km_suggestion(km[!km$km, ], "reported_first")), "no suggestion without rebuilt HRs")
+ok(inherits(tryCatch(web_c1_km_suggestion(km, "without_km", "d"), error = identity), "error"),
+  "a parent made only of rebuilt HRs is refused")
+an_ui <- paste(readLines("web/ui/analysis.R", warn = FALSE), collapse = "\n")
+ok(grepl('shiny::uiOutput("analysis_km_note")', an_ui, fixed = TRUE) && grepl("analysis_km_sensitivity", an_ui, fixed = TRUE),
+  "the analysis step shows the note and the two suggestions")
+ok(grepl("Write 'No' in adjusted unless the ", r25, fixed = TRUE), "R/25 marks Kaplan-Meier rows as unadjusted")
+
+# 7. Korean text.
 ko <- jsonlite::fromJSON("web/ui/i18n_ko.json", simplifyVector = FALSE)
 labels <- vapply(c(km_fields, "km_coordinate_source"), function(f) web_b2_field_label(f), character(1))
 upload_text <- c("Digitized points (optional)", "Upload digitized points for the intervention curve (CSV: time, value)",
   "Upload digitized points for the comparator curve (CSV: time, value)", "Every line after the header needs two numbers: time and curve value.",
-  "Upload a CSV file of at most 1 MB.", "The CSV needs between 2 and 5000 points.", "A time in the CSV is negative.")
+  "Upload a CSV file of at most 1 MB.", "The CSV needs between 2 and 5000 points.", "A time in the CSV is negative.",
+  "Hazard ratios rebuilt from Kaplan-Meier curves", "Select rows: reported hazard ratio first",
+  "Set up the sensitivity analysis without rebuilt hazard ratios", "Choose the approved main analysis first.",
+  "Rows selected: reported hazard ratios first. Check the selection, then complete and save the plan.",
+  "Sensitivity analysis set up without rebuilt hazard ratios. Check the selection, then complete and save the plan.",
+  "Every study of the main analysis uses a rebuilt hazard ratio, so there is nothing left to analyse without them.")
 for (l in c(labels, paste("Verified:", labels), "A Kaplan-Meier curve gives a hazard ratio (HR).", m$detail, upload_text))
   ok(!is.null(ko$exact[[l]]), paste("Korean text for:", l))
 pat <- vapply(ko$patterns, function(p) p[[1]], character(1))
 for (msg in c("Kaplan-Meier curve with numbers at risk; hazard ratio rebuilt in R/26 (time in months)",
   "12 digitized points loaded for the intervention curve. Check them against the figure, then save.",
-  "12 digitized points loaded for the comparator curve. Check them against the figure, then save."))
+  "12 digitized points loaded for the comparator curve. Check them against the figure, then save.",
+  "2 hazard ratio(s) in this group were rebuilt from a published Kaplan-Meier curve: S2, S3. A reported hazard ratio is used first; a sensitivity analysis without the rebuilt values is recommended."))
   ok(any(vapply(pat, function(p) grepl(p, msg), logical(1))), paste("Korean pattern for:", msg))
 cat("km_web: PASS\n")

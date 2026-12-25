@@ -40,7 +40,7 @@
     "R/24_finalize_included_studies.R":  "370fdbc7729d1be46afc7d31aea650a7390bacee0aa467fac6f7370d3fcbaea6",
     "R/25A_generate_research_scope_advisory.R":  "cbd6618d8835cf95da9ddc2fa87856f08c146fd0ca4e6538fb9d59a265bf8285",
     "R/25B_prepare_targeted_human_verification.R":  "ff1a8df2382ac4c337bac320acfea8996e57a5cf20ef0cb5d42eefda094f2d3f",
-    "R/25_run_multimodal_data_extraction.R":  "fc8a9cb6aec7df075f5b21600811dd8c45d31ffd4da6a6db0c526a207c7af7a7",
+    "R/25_run_multimodal_data_extraction.R":  "50b179222fd2b4532ba5d27f1e45afc9ea193009a5f2fc5e03700253ee5039da",
     "R/26_finalize_human_verified_extraction.R":  "4a0fb084b7521e3f4039bfb31cb77a11dab4c0c3100a60d0f29205e6ff46af62",
     "R/27_run_universal_meta_analysis.R":  "cb7e71a572e4d2b6a4176e666fef95d81f9345672ac150adeac7892fe25cb724",
     "R/27N_run_network_meta_analysis.R":  "57f14246adc8c3bab70498bd492145c798160b7ccdff17e94d5fcdf6b97d4fee",
