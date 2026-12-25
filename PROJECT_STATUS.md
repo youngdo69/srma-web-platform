@@ -1,20 +1,26 @@
 # KM — Hazard ratio rebuilt from Kaplan–Meier curves — 2026-12-25
 
 **Scope.** Branch `feature/km-reconstruction`. Plan
-`docs/KM_RECONSTRUCTION_PLAN.md`, approved by the PM on 2026-12-25 (D1–D5).
-- Phase 1 done: `R/utils/km_reconstruction.R` (own Guyot 2012
-  implementation; Cox HR with Wald 95% CI; proportional-hazards note; PASS /
-  WARN / FAIL checks; deterministic). Not yet called by the engine, so not
-  yet in the source manifest.
-- Validation: `web/tests/km_engine.R` (scientific runtime) passed.
-  Simulated HR 0.6 with 200 per group: true log HR -0.362, rebuilt -0.361.
-  Rounded and sparse readings, cumulative incidence in %, a landmark curve
-  and reported total events pass; invalid inputs are refused.
-- Known limit: a small misreading that censoring can absorb is not detected
-  from the numbers; the overlay with the PDF figure (Phase 4) is the guard.
+`docs/KM_RECONSTRUCTION_PLAN.md`, approved by the PM on 2026-12-25 (D1–D5);
+implementation changes in its section 11.
+- Engine: `R/utils/km_reconstruction.R` (own Guyot 2012; Cox HR with Wald
+  95% CI; PH note; PASS/WARN/FAIL; deterministic). R/26 turns a verified
+  km_curve row into a reported HR marked KM_RECONSTRUCTED; R/27 pools it.
+- Extraction: schema km fields, R/25 prompt v6 rule 7h, discovery wording.
+- Web: HR suggestion and harmonization rule, editable km fields, CSV upload
+  of digitized points with checksum (option B), overlay of the rebuilt
+  curves on the read points with the check result, PDF of the study,
+  verification refused for an unusable curve, analysis-plan suggestions
+  (reported HR first; sensitivity analysis without rebuilt HRs).
+- Manuscript: methods sentence, legend note, certainty-card note.
+- Validation: km_engine, km_r26_r27, km_web, km_manuscript and the related
+  regression tests passed. Simulated HR 0.6, 200 per group: true log HR
+  -0.362, rebuilt -0.361.
+- Not done: AI replay fixture with a drawn KM figure; the extraction and
+  discovery replays (b2_ai_replay, b2_ai_replay_dta) fail until re-recorded
+  for prompt v6 (paid, needs PM approval). Full suite not yet run.
 
-**Next.** Phase 2: extraction fields, R/25 prompt, Web discovery kind and
-the researcher CSV upload (option B).
+**Next.** Record the replays after approval, run the full suite, then push.
 
 # TEST SUITE — Tests follow the current product; five defects fixed — 2026-12-23
 

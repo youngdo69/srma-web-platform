@@ -18,9 +18,9 @@
     "web/ui/narrative_batch_review.R": "47c545bd3f78d5007d4e2a08d239d67d934e41a217bf2a81237eaac3fa835a64",
     "web/R/narrative_pdf_numbers.R": "4dcce8c5946759cf7bf9181d616a89e2e02177e9242d1c26e22071d5d1857d6e",
     "web/R/manuscript.R": "7cd76a882e675ce41b3cfd14919ff098fad9e6f3e4c17df31c2e2bbfe4cdd625",
-    "web/R/manuscript_render.R": "8348fbd62457e670303a62d727bf6edb97ac95fef6e0cb59e493af213bce190f",
+    "web/R/manuscript_render.R": "bced8bcea645feae565809e4dbf11b70fa594682cd63dc17c0ebb7e1a8efe64a",
     "web/R/manuscript_revision.R": "70f82ca29f7b41d6c183cb994f6878e5449e69b419f65a833df586458d1a42a9",
-    "web/R/statistical_methods.R": "541790b57b73c0fcec3b7f2f529347444e12d07a81b8d56fed6bc2f2a5caedbc",
+    "web/R/statistical_methods.R": "9798abe8c38d6640448dc0cf685ee56a818eeacd3f9c32c256e30d39f67cb9bd",
     "web/adapter/manuscript.R": "a3811e3b6fb503ee228f2d252b2f818c020185ee0f1cc5962d6f8169ae9cabb3",
     "web/ui/manuscript.R": "30c2407dd7baff7f08f4558b71a5bc8fc6b21c9b77cfef3622ebeff5d098f682"
   },

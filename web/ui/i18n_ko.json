@@ -3208,6 +3208,7 @@
 "Could not prepare the PDF.": "PDF를 준비하지 못했습니다."
 },
 "patterns": [
+["Hazard ratio rebuilt from a published Kaplan-Meier curve: (.+)\\. Consider this in the risk-of-bias and imprecision judgements\\.", "논문의 Kaplan-Meier 곡선에서 다시 구한 위험비: $1. 비뚤림 위험과 비정밀성을 판단할 때 고려하세요."],
 ["Figure: (.+)\\. The lines are the curves rebuilt from the points and numbers at risk below; the dots are the read points\\. Compare them with the figure in the PDF\\.", "그림 위치: $1. 선은 아래의 점과 위험 대상자 수로 다시 그린 곡선이고, 점은 읽은 점입니다. PDF의 그림과 비교하세요."],
 ["The rebuilt curves match the read points \\(largest gap ([0-9.]+)\\)\\. Numbers at risk match within 1 at every time\\.", "다시 그린 곡선이 읽은 점과 맞습니다(최대 차이 $1). 위험 대상자 수도 모든 시점에서 1명 이내로 맞습니다."],
 ["Warning: the rebuilt intervention curve differs from the read points by up to ([0-9.]+) at time ([0-9.]+), and numbers at risk differ by up to (\\d+)\\. Check the points or upload digitized points\\.", "경고: 다시 그린 중재군 곡선이 시간 $2에서 읽은 점과 최대 $1만큼 다르고, 위험 대상자 수는 최대 $3명 다릅니다. 점을 확인하거나 디지타이즈한 점을 올리세요."],

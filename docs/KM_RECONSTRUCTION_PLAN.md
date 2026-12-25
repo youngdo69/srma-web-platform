@@ -1,6 +1,6 @@
 # Kaplan–Meier Reconstruction (KM-IPD) — Implementation Plan
 
-Status: **APPROVED by the PM** (2026-12-25): D1–D4 as recommended, D5 A+B. Phase 1 (engine and `km_engine`) done on 2026-12-25.
+Status: **APPROVED by the PM** (2026-12-25): D1–D4 as recommended, D5 A+B. Phases 1–5 implemented on 2026-12-25; the AI replay fixture and the re-recording of the extraction and discovery replays (paid, small) are pending. See §11 for changes made during implementation.
 
 Note from Phase 1: a small misreading of the curve that the censoring can absorb is not detectable from the numbers at risk; the overlay with the PDF figure (§4.5) is the guard for it. A misreading that the risk table contradicts gives WARN or FAIL.
 Workspace: `SRMA-Web-Platform_nma`, branch `feature/km-reconstruction`.
@@ -144,3 +144,14 @@ For each KM row:
   - FAIL: above 0.06.
   - **Recommended.**
 - **D5 — coordinate source:** A+B (AI points, replaceable by a researcher-digitized CSV per group). **Decided by the PM on 2026-12-25.**
+
+## 11. Changes made during implementation (2026-12-25)
+
+- **Field format.** Points and numbers at risk are text pairs `time,value; time,value; ...` (not JSON), so they can be checked and corrected by hand in the verification form. Six AI fields: `km_time_unit`, `km_y_scale`, `km_intervention_points`, `km_comparator_points`, `km_intervention_at_risk`, `km_comparator_at_risk`. The figure goes in the existing `source_location`; reported totals go in `intervention_events`/`comparator_events` and `intervention_total`/`comparator_total`. `km_coordinate_source` is a human-only field (AI-read, or the uploaded CSV with name, point count and SHA-256). A time-origin field was not added: a landmark curve that starts below 1 is rescaled and noted.
+- **Prompt.** R/25 prompt v6, rule 7h; Kaplan-Meier rows are marked unadjusted. PDF discovery keeps curve-only comparisons as `time_to_event` results.
+- **Automatic sensitivity analysis (§4.4).** In the Web app every analysis is a plan the researcher approves, and a sensitivity analysis is a linked subset of an approved main analysis. R/26 therefore does not add analysis sets. Instead the analysis step shows a note when a group holds rebuilt HRs and offers two suggestions: "reported hazard ratio first" (D3) and "sensitivity analysis without rebuilt hazard ratios". The researcher saves and approves them.
+- **FAIL handling.** R/26 stops with a plain message for a row that cannot be rebuilt or fails; verification already refuses such a row.
+- **Detectability.** A small misreading that censoring can absorb is not visible in the numbers at risk; the overlay in the verification box is the guard.
+- **R/40.** No change: R/40 reads study effects from the R/27 outputs, which carry `effect_source = KM_RECONSTRUCTED`.
+- **Methods text.** Names "the Guyot algorithm" without a formal citation, because references come only from verified literature; the authors add the reference.
+- **Tests.** `km_engine` and `km_r26_r27` (scientific runtime), `km_web` and `km_manuscript` (app runtime).

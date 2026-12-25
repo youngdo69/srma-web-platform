@@ -90,6 +90,11 @@ ex <- utils::read.csv("results/meta_analysis/meta_analysis_execution_summary.csv
 s <- utils::read.csv(list.files("results/meta_analysis", "meta_analysis_summary.csv", recursive = TRUE, full.names = TRUE)[1], stringsAsFactors = FALSE)
 stopifnot(all(ex$status == "PASS"), s$studies == 4, s$effect_measure == "HR", s$pooled_effect > 0.4, s$pooled_effect < 0.9)
 cat(sprintf("ok - R/27 pooled 4 studies: HR %.3f (%.3f-%.3f)\n", s$pooled_effect, s$lower_ci, s$upper_ci))
+se <- utils::read.csv(list.files("results/meta_analysis", "study_effects_used.csv", recursive = TRUE, full.names = TRUE)[1], stringsAsFactors = FALSE)
+print(names(se))
+stopifnot("effect_source" %in% names(se), identical(se$effect_source[se$screening_id == "S4"], "KM_RECONSTRUCTED"),
+  all(is.na(se$effect_source[se$screening_id != "S4"]) | se$effect_source[se$screening_id != "S4"] == ""))
+cat("ok - the study effects used by R/27 keep the KM_RECONSTRUCTED marker\n")
 
 # 3. A rising risk table cannot be rebuilt.
 bad <- rows
