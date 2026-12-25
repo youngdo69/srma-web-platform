@@ -1,4 +1,4 @@
-# Plain labels for the diagnostic accuracy (2x2) fields; other fields keep
+# Plain labels for the diagnostic accuracy (2x2) and Kaplan-Meier fields; other fields keep
 # their field name with spaces.
 web_b2_field_label <- function(k) {
   plain<-c(threshold="Threshold (cut-off) of the index test",
@@ -10,6 +10,12 @@ web_b2_field_label <- function(k) {
     reported_specificity="Specificity as reported",
     diseased_n="Number with the condition (reference standard)",
     non_diseased_n="Number without the condition (reference standard)",
+    km_time_unit="Kaplan-Meier time unit",
+    km_y_scale="Kaplan-Meier y-axis, as labelled",
+    km_intervention_points="Kaplan-Meier points, intervention curve (time,value; ...)",
+    km_comparator_points="Kaplan-Meier points, comparator curve (time,value; ...)",
+    km_intervention_at_risk="Numbers at risk, intervention (time,number; ...)",
+    km_comparator_at_risk="Numbers at risk, comparator (time,number; ...)",
     index_test="Index test", reference_standard="Reference standard",
     target_condition="Target condition")
   base<-sub("^human_verified_","",k)
@@ -2138,6 +2144,9 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
       "human_verified_false_negative","human_verified_true_negative",
       "human_verified_reported_sensitivity","human_verified_reported_specificity",
       "human_verified_diseased_n","human_verified_non_diseased_n",
+      "human_verified_km_time_unit","human_verified_km_y_scale",
+      "human_verified_km_intervention_points","human_verified_km_comparator_points",
+      "human_verified_km_intervention_at_risk","human_verified_km_comparator_at_risk",
       "human_verified_effect_measure","human_verified_effect_estimate",
       "human_verified_lower_ci","human_verified_upper_ci",
       "human_verified_adjusted","human_verified_adjustment_variables",

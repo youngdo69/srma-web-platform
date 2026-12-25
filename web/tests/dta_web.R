@@ -16,7 +16,7 @@ for (f in c("web/R/core.R", "web/R/evidence.R", "web/R/analysis.R", "web/R/proto
 env <- new.env(); sys.source("web/adapter/pdf_results.R", envir = env)
 stopifnot("diagnostic_accuracy" %in% env$web_pdf_result_kinds())
 r25 <- paste(readLines("R/25_run_multimodal_data_extraction.R", warn = FALSE), collapse = "\n")
-stopifnot(grepl("multimodal_data_extraction_v5", r25, fixed = TRUE),
+stopifnot(grepl("multimodal_data_extraction_v6", r25, fixed = TRUE),
   grepl("diagnostic_accuracy", r25, fixed = TRUE))
 schema <- yaml::read_yaml("config/data_extraction_schema.yml")
 flat <- unlist(schema)
@@ -55,7 +55,7 @@ stopifnot(identical(web_b2_field_label("human_verified_true_positive"),
 ev <- paste(readLines("web/R/evidence.R", warn = FALSE), collapse = "\n")
 stopifnot(grepl('if(identical(a$effect_measure,"DTA"))row$data_type<-"diagnostic_accuracy"', ev, fixed = TRUE),
   grepl('"PROP","MEAN","IR","COR","DTA"', ev, fixed = TRUE),
-  grepl('"diseased_n","non_diseased_n"))', ev, fixed = TRUE))
+  grepl('"diseased_n","non_diseased_n","km_time_unit"', ev, fixed = TRUE))
 an <- paste(readLines("web/R/analysis.R", warn = FALSE), collapse = "\n")
 stopifnot(grepl('"raw_correlation","raw_diagnostic_2x2"', an, fixed = TRUE),
   grepl('"IR","COR","DTA")&&identical(measures,m$effect_measure)', an, fixed = TRUE))

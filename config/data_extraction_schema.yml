@@ -70,6 +70,7 @@ outcome_data:
     - incidence_rate
     - correlation
     - diagnostic_accuracy
+    - km_curve
     - time_to_event
     - reported_effect
     - other
@@ -109,6 +110,12 @@ outcome_data:
     - reported_specificity
     - diseased_n
     - non_diseased_n
+    - km_time_unit
+    - km_y_scale
+    - km_intervention_points
+    - km_comparator_points
+    - km_intervention_at_risk
+    - km_comparator_at_risk
     - extraction_notes
 
 missing_value_policy:

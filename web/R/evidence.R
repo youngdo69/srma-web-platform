@@ -1071,6 +1071,9 @@ web_b2_resolve_effect_measure <- function(g, source_row_id="") {
   if(nzchar(src_id)) {
     matches<-Filter(function(r)identical(as_one(r$.row_id),src_id),sources)
     if(length(matches)==1L) {
+      if(identical(tolower(as_one(matches[[1L]]$data_type)),"km_curve"))
+        return(list(measure="HR",status="ANALYSIS_CANDIDATE",
+          detail="Hazard ratio to be rebuilt from the Kaplan-Meier curve and numbers at risk (R/26), NOT PDF-reported. Verify the read points and the numbers at risk against the figure before analysis."))
       measure<-toupper(as_one(matches[[1L]]$effect_measure))
       if(measure %in% measures)
         return(list(measure=measure,status="R25_SOURCE",
@@ -1128,6 +1131,11 @@ web_b2_resolve_effect_measure <- function(g, source_row_id="") {
       any(vapply(raw_rows,has_fields,logical(1),fields=c("reported_sensitivity","reported_specificity")))))
     return(list(measure="DTA",status="ANALYSIS_CANDIDATE",
       detail="Diagnostic accuracy from R/25 2x2 counts or reported sensitivity/specificity, NOT PDF-reported as a pooled measure. Verify the counts, the group sizes and the threshold before analysis."))
+  # A Kaplan-Meier curve with numbers at risk: R/26 rebuilds the hazard ratio.
+  if(identical(kind,"time_to_event")&&any(vapply(raw_rows,has_fields,logical(1),
+      fields=c("km_intervention_points","km_comparator_points","km_intervention_at_risk","km_comparator_at_risk"))))
+    return(list(measure="HR",status="ANALYSIS_CANDIDATE",
+      detail="Hazard ratio to be rebuilt from the Kaplan-Meier curve and numbers at risk (R/26), NOT PDF-reported. Verify the read points and the numbers at risk against the figure before analysis."))
   if(identical(kind,"continuous")&&any(vapply(raw_rows,has_fields,logical(1),
       fields=c("intervention_mean","intervention_sd","intervention_n","comparator_mean","comparator_sd","comparator_n"))))
     return(list(measure="MD",status="ANALYSIS_CANDIDATE",
@@ -1305,6 +1313,8 @@ web_b2_save_human_harmonization <- function(con,settings,actor,project_id,versio
     if(identical(a$effect_measure,"DTA")&&nzchar(kind))
       web_assert(identical(kind,"diagnostic_accuracy"),"The diagnostic accuracy measure is only for an index test against a reference standard.","USER_ACTION_REQUIRED")
     dt<-tolower(as.character(src$data_type %||b2% ""))
+    if(identical(dt,"km_curve")&&nzchar(a$effect_measure))
+      web_assert(identical(a$effect_measure,"HR"),"A Kaplan-Meier curve gives a hazard ratio (HR).","USER_ACTION_REQUIRED")
     if(identical(dt,"diagnostic_accuracy")&&nzchar(a$effect_measure))
       web_assert(identical(a$effect_measure,"DTA"),"A diagnostic accuracy result needs the diagnostic accuracy measure.","USER_ACTION_REQUIRED")
     if(identical(dt,"proportion")&&nzchar(a$effect_measure))
@@ -1382,7 +1392,8 @@ web_b2_save_human_harmonization <- function(con,settings,actor,project_id,versio
       "intervention_mean","intervention_sd","intervention_n","comparator_mean",
       "comparator_sd","comparator_n","threshold","true_positive","false_positive",
       "false_negative","true_negative","reported_sensitivity","reported_specificity",
-      "diseased_n","non_diseased_n"))
+      "diseased_n","non_diseased_n","km_time_unit","km_y_scale","km_intervention_points",
+      "km_comparator_points","km_intervention_at_risk","km_comparator_at_risk"))
       if(is.null(row[[k]]))row[[k]]<-as.character(src[[k]] %||b2% "")
     companion<-web_b2_dta_companion(src,g$sources,a$effect_measure)
     if(!is.null(companion)) {
@@ -1418,7 +1429,7 @@ web_b2_save_human_harmonization <- function(con,settings,actor,project_id,versio
     row$human_verified_effect_measure<-a$effect_measure
     numeric_keys<-c("intervention_events","comparator_events","intervention_mean","comparator_mean",
       "effect_estimate","lower_ci","upper_ci","true_positive","false_positive","false_negative",
-      "true_negative","reported_sensitivity","reported_specificity")
+      "true_negative","reported_sensitivity","reported_specificity","km_intervention_points","km_comparator_points")
     has_source_value<-any(vapply(numeric_keys,function(k)nzchar(trimws(as.character(row[[k]] %||b2% ""))),logical(1)))
     row$value_status<-if(has_source_value)"REPORTED" else "MISSING"
     row$.row_id<-web_id()
@@ -1718,6 +1729,10 @@ web_b2_verified_numerical_summary <- function(r) {
   }
   # Diagnostic accuracy: the 2x2 counts, or the reported sensitivity and
   # specificity with the group sizes (R/26 settles the table).
+  # Kaplan-Meier curve: R/26 rebuilds the hazard ratio from the read points.
+  if(identical(measure,"HR")&&!nzchar(effect)&&nzchar(get("km_intervention_points"))&&nzchar(get("km_comparator_points")))
+    return(paste0("Kaplan-Meier curve with numbers at risk; hazard ratio rebuilt in R/26",
+      if(nzchar(get("km_time_unit")))paste0(" (time in ",get("km_time_unit"),")") else ""))
   if(identical(measure,"DTA")) {
     cells<-vapply(c("true_positive","false_positive","false_negative","true_negative"),get,character(1))
     if(all(nzchar(cells)))
@@ -2173,6 +2188,9 @@ web_b2_edit <- function(con,settings,actor,project_id,version_id,table,row_id,va
      "human_verified_false_negative","human_verified_true_negative",
      "human_verified_reported_sensitivity","human_verified_reported_specificity",
      "human_verified_diseased_n","human_verified_non_diseased_n",
+     "human_verified_km_time_unit","human_verified_km_y_scale",
+     "human_verified_km_intervention_points","human_verified_km_comparator_points",
+     "human_verified_km_intervention_at_risk","human_verified_km_comparator_at_risk",
      "human_verified_effect_measure","human_verified_effect_estimate",
      "human_verified_lower_ci","human_verified_upper_ci",
      "human_verified_adjusted","human_verified_adjustment_variables",
