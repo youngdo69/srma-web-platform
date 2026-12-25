@@ -39,6 +39,10 @@ ok(!identical(web_b2_resolve_effect_measure(g2, "")$measure, "HR"), "without rea
 ev <- paste(readLines("web/R/evidence.R", warn = FALSE), collapse = "\n")
 ok(grepl('if(identical(dt,"km_curve")&&nzchar(a$effect_measure))', ev, fixed = TRUE) &&
   grepl("A Kaplan-Meier curve gives a hazard ratio (HR).", ev, fixed = TRUE), "a km_curve row accepts only HR")
+ok(grepl('if(nzchar(a$effect_measure)&&identical(kind,"binary")&&!km_src)', ev, fixed = TRUE),
+  "a Kaplan-Meier row in a result the AI labelled binary still takes HR")
+ok(grepl('if(!single_dt&&!tte_dt&&grepl("dichotom|binary|event",dt)', ev, fixed = TRUE),
+  "a time-to-event row with a reported HR is not treated as event counts")
 ok(grepl('"km_intervention_at_risk","km_comparator_at_risk"))', ev, fixed = TRUE), "harmonized rows copy the km fields")
 ad <- paste(readLines("web/adapter/evidence.R", warn = FALSE), collapse = "\n")
 ui <- paste(readLines("web/ui/evidence.R", warn = FALSE), collapse = "\n")

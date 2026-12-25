@@ -1,0 +1,38 @@
+project:
+  id: synthetic-ai-replay-km
+  title: 'Plasma marker SYN-1 and overall survival after major surgery: a synthetic test review'
+  short_name: synthetic-ai-replay-km
+search:
+  concepts:
+  - concept_id: prognostic_factor
+    label: Plasma SYN-1
+    role: Prognostic factor
+    required: yes
+    free_text_terms:
+    - SYN-1
+    - plasma marker SYN-1
+    abbreviations: []
+    spelling_variants: [SYN1]
+    controlled_vocabulary:
+      pubmed_mesh_candidates: Biomarkers
+      embase_emtree_candidates: biological marker
+  - concept_id: population
+    label: Major surgery
+    role: Population
+    required: yes
+    free_text_terms:
+    - major surgery
+    - surgical procedures
+    abbreviations: []
+    spelling_variants: []
+    controlled_vocabulary:
+      pubmed_mesh_candidates: Surgical Procedures, Operative
+      embase_emtree_candidates: surgery
+  combination:
+    operator_between_concepts: AND
+    notes: Prognostic factor AND population; survival terms are not required.
+  outcome_terms_policy: Survival terms are not mandatory search concepts because reporting
+    and indexing vary.
+validation:
+  known_relevant_ids: []
+  controlled_vocabulary_requires_verification: yes

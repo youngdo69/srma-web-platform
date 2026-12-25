@@ -1392,7 +1392,11 @@ web_b2_save_human_harmonization <- function(con,settings,actor,project_id,versio
     # "binary" may still be pooled as MEAN or PROP, because Human numeric
     # verification and the engine then require the one-group inputs.
     kind<-tolower(as.character(g$result_kind %||b2% ""))
-    if(nzchar(a$effect_measure)&&identical(kind,"binary"))
+    # A Kaplan-Meier source row is a time-to-event result even when the AI
+    # labelled the PDF result "binary" (deaths); its own rule below (HR only)
+    # applies instead.
+    km_src<-identical(tolower(as.character(src$data_type %||b2% "")),"km_curve")
+    if(nzchar(a$effect_measure)&&identical(kind,"binary")&&!km_src)
       web_assert(a$effect_measure %in% c("RR","OR","RD","PROP"),"A binary result needs RR, OR, RD or, for one group, the proportion.","USER_ACTION_REQUIRED")
     if(nzchar(a$effect_measure)&&identical(kind,"continuous"))
       web_assert(a$effect_measure %in% c("MD","SMD","MEAN"),"A continuous result needs MD, SMD or, for one group, the mean.","USER_ACTION_REQUIRED")
@@ -1434,7 +1438,9 @@ web_b2_save_human_harmonization <- function(con,settings,actor,project_id,versio
       web_assert(identical(a$effect_measure,"MEAN"),"A single-group mean needs the mean measure.","USER_ACTION_REQUIRED")
     if(identical(dt,"incidence_rate")&&nzchar(a$effect_measure))
       web_assert(identical(a$effect_measure,"IR"),"An incidence rate needs the incidence-rate measure.","USER_ACTION_REQUIRED")
-    if(!single_dt&&grepl("dichotom|binary|event",dt)&&nzchar(a$effect_measure))
+    # "event" means event counts; a time-to-event row (reported HR) is not one.
+    tte_dt<-dt %in% c("time_to_event","time-to-event")
+    if(!single_dt&&!tte_dt&&grepl("dichotom|binary|event",dt)&&nzchar(a$effect_measure))
       web_assert(a$effect_measure %in% c("RR","OR","RD"),"Binary raw inputs require RR/OR/RD.","USER_ACTION_REQUIRED")
     if(!single_dt&&grepl("continuous|mean",dt)&&nzchar(a$effect_measure))
       web_assert(a$effect_measure %in% c("MD","SMD"),"Continuous raw inputs require MD/SMD.","USER_ACTION_REQUIRED")

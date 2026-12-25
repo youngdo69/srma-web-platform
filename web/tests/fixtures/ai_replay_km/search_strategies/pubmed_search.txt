@@ -1,0 +1,9 @@
+(
+  "SYN-1"[Title/Abstract]
+  OR SYN1[Title/Abstract]
+)
+AND
+(
+  "Surgical Procedures, Operative"[Mesh]
+  OR "major surgery"[Title/Abstract]
+)
