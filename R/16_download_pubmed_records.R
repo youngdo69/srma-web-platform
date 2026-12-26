@@ -1009,6 +1009,11 @@ for (i in seq_along(batch_starts)) {
   } else {
     Sys.sleep(0.34)
   }
+
+  srma_report_progress(
+    30 + 30 * i / length(batch_starts),
+    paste0("Downloading PubMed records: ", retstart + retmax, " of ", record_count)
+  )
 }
 
 # ============================================================
@@ -1077,9 +1082,30 @@ article_nodes <- xml2::xml_find_all(
 
 parse_started_at <- Sys.time()
 
-pubmed_records <- parse_pubmed_articles_fast(
-  article_nodes
+# Parsed in chunks only to report progress: every record is parsed on its
+# own, so the rows are the same as one pass over all articles.
+parse_chunk_size <- 250L
+parse_chunks <- split(
+  seq_along(article_nodes),
+  ceiling(seq_along(article_nodes) / parse_chunk_size)
 )
+srma_report_progress(
+  62,
+  paste0("Reading PubMed records: 0 of ", length(article_nodes))
+)
+pubmed_records <- dplyr::bind_rows(
+  lapply(seq_along(parse_chunks), function(k) {
+    chunk <- parse_pubmed_articles_fast(article_nodes[parse_chunks[[k]]])
+    srma_report_progress(
+      62 + 33 * k / length(parse_chunks),
+      paste0("Reading PubMed records: ", max(parse_chunks[[k]]), " of ", length(article_nodes))
+    )
+    chunk
+  })
+)
+if (!length(article_nodes)) {
+  pubmed_records <- parse_pubmed_articles_fast(article_nodes)
+}
 
 cat(
   "PubMed XML parsing completed for ",

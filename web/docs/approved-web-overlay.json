@@ -1,13 +1,13 @@
 {
   "schema_version": "SRMA_WEB_DEV_OVERLAY_V1",
   "release_label": "RC28.19_PDF_DISCOVERY_SIMPLE_UI",
-  "base_manifest_sha256": "62949d6d7918b0880d294e482c86ed8b57a2965a1a69ac9cfbe9bb3b298523ab",
+  "base_manifest_sha256": "e53103fc882062e127f8a04f747c976a3b998a3cabd164ba47f08957c988b0d1",
   "files": {
     "web/adapter/evidence.R": "3b33d4e2b2b0fe8c22e9fde2ac459e633565f249893578605768f38c66bfc5d9",
     "web/adapter/pdf_results.R": "210e2f4115287487973d7b35130078609a5f32803627af702d5b961083aeeb6a",
     "web/R/evidence.R": "092c9e559c66db98153fb941500107e67f848789a7b08706d2ebe0198c9cdb0e",
     "web/ui/evidence.R": "22594bed5b87c846516283530c84f82f7868bab7df37fc87e482ed7031df303d",
-    "web/R/service.R": "5c9f70d294550771aefb12fe432da0c78108a2544f8acd139f72ca4fadb01bb5",
+    "web/R/service.R": "419cd1c514812b2fbcdb6c9f62fe955c7efae874e9bd4a8f9c957cd89023c974",
     "web/R/adapter.R": "1360ecc7323126f14b542b423e16ee90c2e13d1470cbdf52f4099bf1917a1d59",
     "web/ui/app.R": "6c8214885f089392d5f9efbe724bd4b433b6534fe7700b5ddc1a5e834b1c0e73",
     "web/ui/synthesis_nav.R": "799bebe3611462a9d3e1e70f8cc522d780fc0ce0ac1dd4fc0c34c6eb50b2a515",

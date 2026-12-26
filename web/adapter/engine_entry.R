@@ -2,6 +2,8 @@
 args <- commandArgs(trailingOnly = TRUE)
 # Library path is inherited explicitly from the parent operational process.
 request <- jsonlite::fromJSON(args[[1L]], simplifyVector = FALSE)
+# Long steps report progress next to their result (see srma_report_progress).
+Sys.setenv(SRMA_PROGRESS_FILE = file.path(dirname(args[[2L]]), "progress.json"))
 if (!is.null(request$engine_library)) .libPaths(c(request$engine_library, .Library), include.site = FALSE)
 source(file.path(request$engine_root, "web/R/core.R"))
 started <- web_now()

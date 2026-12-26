@@ -49,6 +49,19 @@ stopifnot(!grepl("<details",studies,fixed=TRUE),regexpr("Revise search concepts"
  eng<-web_query(con,"SELECT id FROM engine_releases LIMIT 1")$id[[1]]
  web_exec(con,"INSERT INTO jobs(id,project_id,version_id,engine_id,operation,idempotency_key,state,message,progress,attempts,created_at,updated_at) VALUES('ui-running-pubmed',?p,?v,?e,'retrieve_pubmed','ui-running-pubmed','RUNNING','Retrieve PubMed records',30,1,?c,?c)",
    p=projects$id,v=active,e=eng,c=format(Sys.time()-7*60,"%Y-%m-%dT%H:%M:%OSZ",tz="UTC"))
+ # The engine's progress file for this job (written while the step runs) moves the bar.
+ web_exec(con,"UPDATE jobs SET diagnostic_locator='jobs/ui-running-pubmed/attempt1' WHERE id='ui-running-pubmed'")
+ dir.create(file.path(s$data_root,"jobs/ui-running-pubmed/attempt1/engine"),recursive=TRUE)
+ Sys.setenv(SRMA_PROGRESS_FILE=file.path(s$data_root,"jobs/ui-running-pubmed/attempt1/engine/progress.json"))
+ source("R/utils/config_utils.R",local=TRUE)
+ stopifnot(isTRUE(srma_report_progress(45,"Downloading PubMed records: 600 of 3151")))
+ Sys.unsetenv("SRMA_PROGRESS_FILE")
+ stopifnot(isFALSE(srma_report_progress(50,"no file set")))
+ session$elapse(1600);session$flushReact()
+ handoff<-output$search_import_handoff$html
+ stopifnot(grepl("Retrieving PubMed records (45%)...",handoff,fixed=TRUE),grepl("Downloading PubMed records: 600 of 3151",handoff,fixed=TRUE))
+ # Only the job's own folder is read: a locator outside it is ignored.
+ web_exec(con,"UPDATE jobs SET diagnostic_locator='jobs/../x' WHERE id='ui-running-pubmed'")
  session$elapse(1600);session$flushReact()
  handoff<-output$search_import_handoff$html
  if(!grepl("Running for 7 min.",handoff,fixed=TRUE))cat(substr(handoff,1,1500),"\n")

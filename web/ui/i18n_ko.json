@@ -3228,6 +3228,8 @@
 "Could not prepare the PDF.": "PDF를 준비하지 못했습니다."
 },
 "patterns": [
+["Downloading PubMed records: (\\d+) of (\\d+)\u2026", "PubMed 문헌 내려받는 중: $2건 중 $1건\u2026"],
+["Reading PubMed records: (\\d+) of (\\d+)\u2026", "PubMed 문헌 읽고 정리하는 중: $2건 중 $1건\u2026"],
 ["Creating and checking the database searches( \\(\\d+%\\))?\\.\\.\\.", "데이터베이스 검색식을 만들고 점검하는 중$1..."],
 ["Retrieving PubMed records( \\(\\d+%\\))?\\.\\.\\.", "PubMed 문헌을 받아오는 중$1..."],
 ["Checking the database files( \\(\\d+%\\))?\\.\\.\\.", "데이터베이스 파일을 점검하는 중$1..."],
