@@ -1,5 +1,11 @@
 {
 "exact": {
+"Revise search concepts": "검색 개념 수정",
+"Add or remove search terms here, for example after checking the created searches. The revised concepts are saved as a new version; review and approve the plan again, then create the database searches again. The toolkit does not add synonyms to terms you enter yourself.": "생성된 검색식을 확인한 뒤 등에 여기서 검색어를 추가하거나 뺄 수 있습니다. 수정한 개념은 새 버전으로 저장되며, 계획을 다시 검토·승인한 뒤 데이터베이스 검색식을 다시 만듭니다. 직접 입력한 검색어에는 툴킷이 동의어를 추가하지 않습니다.",
+"Search concepts (YAML format)": "검색 개념(YAML 형식)",
+"Save revised concepts for review": "수정한 개념을 검토용으로 저장",
+"No approved search concepts are saved in this version.": "이 버전에는 승인된 검색 개념이 저장되어 있지 않습니다.",
+"This version has no saved review plan.": "이 버전에는 저장된 검토 계획이 없습니다.",
 "! ACTION REQUIRED — Human approval needed": "! 조치 필요 — 연구자 승인이 필요합니다",
 "! Action required": "! 조치 필요",
 "(analysis candidate, not PDF-reported)": "(분석 후보, PDF 보고값 아님)",

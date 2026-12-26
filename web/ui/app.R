@@ -3807,6 +3807,17 @@ web_app <- function(settings) {
         if (!activated) shiny::p("Advanced: you can paste your own search concepts instead. The toolkit does not add synonyms to concepts you enter yourself."),
         if (!activated) shiny::textAreaInput("manual_terms", "Your own search concepts (advanced: YAML format)", rows=10),
         if (!activated) shiny::actionButton("save_terms", "Save human-provided draft as new version"),
+        if (activated) {
+          current_terms <- safe(request("search_concepts", list(project_id = input$project, version_id = input$version)))
+          shiny::tags$details(
+            class = "srma-revise-concepts",
+            shiny::tags$summary("Revise search concepts"),
+            shiny::p("Add or remove search terms here, for example after checking the created searches. The revised concepts are saved as a new version; review and approve the plan again, then create the database searches again. The toolkit does not add synonyms to terms you enter yourself."),
+            shiny::textAreaInput("revise_terms", "Search concepts (YAML format)",
+              value = if (!is.null(current_terms)) current_terms$terms else "", rows = 16, width = "100%"),
+            shiny::actionButton("save_revised_terms", "Save revised concepts for review")
+          )
+        },
         shiny::actionButton("generate_search", "Generate database searches", class = if (activated) "btn-primary" else NULL),
         shiny::actionButton(
           "retrieve_pubmed",
@@ -4445,9 +4456,8 @@ web_app <- function(settings) {
       }
     })
 
-    shiny::observeEvent(input$save_terms, {
-      shiny::req(input$project,input$version,input$manual_terms)
-      saved<-safe(request("manual_concepts",list(project_id=input$project,version_id=input$version,terms_yaml=input$manual_terms)))
+    save_concepts <- function(terms_yaml) {
+      saved<-safe(request("manual_concepts",list(project_id=input$project,version_id=input$version,terms_yaml=terms_yaml)))
       if(!is.null(saved)){
         if (srma_has_text(saved$project_id)) pending_project_selection(as.character(saved$project_id[[1L]]))
         if (srma_has_text(saved$version_id)) pending_version_selection(as.character(saved$version_id[[1L]]))
@@ -4456,6 +4466,15 @@ web_app <- function(settings) {
         nav_section("review_setup")
         shiny::updateTabsetPanel(session, "page", selected = "Human Review Required")
       }
+    }
+    shiny::observeEvent(input$save_terms, {
+      shiny::req(input$project,input$version,input$manual_terms)
+      save_concepts(input$manual_terms)
+    })
+    # After activation: the edited copy of the approved concepts.
+    shiny::observeEvent(input$save_revised_terms, {
+      shiny::req(input$project,input$version,input$revise_terms)
+      save_concepts(input$revise_terms)
     })
     for(op in c("initialize_project","generate_search","retrieve_pubmed")) local({
       operation<-op

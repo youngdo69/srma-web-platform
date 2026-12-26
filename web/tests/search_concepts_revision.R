@@ -1,0 +1,66 @@
+# Search concepts revised after the review plan was activated: the approved
+# concepts are read back, edited, saved as a new version, reviewed and
+# activated again. The plan stays as approved, the revision is approved at
+# activation, a final registration decision is carried forward, and the earlier version keeps its own concepts.
+source("web/load.R");source("web/tests/fixture.R")
+reject<-function(expr){e<-tryCatch({force(expr);NULL},error=identity);stopifnot(inherits(e,"error"));invisible(e)}
+ok<-function(cond,msg){if(!isTRUE(cond))stop("FAIL: ",msg);cat("PASS:",msg,"\n")}
+s<-web_settings(data_root=tempfile("concept-revision-"));con<-web_db(s);web_migrate(con,s);web_local_identity(con)
+actor<-"local-researcher"
+f<-web_fixture(tempfile("concept-revision-source-"),"revision-fixture")
+v<-web_import_project(con,s,actor,"local-workspace",f,configuration_only=TRUE,draft_gates=TRUE)
+concept<-function(id,terms)list(concept_id=id,label=id,role=id,required=TRUE,free_text_terms=as.list(terms),
+  abbreviations=list(),spelling_variants=list(),controlled_vocabulary=list(pubmed_mesh_candidates=list(),embase_emtree_candidates=list()))
+terms<-list(project=list(id="revision-fixture",title="Synthetic fixture",short_name="Fixture"),
+  search=list(concepts=list(concept("condition","syntheticqa aneurysm"),concept("procedure",c("syntheticqa repair"))),
+  combination=list(operator_between_concepts="AND",notes="Explicit fixture"),outcome_terms_policy="Human supplied"),
+  validation=list(known_relevant_ids=list(),controlled_vocabulary_requires_verification=TRUE))
+draft<-web_manual_concepts(con,s,actor,v$project_id,v$version_id,yaml::as.yaml(terms))
+approved<-web_activate_draft(con,s,actor,draft$project_id,draft$version_id,list(),TRUE)
+reg<-web_query(con,"SELECT id FROM gates WHERE version_id=?v AND gate_type='protocol_registration'",v=approved$version_id)
+for(g in reg$id)web_decide_gate(con,actor,approved$project_id,g,"APPROVED","Registration status: Registered\nRegistry: PROSPERO\nRegistration ID: CRD000000000 (synthetic)")
+
+# ---- the approved concepts are read back -----------------------------------
+cur<-web_search_concepts(con,s,actor,approved$project_id,approved$version_id)
+y<-yaml::yaml.load(cur$terms)
+ok(identical(unlist(y$search$concepts[[2]]$free_text_terms),"syntheticqa repair"),"the approved search concepts are read from the activated version")
+idn<-paste(readLines("web/R/identity.R",warn=FALSE),collapse="\n")
+ok(grepl('search_concepts=c("project_id","version_id")',idn,fixed=TRUE)&&grepl('"initialization_review", "search_concepts", "view"',idn,fixed=TRUE)&&
+  grepl("search_concepts=do.call(web_search_concepts",idn,fixed=TRUE),"search_concepts is a read-only request of the web page")
+web_exec(con,"INSERT INTO app_users VALUES('outsider','outsider')")
+reject(web_search_concepts(con,s,"outsider",approved$project_id,approved$version_id))
+ok(TRUE,"a user outside the workspace cannot read the concepts")
+
+# ---- revise: add procedure terms, save, review, activate again -------------
+y$search$concepts[[2]]$free_text_terms<-list("syntheticqa repair","syntheticqa stent graft*","syntheticqa complex repair")
+revised<-web_manual_concepts(con,s,actor,approved$project_id,approved$version_id,yaml::as.yaml(y))
+ok(!identical(revised$version_id,approved$version_id),"the revised concepts are saved as a new version")
+# The draft holds the revision for review; its active inputs are still the
+# approved ones until it is activated.
+review<-web_initialization_review(con,s,actor,revised$project_id,revised$version_id)
+ok(!length(review$decisions)&&grepl("syntheticqa stent graft*",review$terms,fixed=TRUE),"the review shows the revised concepts and no new decisions")
+again<-web_activate_draft(con,s,actor,revised$project_id,revised$version_id,list(),TRUE)
+g<-web_query(con,"SELECT gate_type,status,rationale FROM gates WHERE version_id=?v",v=again$version_id)
+ok(nrow(g)==4L&&all(g$status=="APPROVED"),"the revised plan is approved at activation, ready to create searches")
+ok(all(grepl("^Registration status: Registered",g$rationale[g$gate_type=="protocol_registration"])),"the final registration decision is carried forward")
+now<-yaml::yaml.load(web_search_concepts(con,s,actor,again$project_id,again$version_id)$terms)
+ok(identical(unlist(now$search$concepts[[2]]$free_text_terms),c("syntheticqa repair","syntheticqa stent graft*","syntheticqa complex repair")),
+  "after activation the new version searches with the revised concepts")
+before<-yaml::yaml.load(web_search_concepts(con,s,actor,approved$project_id,approved$version_id)$terms)
+ok(identical(unlist(before$search$concepts[[2]]$free_text_terms),"syntheticqa repair"),"the earlier version keeps its own concepts")
+ok(identical(web_edit_configuration(con,s,actor,again$project_id,again$version_id)$project$title,
+  web_edit_configuration(con,s,actor,approved$project_id,approved$version_id)$project$title),"the approved plan is unchanged")
+bad<-y;bad$search$concepts<-list()
+reject(web_manual_concepts(con,s,actor,again$project_id,again$version_id,yaml::as.yaml(bad)))
+ok(TRUE,"an empty concept list is refused")
+
+# ---- the web page offers the revision after activation ---------------------
+ui<-paste(readLines("web/ui/app.R",warn=FALSE),collapse="\n")
+ok(grepl('request("search_concepts", list(project_id = input$project, version_id = input$version))',ui,fixed=TRUE)&&
+  grepl('shiny::textAreaInput("revise_terms"',ui,fixed=TRUE)&&grepl('shiny::actionButton("save_revised_terms"',ui,fixed=TRUE),
+  "Search & Import shows the approved concepts for revision after activation")
+ok(grepl("save_concepts(input$revise_terms)",ui,fixed=TRUE),"the revision is saved through the same reviewed route as other concepts")
+ko<-jsonlite::fromJSON("web/ui/i18n_ko.json")$exact
+ok(all(c("Revise search concepts","Search concepts (YAML format)","Save revised concepts for review") %in% names(ko)),"Korean labels exist")
+DBI::dbDisconnect(con)
+cat("search_concepts_revision: PASS\n")
