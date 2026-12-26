@@ -21,6 +21,13 @@ shiny::testServer(web_app(s),{
  stopifnot(grepl("search concepts were saved as a new version",output$notice))
  draft<-web_query(con,"SELECT version_id FROM version_origins WHERE project_id=?p AND kind='MANUAL_DRAFT'",p=projects$id)$version_id
  session$setInputs(version=draft,draft_job="");session$flushReact()
+ # What the page shows for the saved concepts: their review, and in Studies
+ # one next step (approve the plan), not the setup controls of a new version.
+ launcher<-output$canonical_review_launcher$html
+ stopifnot(grepl("Review search concepts",launcher),grepl("load_draft",launcher),!grepl("Prepare search concepts",launcher))
+ studies<-output$search_import$html
+ stopifnot(grepl("Next step: approve the revised plan",studies),grepl("studies_return_human_review",studies),
+  !grepl("Prepare draft",studies),!grepl("generate_search",studies))
  session$setInputs(load_draft=1);session$flushReact()
  stopifnot(grepl("Saved review configuration",output$canonical_review$html),grepl("Prepared search concepts",output$canonical_review$html),grepl(canonical,output$canonical_review$html,fixed=TRUE))
  session$setInputs(approve_canonical=FALSE,activation_rationale="Explicit synthetic human UI review",activate_canonical=1);session$flushReact()
@@ -30,6 +37,9 @@ shiny::testServer(web_app(s),{
  stopifnot(grepl("approved plan was saved as a new version",output$notice))
  active<-web_query(con,"SELECT version_id FROM version_origins WHERE project_id=?p AND kind='ACTIVATED'",p=projects$id)$version_id
  stopifnot(length(active)==1L,active!=draft)
+ session$setInputs(version=active);session$flushReact()
+ studies<-output$search_import$html
+ stopifnot(grepl("Revise search concepts",studies),grepl("revise_terms",studies),grepl("Generate database searches",studies),!grepl("Prepare draft",studies))
  session$setInputs(version=active,generate_search=1);session$flushReact()
  stopifnot(grepl("AI service key",output$notice),nrow(web_query(con,"SELECT id FROM jobs WHERE operation='generate_search'"))==0L)
 })

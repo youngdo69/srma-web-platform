@@ -35,8 +35,16 @@ ok(TRUE,"a user outside the workspace cannot read the concepts")
 y$search$concepts[[2]]$free_text_terms<-list("syntheticqa repair","syntheticqa stent graft*","syntheticqa complex repair")
 revised<-web_manual_concepts(con,s,actor,approved$project_id,approved$version_id,yaml::as.yaml(y))
 ok(!identical(revised$version_id,approved$version_id),"the revised concepts are saved as a new version")
-# The draft holds the revision for review; its active inputs are still the
-# approved ones until it is activated.
+# The draft holds the revision for review. Its config/search_terms.yml is
+# still the earlier approved copy, so it cannot create searches (they would
+# ignore the revision) and the plan review is asked again.
+g<-web_query(con,"SELECT gate_type,status FROM gates WHERE version_id=?v",v=revised$version_id)
+ok(all(g$status[g$gate_type=="configuration_human_review"]=="PENDING"),"the plan review is asked again for revised concepts")
+ok(all(g$status[g$gate_type=="protocol_registration"]=="APPROVED"),"the final registration decision is carried to the draft")
+for(op in c("generate_search","retrieve_pubmed")){e<-reject(web_require_activated(con,revised$project_id,revised$version_id,op))
+  ok(grepl("not approved yet",conditionMessage(e))&&identical(e$code,"USER_ACTION_REQUIRED"),paste(op,"is refused until the revised plan is approved"))}
+web_require_activated(con,approved$project_id,approved$version_id,"generate_search")
+ok(TRUE,"the activated version can still create searches")
 review<-web_initialization_review(con,s,actor,revised$project_id,revised$version_id)
 ok(!length(review$decisions)&&grepl("syntheticqa stent graft*",review$terms,fixed=TRUE),"the review shows the revised concepts and no new decisions")
 again<-web_activate_draft(con,s,actor,revised$project_id,revised$version_id,list(),TRUE)
@@ -59,8 +67,11 @@ ui<-paste(readLines("web/ui/app.R",warn=FALSE),collapse="\n")
 ok(grepl('request("search_concepts", list(project_id = input$project, version_id = input$version))',ui,fixed=TRUE)&&
   grepl('shiny::textAreaInput("revise_terms"',ui,fixed=TRUE)&&grepl('shiny::actionButton("save_revised_terms"',ui,fixed=TRUE),
   "Search & Import shows the approved concepts for revision after activation")
+ok(grepl('if (identical(origin_kind, "MANUAL_DRAFT")) {',ui,fixed=TRUE)&&grepl("Next step: approve the revised plan",ui,fixed=TRUE)&&
+  grepl('shiny::actionButton("studies_return_human_review", "Open Human Review"',ui,fixed=TRUE),
+  "a draft version shows one next step (approve the plan) instead of the setup controls")
 ok(grepl("save_concepts(input$revise_terms)",ui,fixed=TRUE),"the revision is saved through the same reviewed route as other concepts")
 ko<-jsonlite::fromJSON("web/ui/i18n_ko.json")$exact
-ok(all(c("Revise search concepts","Search concepts (YAML format)","Save revised concepts for review") %in% names(ko)),"Korean labels exist")
+ok(all(c("Revise search concepts","Search concepts (YAML format)","Save revised concepts for review","Next step: approve the revised plan","Open Human Review") %in% names(ko)),"Korean labels exist")
 DBI::dbDisconnect(con)
 cat("search_concepts_revision: PASS\n")

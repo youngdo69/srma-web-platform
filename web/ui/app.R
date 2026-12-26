@@ -3769,6 +3769,21 @@ web_app <- function(settings) {
           shiny::actionButton("studies_return_human_review", "Return to Human Review", class = "btn-primary")
         ))
       }
+      # Revised search concepts saved but the plan not approved again yet: one
+      # clear next step instead of the setup controls of a manual version.
+      if (identical(origin_kind, "MANUAL_DRAFT")) {
+        return(shiny::div(
+          class = "srma-review-record",
+          shiny::h3("Next step: approve the revised plan"),
+          shiny::tags$ol(
+            shiny::tags$li(shiny::strong("Approve the plan in Human Review. "),
+              "Your revised search concepts are saved in this version but are not approved yet."),
+            shiny::tags$li("Come back to Search & Import and click Generate database searches. The searches are then created from the revised concepts."),
+            shiny::tags$li("Check the result count, then retrieve PubMed and upload the other database exports.")
+          ),
+          shiny::actionButton("studies_return_human_review", "Open Human Review", class = "btn-primary")
+        ))
+      }
 
       info <- database_info(); shiny::req(info)
       activated <- identical(origin_kind, "ACTIVATED")
@@ -3913,6 +3928,20 @@ web_app <- function(settings) {
       version_row <- x$versions[x$versions$id == input$version, , drop = FALSE]
       if (nrow(version_row) && "kind" %in% names(version_row) && identical(as.character(version_row$kind[[1L]]), "SEED")) return(NULL)
       if (nrow(version_row) && "origin_kind" %in% names(version_row) && identical(as.character(version_row$origin_kind[[1L]]), "ACTIVATED")) return(NULL)
+      # Search concepts the researcher entered or revised: the draft is in the
+      # version itself (no preparation job), ready for review and approval.
+      if (nrow(version_row) && "origin_kind" %in% names(version_row) && identical(as.character(version_row$origin_kind[[1L]]), "MANUAL_DRAFT")) {
+        return(shiny::div(
+          class = "srma-canonical-launcher",
+          shiny::div(
+            class = "srma-review-record",
+            shiny::h3("Review search concepts"),
+            shiny::p("Your search concepts are saved in this version. Open them, check the plan, then approve it to create searches from them."),
+            shiny::actionButton("load_draft", "Review prepared draft", class = "btn-primary"),
+            shiny::uiOutput("canonical_review")
+          )
+        ))
+      }
       jobs <- x$jobs[
         x$jobs$version_id == input$version &
           x$jobs$operation == "initialize_project",

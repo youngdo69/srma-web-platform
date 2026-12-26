@@ -194,7 +194,8 @@ web_carried_decisions <- function(con, project_id, manifest) {
   reg <- latest("protocol_registration")
   if (nrow(reg) && grepl("^Registration status: (Registered|Not registered)(\\n|$)", reg$rationale[[1L]])) out$protocol_registration <- as.list(reg[1L, ])
   keys <- c("config/project_config.yml", "config/search_terms.yml")
-  if (all(keys %in% names(manifest))) {
+  # Concepts waiting for review are a new decision: the plan review is asked again.
+  if (all(keys %in% names(manifest)) && !web_concept_draft_pending(manifest)) {
     cfg <- latest("configuration_human_review")
     same <- vapply(cfg$manifest_json, function(m) { m <- jsonlite::fromJSON(m)
       all(keys %in% names(m)) && identical(unname(unlist(m[keys])), unname(unlist(manifest[keys]))) }, logical(1))

@@ -102,7 +102,17 @@ web_pipeline_sources <- function(con,project_id,version_id,operation) {
   }
   character()
 }
+# A version that holds search concepts waiting for plan review (saved with
+# manual_concepts, not yet activated). Its config/search_terms.yml is still
+# the earlier approved copy, so searches from it would silently ignore the
+# revision.
+web_concept_draft_pending <- function(manifest) "config/generated/search_terms_draft.yml" %in% names(manifest)
 web_require_activated <- function(con,project_id,version_id,operation) {
+  if(operation %in% c("generate_search","retrieve_pubmed")) {
+    mine<-web_query(con,"SELECT manifest_json FROM project_versions WHERE project_id=?p AND id=?v",p=project_id,v=version_id)
+    web_assert(nrow(mine)!=1L||!web_concept_draft_pending(jsonlite::fromJSON(mine$manifest_json)),
+      "The revised search concepts of this version are not approved yet. Open Human Review and approve the plan first; the searches are then created from the approved concepts.","USER_ACTION_REQUIRED")
+  }
   if(operation %in% c("generate_search","retrieve_pubmed"))
     web_assert(nrow(web_query(con,"SELECT version_id FROM version_origins WHERE project_id=?p AND version_id=?v AND kind='ACTIVATED'",p=project_id,v=version_id))==1L ||
       web_concepts_already_activated(con,project_id,version_id),
