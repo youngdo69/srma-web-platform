@@ -1,3 +1,19 @@
+# SEARCH — Revise search concepts after the plan is approved — 2026-12-26
+
+**Scope.** Branch `feature/revise-search-concepts`. Found in the real
+F/BEVAR review: the created searches missed common wordings (FB-EVAR,
+fenestrated stent graft, complex EVAR, t-Branch), but once the plan was
+activated the page had no way to change the search concepts.
+- Search & Import now shows "Revise search concepts" after activation,
+  filled with the approved concepts (new read request `search_concepts`).
+  The edit is saved through the existing reviewed route (manual concepts →
+  new version → plan review → activation); the earlier version keeps its
+  concepts, the approved plan is unchanged, and a final registration
+  decision is carried forward.
+- Test `search_concepts_revision`; regression UI and pipeline tests pass.
+
+**Next.** Use it in the F/BEVAR review; full suite before merge.
+
 # KM — Hazard ratio rebuilt from Kaplan–Meier curves — 2026-12-25
 
 **Scope.** Branch `feature/km-reconstruction`. Plan

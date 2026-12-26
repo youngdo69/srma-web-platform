@@ -141,6 +141,19 @@ web_manual_concepts <- function(con,settings,actor,project_id,version_id,terms_y
     saved
   })
 }
+# The search concepts saved in a version (read-only). After the plan is
+# activated they are the starting point for a revision: the researcher edits
+# them and saves them with manual_concepts as a new version, which is
+# reviewed and activated again (a final registration decision is carried forward).
+web_search_concepts <- function(con,settings,actor,project_id,version_id) {
+  version<-web_version_root(con,settings,actor,project_id,version_id)
+  web_assert("config/project_config.yml" %in% names(version$manifest),"This version has no saved review plan.","USER_ACTION_REQUIRED")
+  cfg<-yaml::read_yaml(file.path(version$root,"config/project_config.yml"))
+  rel<-as.character(cfg$paths$search_terms_file %||% "config/search_terms.yml")
+  web_assert(length(rel)==1L&&rel %in% names(version$manifest),"No approved search concepts are saved in this version.","USER_ACTION_REQUIRED")
+  list(project_id=project_id,version_id=version_id,
+    terms=paste(readLines(file.path(version$root,rel),warn=FALSE,encoding="UTF-8"),collapse="\n"))
+}
 web_initialization_review <- function(con,settings,actor,project_id,version_id,job_id=NULL) {
   root<-tempfile("draft-review-",settings$data_root);dir.create(root);on.exit(unlink(root,recursive=TRUE),add=TRUE)
   web_copy_version(con,settings,actor,project_id,version_id,root)
