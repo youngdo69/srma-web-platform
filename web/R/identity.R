@@ -272,7 +272,7 @@ web_request <- function(con, token, action, args = list(), csrf = NULL, expected
     manual_concepts=do.call(web_manual_concepts,c(list(con=con,settings=settings,actor=actor),args)),
     search_concepts=do.call(web_search_concepts,c(list(con=con,settings=settings,actor=actor),args)),
     activate_draft=do.call(web_activate_draft,c(list(con=con,settings=settings,actor=actor),args)),
-    view = do.call(web_view, c(list(con = con, actor = actor), args)),
+    view = do.call(web_view, c(list(con = con, actor = actor, settings = settings), args)),
     decide_gate = do.call(web_qc_followup_decide_gate,c(list(con=con,settings=settings,actor=actor),args)),
     configuration = do.call(web_edit_configuration, c(list(con = con, settings = settings, actor = actor), args)),
     save_configuration = do.call(web_save_configuration, c(list(con = con, settings = settings, actor = actor), args)),

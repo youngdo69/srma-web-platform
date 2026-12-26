@@ -21,6 +21,16 @@ shiny::testServer(web_app(s),{
  stopifnot(grepl("search concepts were saved as a new version",output$notice))
  draft<-web_query(con,"SELECT version_id FROM version_origins WHERE project_id=?p AND kind='MANUAL_DRAFT'",p=projects$id)$version_id
  session$setInputs(version=draft,draft_job="");session$flushReact()
+ # What the page shows for the saved concepts: their review, and in Studies
+ # one next step (approve the plan), not the setup controls of a new version.
+ launcher<-output$canonical_review_launcher$html
+ stopifnot(grepl("Review search concepts",launcher),grepl("load_draft",launcher),!grepl("Prepare search concepts",launcher))
+ studies<-output$search_import$html
+ stopifnot(grepl("Next step: approve the revised plan",studies),
+  !grepl("Prepare draft",studies),!grepl("generate_search",studies),grepl("in the card below",studies))
+ human<-output$human_decisions_ui$html
+ stopifnot(grepl("Revised search concepts are waiting for approval",human),grepl("concept_draft_go_search",human),!grepl("continue_to_canonical_search",human),
+  !grepl("No human decisions are pending",human),!grepl("configuration_review",human))
  session$setInputs(load_draft=1);session$flushReact()
  stopifnot(grepl("Saved review configuration",output$canonical_review$html),grepl("Prepared search concepts",output$canonical_review$html),grepl(canonical,output$canonical_review$html,fixed=TRUE))
  session$setInputs(approve_canonical=FALSE,activation_rationale="Explicit synthetic human UI review",activate_canonical=1);session$flushReact()
@@ -30,6 +40,34 @@ shiny::testServer(web_app(s),{
  stopifnot(grepl("approved plan was saved as a new version",output$notice))
  active<-web_query(con,"SELECT version_id FROM version_origins WHERE project_id=?p AND kind='ACTIVATED'",p=projects$id)$version_id
  stopifnot(length(active)==1L,active!=draft)
+ session$setInputs(version=active);session$flushReact()
+ studies<-output$search_import$html
+ stopifnot(grepl("Revise search concepts",studies),grepl("revise_terms",studies),grepl("Generate database searches",studies),!grepl("Prepare draft",studies))
+# The revise card is open (not collapsed) and sits below the created searches.
+stopifnot(!grepl("<details",studies,fixed=TRUE),regexpr("Revise search concepts",studies,fixed=TRUE)>regexpr("Saved search strategy",studies,fixed=TRUE))
+ # A running step shows a spinner, its progress, how long it has run and that waiting is expected.
+ eng<-web_query(con,"SELECT id FROM engine_releases LIMIT 1")$id[[1]]
+ web_exec(con,"INSERT INTO jobs(id,project_id,version_id,engine_id,operation,idempotency_key,state,message,progress,attempts,created_at,updated_at) VALUES('ui-running-pubmed',?p,?v,?e,'retrieve_pubmed','ui-running-pubmed','RUNNING','Retrieve PubMed records',30,1,?c,?c)",
+   p=projects$id,v=active,e=eng,c=format(Sys.time()-7*60,"%Y-%m-%dT%H:%M:%OSZ",tz="UTC"))
+ # The engine's progress file for this job (written while the step runs) moves the bar.
+ web_exec(con,"UPDATE jobs SET diagnostic_locator='jobs/ui-running-pubmed/attempt1' WHERE id='ui-running-pubmed'")
+ dir.create(file.path(s$data_root,"jobs/ui-running-pubmed/attempt1/engine"),recursive=TRUE)
+ Sys.setenv(SRMA_PROGRESS_FILE=file.path(s$data_root,"jobs/ui-running-pubmed/attempt1/engine/progress.json"))
+ source("R/utils/config_utils.R",local=TRUE)
+ stopifnot(isTRUE(srma_report_progress(45,"Downloading PubMed records: 600 of 3151")))
+ Sys.unsetenv("SRMA_PROGRESS_FILE")
+ stopifnot(isFALSE(srma_report_progress(50,"no file set")))
+ session$elapse(1600);session$flushReact()
+ handoff<-output$search_import_handoff$html
+ stopifnot(grepl("Retrieving PubMed records (45%)...",handoff,fixed=TRUE),grepl("Downloading PubMed records: 600 of 3151",handoff,fixed=TRUE))
+ # Only the job's own folder is read: a locator outside it is ignored.
+ web_exec(con,"UPDATE jobs SET diagnostic_locator='jobs/../x' WHERE id='ui-running-pubmed'")
+ session$elapse(1600);session$flushReact()
+ handoff<-output$search_import_handoff$html
+ if(!grepl("Running for 7 min.",handoff,fixed=TRUE))cat(substr(handoff,1,1500),"\n")
+ stopifnot(grepl("Retrieving PubMed records (30%)...",handoff,fixed=TRUE),grepl("Running for 7 min.",handoff,fixed=TRUE),
+   grepl("srma-running-dot",handoff,fixed=TRUE),grepl("srma-badge-spin",handoff,fixed=TRUE),grepl("You do not need to click again",handoff,fixed=TRUE))
+ web_exec(con,"DELETE FROM jobs WHERE id='ui-running-pubmed'")
  session$setInputs(version=active,generate_search=1);session$flushReact()
  stopifnot(grepl("AI service key",output$notice),nrow(web_query(con,"SELECT id FROM jobs WHERE operation='generate_search'"))==0L)
 })

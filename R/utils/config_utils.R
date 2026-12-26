@@ -32,6 +32,25 @@ if (!requireNamespace("yaml", quietly = TRUE)) {
 # 2. General helper functions
 # ============================================================
 
+# Progress for the Web page while a long step runs (best effort, never fails
+# the step). The Web adapter sets SRMA_PROGRESS_FILE for the job; outside the
+# Web app this does nothing. Only a percentage and a plain message are written.
+srma_report_progress <- function(percent, message) {
+  file <- Sys.getenv("SRMA_PROGRESS_FILE", "")
+  if (!nzchar(file)) return(invisible(FALSE))
+  tryCatch({
+    record <- list(
+      percent = max(0L, min(99L, as.integer(round(percent)))),
+      message = substr(as.character(message)[[1L]], 1L, 200L),
+      at = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
+    )
+    tmp <- paste0(file, ".tmp")
+    jsonlite::write_json(record, tmp, auto_unbox = TRUE)
+    if (!file.rename(tmp, file)) file.copy(tmp, file, overwrite = TRUE)
+    invisible(TRUE)
+  }, error = function(e) invisible(FALSE))
+}
+
 is_nonempty_character <- function(x) {
 
   is.character(x) &&

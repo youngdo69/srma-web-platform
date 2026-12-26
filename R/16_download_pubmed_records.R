@@ -1009,6 +1009,11 @@ for (i in seq_along(batch_starts)) {
   } else {
     Sys.sleep(0.34)
   }
+
+  srma_report_progress(
+    30 + 30 * i / length(batch_starts),
+    paste0("Downloading PubMed records: ", retstart + retmax, " of ", record_count)
+  )
 }
 
 # ============================================================
@@ -1077,9 +1082,124 @@ article_nodes <- xml2::xml_find_all(
 
 parse_started_at <- Sys.time()
 
-pubmed_records <- parse_pubmed_articles_fast(
-  article_nodes
+# Parsed in chunks of 250 records; every record is parsed on its own, so the
+# rows equal one pass over all articles (checked on 3,151 real records).
+# Large sets are parsed by parallel R processes, a wave of chunks at a time,
+# with progress after each wave. SRMA_PUBMED_PARSE_WORKERS sets the number of
+# processes (1 = no parallel processes); any failure to start them falls back
+# to the same chunks one after another.
+parse_chunk_size <- 250L
+parse_chunks <- split(
+  seq_along(article_nodes),
+  ceiling(seq_along(article_nodes) / parse_chunk_size)
 )
+parse_workers <- suppressWarnings(
+  as.integer(Sys.getenv("SRMA_PUBMED_PARSE_WORKERS", ""))
+)
+if (is.na(parse_workers) || parse_workers < 1L) {
+  cores <- suppressWarnings(parallel::detectCores(logical = FALSE))
+  if (is.na(cores)) cores <- 2L
+  parse_workers <- max(1L, min(4L, cores - 1L))
+  # Starting processes costs a few seconds; small sets parse faster alone.
+  if (length(article_nodes) < 1000L) parse_workers <- 1L
+}
+parse_workers <- min(parse_workers, length(parse_chunks))
+
+report_parse_progress <- function(done_chunks) {
+  srma_report_progress(
+    62 + 33 * done_chunks / max(1L, length(parse_chunks)),
+    paste0(
+      "Reading PubMed records: ",
+      if (done_chunks) max(parse_chunks[[done_chunks]]) else 0L,
+      " of ", length(article_nodes)
+    )
+  )
+}
+report_parse_progress(0L)
+
+# Each chunk is read back as its own small XML document before parsing: the
+# same records, but the XPath lookups no longer run inside the whole
+# download (3,151 records: about 5 minutes in one document, seconds this way).
+parse_chunk_worker <- function(xml_text) {
+  nodes <- xml2::xml_find_all(
+    xml2::read_xml(xml_text),
+    "/PubmedArticleSet/PubmedArticle"
+  )
+  parse_pubmed_articles_fast(nodes)
+}
+parse_chunk_text <- function(idx) {
+  paste0(
+    "<PubmedArticleSet>\n",
+    paste(vapply(article_nodes[idx], as.character, character(1)), collapse = "\n"),
+    "\n</PubmedArticleSet>\n"
+  )
+}
+
+parse_results <- vector("list", length(parse_chunks))
+parse_mode <- "sequential"
+
+if (parse_workers > 1L) {
+  # Workers get only the parsing functions (not this script's data) and the
+  # XML text of their chunk, which they read on their own.
+  parse_helper_names <- c(
+    "collapse_nonempty", "xml_text_or_na", "first_year_from_text",
+    "extract_pubmed_year", "extract_authors", "extract_abstract",
+    "extract_identifier", "extract_keywords", "extract_mesh_terms",
+    "extract_publication_types", "vector_xml_text_or_na",
+    "find_first_text_vector", "parse_pubmed_articles_fast"
+  )
+  parse_helpers <- new.env(parent = globalenv())
+  for (helper in parse_helper_names) {
+    f <- get(helper)
+    environment(f) <- parse_helpers
+    assign(helper, f, envir = parse_helpers)
+  }
+  environment(parse_chunk_worker) <- parse_helpers
+  parallel_ok <- tryCatch({
+    cl <- parallel::makePSOCKcluster(parse_workers)
+    tryCatch({
+      parallel::clusterCall(cl, function(paths) {
+        .libPaths(paths)
+        invisible(NULL)
+      }, .libPaths())
+      waves <- split(
+        seq_along(parse_chunks),
+        ceiling(seq_along(parse_chunks) / parse_workers)
+      )
+      for (wave in waves) {
+        parse_results[wave] <- parallel::parLapply(
+          cl,
+          lapply(parse_chunks[wave], parse_chunk_text),
+          parse_chunk_worker
+        )
+        report_parse_progress(max(wave))
+      }
+    }, finally = parallel::stopCluster(cl))
+    TRUE
+  }, error = function(error) {
+    cat(
+      "Parallel parsing was not available (", conditionMessage(error),
+      "); parsing the same chunks one after another.\n",
+      sep = ""
+    )
+    FALSE
+  })
+  if (isTRUE(parallel_ok)) parse_mode <- paste0("parallel (", parse_workers, " processes)")
+}
+
+if (identical(parse_mode, "sequential")) {
+  for (k in seq_along(parse_chunks)) {
+    parse_results[[k]] <- parse_chunk_worker(parse_chunk_text(parse_chunks[[k]]))
+    report_parse_progress(k)
+  }
+}
+
+pubmed_records <- if (length(article_nodes)) {
+  dplyr::bind_rows(parse_results)
+} else {
+  parse_pubmed_articles_fast(article_nodes)
+}
+cat("PubMed XML parsing mode: ", parse_mode, "\n", sep = "")
 
 cat(
   "PubMed XML parsing completed for ",

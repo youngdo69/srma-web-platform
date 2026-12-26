@@ -12,7 +12,32 @@ activated the page had no way to change the search concepts.
   decision is carried forward.
 - Test `search_concepts_revision`; regression UI and pipeline tests pass.
 
-**Next.** Use it in the F/BEVAR review; full suite before merge.
+- Follow-ups from the real run (branch `fix/search-draft-guide`): a version
+  with revised concepts guides to approval on Search & Import and refuses
+  search generation until approved; configuration review is not carried
+  onto it; green ring on every checkbox; the draft guide button got its own
+  id (shared id left "Continue to Studies" unbound) plus a test that fails
+  on one button id in two outputs; the revise card is open below the
+  created searches.
+- CENTRAL plan version 2 (toolkit change): opens with the paste-ready
+  Search Manager strategy in standard Cochrane syntax, step-by-step actions
+  kept as the alternative with the same numbers; validator checks it. Test
+  `central_paste_ready`. Full suite 137/137 PASS (0b0eb23). No paid R/40
+  re-run: R/40 checks manuscripts, not searches (PM, 2026-12-26).
+- F/BEVAR v4 searches: added terms kept; PubMed 2,882 records (AI QC added
+  "Aortic Dissection"[Mesh] and "aortic aneurysm" free text).
+
+- Later the same day: activation decides only open gates and unchanged
+  concept saves are refused ("Gate decision is immutable" on a revision
+  equal to an approved version); running Search & Import steps show a
+  spinner, percentage and elapsed time; PubMed retrieval reports progress
+  through an engine progress file (srma_report_progress); R/16 parses
+  records per 250-record chunk document, in parallel for 1,000+ records:
+  3,151 real records 290 s -> 15 s (31 s sequential), identical records.
+  Tests `pubmed_parse_parallel`, extended `b1_pipeline_ui`,
+  `search_concepts_revision`.
+
+**Next.** Full suite, then PR and merge on approval.
 
 # KM — Hazard ratio rebuilt from Kaplan–Meier curves — 2026-12-25
 

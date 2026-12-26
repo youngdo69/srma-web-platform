@@ -563,6 +563,9 @@ web_app <- function(settings) {
         .srma-human-card .radio-inline { font-size:17px; margin-right:24px; }
         .srma-human-card textarea.form-control { min-height:112px; font-size:16px; line-height:1.55; }
         .srma-human-card-actions { display:flex; justify-content:flex-end; padding-top:4px; }
+        /* Every checkbox stands out (confirmations, filters): green ring, green when ticked. */
+        input[type=checkbox] { outline:2px solid #1e8e3e; outline-offset:1px; border-radius:3px; accent-color:#1e8e3e; cursor:pointer; }
+        input[type=checkbox]:focus-visible { outline-width:3px; }
         .srma-human-card-actions .btn { min-height:46px; padding:10px 20px; border-radius:9px; font-size:16px; font-weight:650; }
         .srma-protocol-card .shiny-options-group { margin-bottom:8px; }
         .srma-protocol-panel { margin-top:10px; }
@@ -619,6 +622,7 @@ web_app <- function(settings) {
         .srma-handoff-badge { display:inline-flex; align-items:center; min-height:24px; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:750; letter-spacing:.01em; background:#e2e8f0; color:#475569; }
         .srma-handoff-step.complete .srma-handoff-badge { background:#d9f0df; color:#245c34; }
         .srma-handoff-step.running .srma-handoff-badge { background:#d9ebfb; color:#15558a; }
+        .srma-badge-spin { width:11px; height:11px; margin-right:6px; border:2px solid #a9cef2; border-top-color:#15558a; border-radius:50%; animation:srma-spin .8s linear infinite; }
         .srma-handoff-step.action .srma-handoff-badge { background:#f8e8bc; color:#795600; }
         .srma-handoff-step.failed .srma-handoff-badge { background:#f5d6d6; color:#8a2525; }
         .srma-handoff-step p { margin:0; color:#566575; line-height:1.42; }
@@ -2263,6 +2267,12 @@ web_app <- function(settings) {
       }
 
       pending <- x$gates[x$gates$version_id == input$version & x$gates$status == "PENDING", , drop = FALSE]
+      # Revised search concepts are approved where they are reviewed (Studies →
+      # Search & Import); approving the configuration gate here would not
+      # activate them.
+      concept_draft <- nrow(version_row) && "origin_kind" %in% names(version_row) &&
+        identical(as.character(version_row$origin_kind[[1L]]), "MANUAL_DRAFT")
+      if (concept_draft) pending <- pending[pending$gate_type != "configuration_human_review", , drop = FALSE]
       config_gates <- pending[pending$gate_type == "configuration_human_review", , drop = FALSE]
       protocol_gates <- pending[pending$gate_type == "protocol_registration", , drop = FALSE]
       known <- pending$gate_type %in% c("configuration_human_review", "protocol_registration")
@@ -2276,7 +2286,13 @@ web_app <- function(settings) {
           shiny::h2("Human Review"),
           shiny::p("Scientific decisions remain under your control. Complete the items below before the review can continue.")
         ),
-        if (count == 0L) {
+        if (concept_draft) shiny::div(
+          class = "srma-protocol-guidance srma-protocol-guidance-block",
+          shiny::h3("Revised search concepts are waiting for approval"),
+          shiny::p("Open Studies → Search & Import, review the revised concepts there and approve them. The database searches are then created from them."),
+          shiny::actionButton("concept_draft_go_search", "Go to Search & Import", class = "btn-primary")
+        ),
+        if (count == 0L && !concept_draft) {
           shiny::div(
             class = "srma-human-complete",
             shiny::h3("No human decisions are pending"),
@@ -2454,6 +2470,14 @@ web_app <- function(settings) {
     })
 
     shiny::observeEvent(input$continue_to_canonical_search, {
+      nav_section("studies")
+      shiny::updateTabsetPanel(session, "page", selected = "Search / Study Import")
+    }, ignoreInit = TRUE)
+
+    # Its own id: Shiny skips binding a button whose id is still bound
+    # elsewhere, and this one and "Continue to Studies" sit in two outputs
+    # that re-render together when the version changes.
+    shiny::observeEvent(input$concept_draft_go_search, {
       nav_section("studies")
       shiny::updateTabsetPanel(session, "page", selected = "Search / Study Import")
     }, ignoreInit = TRUE)
@@ -3769,6 +3793,20 @@ web_app <- function(settings) {
           shiny::actionButton("studies_return_human_review", "Return to Human Review", class = "btn-primary")
         ))
       }
+      # Revised search concepts saved but the plan not approved again yet: one
+      # clear next step instead of the setup controls of a manual version.
+      if (identical(origin_kind, "MANUAL_DRAFT")) {
+        return(shiny::div(
+          class = "srma-review-record",
+          shiny::h3("Next step: approve the revised plan"),
+          shiny::tags$ol(
+            shiny::tags$li(shiny::strong("Review and approve the revised search concepts in the card below. "),
+              "They are saved in this version but are not approved yet."),
+            shiny::tags$li("After approval, this page shows Generate database searches. The searches are then created from the revised concepts."),
+            shiny::tags$li("Check the result count, then retrieve PubMed and upload the other database exports.")
+          )
+        ))
+      }
 
       info <- database_info(); shiny::req(info)
       activated <- identical(origin_kind, "ACTIVATED")
@@ -3807,17 +3845,6 @@ web_app <- function(settings) {
         if (!activated) shiny::p("Advanced: you can paste your own search concepts instead. The toolkit does not add synonyms to concepts you enter yourself."),
         if (!activated) shiny::textAreaInput("manual_terms", "Your own search concepts (advanced: YAML format)", rows=10),
         if (!activated) shiny::actionButton("save_terms", "Save human-provided draft as new version"),
-        if (activated) {
-          current_terms <- safe(request("search_concepts", list(project_id = input$project, version_id = input$version)))
-          shiny::tags$details(
-            class = "srma-revise-concepts",
-            shiny::tags$summary("Revise search concepts"),
-            shiny::p("Add or remove search terms here, for example after checking the created searches. The revised concepts are saved as a new version; review and approve the plan again, then create the database searches again. The toolkit does not add synonyms to terms you enter yourself."),
-            shiny::textAreaInput("revise_terms", "Search concepts (YAML format)",
-              value = if (!is.null(current_terms)) current_terms$terms else "", rows = 16, width = "100%"),
-            shiny::actionButton("save_revised_terms", "Save revised concepts for review")
-          )
-        },
         shiny::actionButton("generate_search", "Generate database searches", class = if (activated) "btn-primary" else NULL),
         shiny::actionButton(
           "retrieve_pubmed",
@@ -3836,6 +3863,19 @@ web_app <- function(settings) {
           shiny::tags$label("Saved search strategy — copy it into the database"),
           shiny::tags$textarea(readonly = NA, rows = 6, style = "width:100%", db$strategy),
           if (!nzchar(db$strategy)) shiny::p("No search strategy is saved for this version. Create the database searches first."))),
+        # Always open below the created searches: the researcher checks the
+        # searches, then changes the search terms right here.
+        if (activated) {
+          current_terms <- safe(request("search_concepts", list(project_id = input$project, version_id = input$version)))
+          shiny::div(
+            class = "srma-review-record srma-revise-concepts",
+            shiny::h3("Revise search concepts"),
+            shiny::p("To change the searches, edit the search terms below and save them. The revised concepts are saved as a new version; approve them there, then create the database searches again. The toolkit does not add synonyms to terms you enter yourself."),
+            shiny::textAreaInput("revise_terms", "Search concepts (YAML format)",
+              value = if (!is.null(current_terms)) current_terms$terms else "", rows = 14, width = "100%"),
+            shiny::actionButton("save_revised_terms", "Save revised concepts for review", class = "btn-primary")
+          )
+        },
         shiny::selectInput("strategy_database", "Search strategy to download", setNames(
           vapply(info, function(x) x$database, character(1)), vapply(info, function(x) x$label, character(1)))),
         shiny::downloadButton("strategy_download", "Download search strategy"),
@@ -3913,6 +3953,20 @@ web_app <- function(settings) {
       version_row <- x$versions[x$versions$id == input$version, , drop = FALSE]
       if (nrow(version_row) && "kind" %in% names(version_row) && identical(as.character(version_row$kind[[1L]]), "SEED")) return(NULL)
       if (nrow(version_row) && "origin_kind" %in% names(version_row) && identical(as.character(version_row$origin_kind[[1L]]), "ACTIVATED")) return(NULL)
+      # Search concepts the researcher entered or revised: the draft is in the
+      # version itself (no preparation job), ready for review and approval.
+      if (nrow(version_row) && "origin_kind" %in% names(version_row) && identical(as.character(version_row$origin_kind[[1L]]), "MANUAL_DRAFT")) {
+        return(shiny::div(
+          class = "srma-canonical-launcher",
+          shiny::div(
+            class = "srma-review-record",
+            shiny::h3("Review search concepts"),
+            shiny::p("Your search concepts are saved in this version. Open them, check the plan, then approve it to create searches from them."),
+            shiny::actionButton("load_draft", "Review prepared draft", class = "btn-primary"),
+            shiny::uiOutput("canonical_review")
+          )
+        ))
+      }
       jobs <- x$jobs[
         x$jobs$version_id == input$version &
           x$jobs$operation == "initialize_project",
@@ -4545,7 +4599,9 @@ web_app <- function(settings) {
           shiny::div(
             class = "srma-handoff-step-head",
             shiny::span(title, class = "srma-handoff-step-title"),
-            shiny::span(step_badge(state, complete, action), class = "srma-handoff-badge")
+            shiny::span(
+              if (identical(cls, "running")) shiny::span(class = "srma-badge-spin"),
+              step_badge(state, complete, action), class = "srma-handoff-badge")
           ),
           shiny::p(detail)
         )
@@ -4647,9 +4703,33 @@ web_app <- function(settings) {
         "Search/import is complete for this saved version. Continue to Screening & Evidence."
       }
 
+      # A running step shows a spinner, how long it has run and that waiting
+      # is expected (state() refreshes every 1.5 seconds, so the time moves).
+      running_note <- NULL
+      for (rj in list(
+        list(job = search_job, state = search_state, title = "Creating and checking the database searches"),
+        list(job = pubmed_job, state = pubmed_state, title = "Retrieving PubMed records"),
+        list(job = preflight_job, state = preflight_state, title = "Checking the database files")
+      )) {
+        if (!rj$state %in% c("QUEUED", "RUNNING")) next
+        started <- suppressWarnings(as.POSIXct(sub("Z$", "", as.character(rj$job$created_at[[1L]])),
+          format = "%Y-%m-%dT%H:%M:%OS", tz = "UTC"))
+        mins <- if (is.na(started)) NA_integer_ else
+          max(0L, as.integer(floor(as.numeric(difftime(Sys.time(), started, units = "mins")))))
+        elapsed <- if (is.na(mins)) "" else if (mins < 1L) "Started less than a minute ago." else
+          paste0("Running for ", mins, " min.")
+        pct <- suppressWarnings(as.integer(rj$job$progress[[1L]]))
+        running_note <- srma_running_note(
+          paste0(rj$title, if (!is.na(pct) && pct > 0L) paste0(" (", pct, "%)") else "", "..."),
+          shiny::tagList(srma_long_wait_text, if (nzchar(elapsed)) shiny::tagList(shiny::br(), shiny::span(elapsed)))
+        )
+        break
+      }
+
       shiny::div(
         class = "srma-handoff",
         shiny::h4("Search & import handoff"),
+        running_note,
         shiny::p(
           "Follow these four checkpoints. PubMed is retrieved automatically; licensed/manual databases remain user-export steps.",
           class = "srma-handoff-intro"

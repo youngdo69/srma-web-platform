@@ -194,7 +194,8 @@ web_carried_decisions <- function(con, project_id, manifest) {
   reg <- latest("protocol_registration")
   if (nrow(reg) && grepl("^Registration status: (Registered|Not registered)(\\n|$)", reg$rationale[[1L]])) out$protocol_registration <- as.list(reg[1L, ])
   keys <- c("config/project_config.yml", "config/search_terms.yml")
-  if (all(keys %in% names(manifest))) {
+  # Concepts waiting for review are a new decision: the plan review is asked again.
+  if (all(keys %in% names(manifest)) && !web_concept_draft_pending(manifest)) {
     cfg <- latest("configuration_human_review")
     same <- vapply(cfg$manifest_json, function(m) { m <- jsonlite::fromJSON(m)
       all(keys %in% names(m)) && identical(unname(unlist(m[keys])), unname(unlist(manifest[keys]))) }, logical(1))
@@ -439,7 +440,30 @@ web_delete_project <- function(con, actor, project_id, confirmation) {
   })
 }
 
-web_view <- function(con, actor, project_id) {
+# A running job's latest progress from the engine (progress.json next to its
+# result, written by srma_report_progress). Read only for RUNNING jobs, only
+# inside this job's own folder, and only when it is ahead of the saved value.
+web_job_sidecar_progress <- function(settings, jobs, locators) {
+  if (is.null(settings) || !nrow(jobs)) return(jobs)
+  for (i in which(jobs$state == "RUNNING")) {
+    loc <- locators[[i]]
+    if (is.na(loc) || !grepl("^jobs/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+$", loc)) next
+    file <- file.path(settings$data_root, loc, "engine", "progress.json")
+    if (!file.exists(file)) next
+    x <- tryCatch(jsonlite::read_json(file, simplifyVector = TRUE), error = function(e) NULL)
+    pct <- suppressWarnings(as.numeric(x$percent))
+    msg <- x$message
+    if (length(pct) != 1L || is.na(pct) || !is.character(msg) || length(msg) != 1L) next
+    pct <- max(0, min(99, pct))
+    saved <- suppressWarnings(as.numeric(jobs$progress[[i]]))
+    if (!is.na(saved) && pct <= saved) next
+    jobs$progress[[i]] <- as.integer(pct)
+    jobs$message[[i]] <- paste0(gsub("[[:cntrl:]]", " ", substr(msg, 1L, 200L)), "\u2026")
+  }
+  jobs
+}
+
+web_view <- function(con, actor, project_id, settings = NULL) {
   p <- web_authorize(con, actor, project_id)
   versions <- web_query(con, paste0(
     "SELECT pv.id,pv.version,pv.created_at,",
@@ -456,7 +480,9 @@ web_view <- function(con, actor, project_id) {
     "WHERE pv.project_id=?p ORDER BY pv.version DESC"
   ), p = project_id)
   versions$label <- web_version_label(versions)
-  jobs <- web_query(con, "SELECT id,version_id,operation,state,message,progress,created_at FROM jobs WHERE project_id=?p ORDER BY created_at DESC", p = project_id)
+  jobs <- web_query(con, "SELECT id,version_id,operation,state,message,progress,created_at,diagnostic_locator FROM jobs WHERE project_id=?p ORDER BY created_at DESC", p = project_id)
+  jobs <- web_job_sidecar_progress(settings, jobs, as.character(jobs$diagnostic_locator))
+  jobs$diagnostic_locator <- NULL
   # The kind of failure lets the screen say what to do next.
   jobs$error_code <- rep("", nrow(jobs))
   failed <- web_query(con, "SELECT id,result_json FROM jobs WHERE project_id=?p AND state IN ('FAILED','USER_ACTION_REQUIRED')", p = project_id)

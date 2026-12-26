@@ -169,7 +169,9 @@ format_embase_emtree <- function(term) {
 # Medical terms (MeSH), free text is sent from Search with the field
 # dropdown set to Title Abstract Keyword, and Search Manager combines
 # the resulting numbered lines. R/11 therefore emits a guided search
-# plan rather than a single paste-ready query string.
+# plan; since PLAN_VERSION 2 it opens with the same lines as a paste-ready
+# Search Manager strategy in standard Cochrane syntax (see
+# build_central_guided_plan).
 #
 # CENTRAL does not accept PubMed slash-qualified MeSH headings as a
 # direct translation target. Free-text slashes are converted to spaces;
@@ -191,8 +193,9 @@ sanitize_central_mesh_term <- function(term) {
   term
 }
 
-# Free-text terms are intentionally emitted WITHOUT :ti,ab,kw.
-# The user selects Title Abstract Keyword in the Cochrane Search UI.
+# Free-text terms are emitted WITHOUT :ti,ab,kw for the step-by-step
+# actions (the user selects Title Abstract Keyword in the Search UI); the
+# paste-ready strategy adds the suffix to the whole OR block.
 format_central_free_text <- function(term) {
   term <- sanitize_central_free_text(term)
 
@@ -272,20 +275,23 @@ build_topic_block <- function(concept, opener) {
   )
 }
 
+# PLAN_VERSION 2 (2026-12-26): the plan opens with the paste-ready Search
+# Manager strategy in standard Cochrane syntax ([mh "Descriptor"] for an
+# exploded MeSH heading, ( ... ):ti,ab,kw for free text, #n OR/AND #m to
+# combine), the form reported in review appendices. The step-by-step UI
+# actions follow as an alternative; both use the same line numbers.
 build_central_guided_plan <- function(concepts) {
   lines <- c(
-    "CENTRAL GUIDED SEARCH PLAN",
-    "PLAN_VERSION: 1",
-    "EXECUTION_MODE: COCHRANE_LIBRARY_ADVANCED_SEARCH_UI",
+    "STEP-BY-STEP ALTERNATIVE",
+    "Use these steps only if Search Manager does not accept a line of the strategy above. The line numbers are the same.",
     "",
     "IMPORTANT:",
-    "- Do not paste PubMed-style [mh ...] syntax into Search Manager.",
-    "- Do not type :ti,ab,kw directly into the query text.",
-    "- Add MeSH through Medical terms (MeSH).",
-    "- Add free text through Search with Field = Title Abstract Keyword, then Send to search manager.",
+    "- In these steps, add MeSH through Medical terms (MeSH) instead of typing the MeSH line.",
+    "- Add free text through Search with Field = Title Abstract Keyword, then Send to search manager (do not type the field suffix).",
     "- Use Search Manager only to combine the numbered lines.",
     "- The line numbers below assume each action is added in order. If Cochrane assigns different numbers or a MeSH candidate is unavailable, use the actual Search Manager line numbers."
   )
+  paste_lines <- character(0)
 
   next_line <- 1L
   concept_refs <- character(0)
@@ -328,6 +334,7 @@ build_central_guided_plan <- function(concepts) {
           paste0("MESH_CANDIDATE: ", mesh_term),
           "ACTION: Find the descriptor in Medical terms (MeSH), keep explode enabled when appropriate, and Add to search manager."
         )
+        paste_lines <- c(paste_lines, paste0(ref, " [mh ", quote_term(mesh_term), "]"))
         component_refs <- c(component_refs, ref)
         next_line <- next_line + 1L
       }
@@ -359,6 +366,7 @@ build_central_guided_plan <- function(concepts) {
         "FIELD_SELECTION: Title Abstract Keyword",
         "ACTION: Send to search manager."
       )
+      paste_lines <- c(paste_lines, paste0(ref, " ", free_query, ":ti,ab,kw"))
       component_refs <- c(component_refs, ref)
       next_line <- next_line + 1L
     } else {
@@ -384,6 +392,7 @@ build_central_guided_plan <- function(concepts) {
         paste0("COMBINE: ", combine_expression),
         "ACTION: Enter this OR combination on the next Search Manager line."
       )
+      paste_lines <- c(paste_lines, paste0(ref, " ", combine_expression))
       concept_refs <- c(concept_refs, ref)
       next_line <- next_line + 1L
     } else {
@@ -410,8 +419,21 @@ build_central_guided_plan <- function(concepts) {
     paste0("COMBINE: ", final_expression),
     "ACTION: Run this final line, record the result count and search date, then export all CENTRAL records as RIS."
   )
+  paste_lines <- c(paste_lines, paste0(final_ref, " ", final_expression))
 
-  paste(lines, collapse = "\n")
+  header <- c(
+    "CENTRAL GUIDED SEARCH PLAN",
+    "PLAN_VERSION: 2",
+    "EXECUTION_MODE: COCHRANE_LIBRARY_ADVANCED_SEARCH_UI",
+    "",
+    "PASTE-READY SEARCH MANAGER STRATEGY",
+    "Cochrane Library > Advanced Search > Search Manager: enter each line below, without its #number, in its own row and in this order. Run the last line, record the result count and search date, then export all CENTRAL records as RIS.",
+    paste_lines,
+    "END_PASTE_READY_STRATEGY",
+    ""
+  )
+
+  paste(c(header, lines), collapse = "\n")
 }
 
 collect_concept_terms <- function(concept) {

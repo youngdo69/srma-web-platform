@@ -23,6 +23,7 @@ for(g in reg$id)web_decide_gate(con,actor,approved$project_id,g,"APPROVED","Regi
 # ---- the approved concepts are read back -----------------------------------
 cur<-web_search_concepts(con,s,actor,approved$project_id,approved$version_id)
 y<-yaml::yaml.load(cur$terms)
+y0<-y
 ok(identical(unlist(y$search$concepts[[2]]$free_text_terms),"syntheticqa repair"),"the approved search concepts are read from the activated version")
 idn<-paste(readLines("web/R/identity.R",warn=FALSE),collapse="\n")
 ok(grepl('search_concepts=c("project_id","version_id")',idn,fixed=TRUE)&&grepl('"initialization_review", "search_concepts", "view"',idn,fixed=TRUE)&&
@@ -35,8 +36,16 @@ ok(TRUE,"a user outside the workspace cannot read the concepts")
 y$search$concepts[[2]]$free_text_terms<-list("syntheticqa repair","syntheticqa stent graft*","syntheticqa complex repair")
 revised<-web_manual_concepts(con,s,actor,approved$project_id,approved$version_id,yaml::as.yaml(y))
 ok(!identical(revised$version_id,approved$version_id),"the revised concepts are saved as a new version")
-# The draft holds the revision for review; its active inputs are still the
-# approved ones until it is activated.
+# The draft holds the revision for review. Its config/search_terms.yml is
+# still the earlier approved copy, so it cannot create searches (they would
+# ignore the revision) and the plan review is asked again.
+g<-web_query(con,"SELECT gate_type,status FROM gates WHERE version_id=?v",v=revised$version_id)
+ok(all(g$status[g$gate_type=="configuration_human_review"]=="PENDING"),"the plan review is asked again for revised concepts")
+ok(all(g$status[g$gate_type=="protocol_registration"]=="APPROVED"),"the final registration decision is carried to the draft")
+for(op in c("generate_search","retrieve_pubmed")){e<-reject(web_require_activated(con,revised$project_id,revised$version_id,op))
+  ok(grepl("not approved yet",conditionMessage(e))&&identical(e$code,"USER_ACTION_REQUIRED"),paste(op,"is refused until the revised plan is approved"))}
+web_require_activated(con,approved$project_id,approved$version_id,"generate_search")
+ok(TRUE,"the activated version can still create searches")
 review<-web_initialization_review(con,s,actor,revised$project_id,revised$version_id)
 ok(!length(review$decisions)&&grepl("syntheticqa stent graft*",review$terms,fixed=TRUE),"the review shows the revised concepts and no new decisions")
 again<-web_activate_draft(con,s,actor,revised$project_id,revised$version_id,list(),TRUE)
@@ -50,6 +59,16 @@ before<-yaml::yaml.load(web_search_concepts(con,s,actor,approved$project_id,appr
 ok(identical(unlist(before$search$concepts[[2]]$free_text_terms),"syntheticqa repair"),"the earlier version keeps its own concepts")
 ok(identical(web_edit_configuration(con,s,actor,again$project_id,again$version_id)$project$title,
   web_edit_configuration(con,s,actor,approved$project_id,approved$version_id)$project$title),"the approved plan is unchanged")
+# ---- saving unchanged concepts is refused; going back still activates ------
+e<-reject(web_manual_concepts(con,s,actor,again$project_id,again$version_id,web_search_concepts(con,s,actor,again$project_id,again$version_id)$terms))
+ok(grepl("unchanged",conditionMessage(e))&&identical(e$code,"USER_ACTION_REQUIRED"),"saving the concepts without a change is refused with a plain message")
+# Back to the first concepts: the plan and terms equal an approved version, so
+# the new version may already carry that approval; activation must not
+# try to decide the carried gate again (decided gates are immutable).
+back<-web_manual_concepts(con,s,actor,again$project_id,again$version_id,yaml::as.yaml(y0))
+backed<-web_activate_draft(con,s,actor,back$project_id,back$version_id,list(),TRUE)
+g<-web_query(con,"SELECT gate_type,status FROM gates WHERE version_id=?v",v=backed$version_id)
+ok(nrow(g)==4L&&all(g$status=="APPROVED"),"returning to earlier approved concepts activates without an error")
 bad<-y;bad$search$concepts<-list()
 reject(web_manual_concepts(con,s,actor,again$project_id,again$version_id,yaml::as.yaml(bad)))
 ok(TRUE,"an empty concept list is refused")
@@ -59,8 +78,26 @@ ui<-paste(readLines("web/ui/app.R",warn=FALSE),collapse="\n")
 ok(grepl('request("search_concepts", list(project_id = input$project, version_id = input$version))',ui,fixed=TRUE)&&
   grepl('shiny::textAreaInput("revise_terms"',ui,fixed=TRUE)&&grepl('shiny::actionButton("save_revised_terms"',ui,fixed=TRUE),
   "Search & Import shows the approved concepts for revision after activation")
+ok(grepl('if (identical(origin_kind, "MANUAL_DRAFT")) {',ui,fixed=TRUE)&&grepl("Next step: approve the revised plan",ui,fixed=TRUE)&&
+  grepl("Revised search concepts are waiting for approval",ui,fixed=TRUE),
+  "a draft version shows one next step (approve the plan) instead of the setup controls")
 ok(grepl("save_concepts(input$revise_terms)",ui,fixed=TRUE),"the revision is saved through the same reviewed route as other concepts")
+ok(grepl("input[type=checkbox] { outline:2px solid #1e8e3e;",ui,fixed=TRUE),"every checkbox has a green ring so confirmations stand out")
+# Shiny does not bind a button whose id is still bound in another output, so
+# one button id must never be defined in two different renderUI outputs.
+ui_lines<-readLines("web/ui/app.R",warn=FALSE)
+# Top-level server statements (4-space indent); buttons count only inside an output's own statement
+# (buttons in helper functions are attributed to no output, avoiding false alarms).
+stmt_starts<-grep("^    [A-Za-z.]",ui_lines)
+out_starts<-grep("^    output\\$[A-Za-z0-9_]+ <- shiny::render",ui_lines)
+joined<-paste0(ui_lines,ifelse(grepl("actionButton\\(\\s*$",ui_lines),c(ui_lines[-1],""),""))
+btn_lines<-grep("shiny::actionButton\\(\\s*\"[A-Za-z0-9_]+\"",joined)
+btn_ids<-sub(".*shiny::actionButton\\(\\s*\"([A-Za-z0-9_]+)\".*","\\1",joined[btn_lines])
+btn_out<-vapply(btn_lines,function(l){s<-stmt_starts[stmt_starts<l];s<-if(length(s)) max(s) else 0L;if(s %in% out_starts) s else NA_integer_},integer(1))
+keep<-!is.na(btn_out)
+cross<-names(Filter(function(v) length(unique(v))>1L,split(btn_out[keep],btn_ids[keep])))
+ok(!length(cross),paste("button ids used in two outputs:",paste(cross,collapse=", ")))
 ko<-jsonlite::fromJSON("web/ui/i18n_ko.json")$exact
-ok(all(c("Revise search concepts","Search concepts (YAML format)","Save revised concepts for review") %in% names(ko)),"Korean labels exist")
+ok(all(c("Revise search concepts","Search concepts (YAML format)","Save revised concepts for review","Next step: approve the revised plan","Revised search concepts are waiting for approval","Go to Search & Import") %in% names(ko)),"Korean labels exist")
 DBI::dbDisconnect(con)
 cat("search_concepts_revision: PASS\n")
