@@ -2263,6 +2263,12 @@ web_app <- function(settings) {
       }
 
       pending <- x$gates[x$gates$version_id == input$version & x$gates$status == "PENDING", , drop = FALSE]
+      # Revised search concepts are approved where they are reviewed (Studies →
+      # Search & Import); approving the configuration gate here would not
+      # activate them.
+      concept_draft <- nrow(version_row) && "origin_kind" %in% names(version_row) &&
+        identical(as.character(version_row$origin_kind[[1L]]), "MANUAL_DRAFT")
+      if (concept_draft) pending <- pending[pending$gate_type != "configuration_human_review", , drop = FALSE]
       config_gates <- pending[pending$gate_type == "configuration_human_review", , drop = FALSE]
       protocol_gates <- pending[pending$gate_type == "protocol_registration", , drop = FALSE]
       known <- pending$gate_type %in% c("configuration_human_review", "protocol_registration")
@@ -2276,7 +2282,13 @@ web_app <- function(settings) {
           shiny::h2("Human Review"),
           shiny::p("Scientific decisions remain under your control. Complete the items below before the review can continue.")
         ),
-        if (count == 0L) {
+        if (concept_draft) shiny::div(
+          class = "srma-protocol-guidance srma-protocol-guidance-block",
+          shiny::h3("Revised search concepts are waiting for approval"),
+          shiny::p("Open Studies → Search & Import, review the revised concepts there and approve them. The database searches are then created from them."),
+          shiny::actionButton("continue_to_canonical_search", "Go to Search & Import", class = "btn-primary")
+        ),
+        if (count == 0L && !concept_draft) {
           shiny::div(
             class = "srma-human-complete",
             shiny::h3("No human decisions are pending"),
@@ -3776,12 +3788,11 @@ web_app <- function(settings) {
           class = "srma-review-record",
           shiny::h3("Next step: approve the revised plan"),
           shiny::tags$ol(
-            shiny::tags$li(shiny::strong("Approve the plan in Human Review. "),
-              "Your revised search concepts are saved in this version but are not approved yet."),
-            shiny::tags$li("Come back to Search & Import and click Generate database searches. The searches are then created from the revised concepts."),
+            shiny::tags$li(shiny::strong("Review and approve the revised search concepts in the card below. "),
+              "They are saved in this version but are not approved yet."),
+            shiny::tags$li("After approval, this page shows Generate database searches. The searches are then created from the revised concepts."),
             shiny::tags$li("Check the result count, then retrieve PubMed and upload the other database exports.")
-          ),
-          shiny::actionButton("studies_return_human_review", "Open Human Review", class = "btn-primary")
+          )
         ))
       }
 

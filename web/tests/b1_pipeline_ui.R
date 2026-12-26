@@ -26,8 +26,11 @@ shiny::testServer(web_app(s),{
  launcher<-output$canonical_review_launcher$html
  stopifnot(grepl("Review search concepts",launcher),grepl("load_draft",launcher),!grepl("Prepare search concepts",launcher))
  studies<-output$search_import$html
- stopifnot(grepl("Next step: approve the revised plan",studies),grepl("studies_return_human_review",studies),
-  !grepl("Prepare draft",studies),!grepl("generate_search",studies))
+ stopifnot(grepl("Next step: approve the revised plan",studies),
+  !grepl("Prepare draft",studies),!grepl("generate_search",studies),grepl("in the card below",studies))
+ human<-output$human_decisions_ui$html
+ stopifnot(grepl("Revised search concepts are waiting for approval",human),grepl("continue_to_canonical_search",human),
+  !grepl("No human decisions are pending",human),!grepl("configuration_review",human))
  session$setInputs(load_draft=1);session$flushReact()
  stopifnot(grepl("Saved review configuration",output$canonical_review$html),grepl("Prepared search concepts",output$canonical_review$html),grepl(canonical,output$canonical_review$html,fixed=TRUE))
  session$setInputs(approve_canonical=FALSE,activation_rationale="Explicit synthetic human UI review",activate_canonical=1);session$flushReact()

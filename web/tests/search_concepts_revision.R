@@ -68,10 +68,10 @@ ok(grepl('request("search_concepts", list(project_id = input$project, version_id
   grepl('shiny::textAreaInput("revise_terms"',ui,fixed=TRUE)&&grepl('shiny::actionButton("save_revised_terms"',ui,fixed=TRUE),
   "Search & Import shows the approved concepts for revision after activation")
 ok(grepl('if (identical(origin_kind, "MANUAL_DRAFT")) {',ui,fixed=TRUE)&&grepl("Next step: approve the revised plan",ui,fixed=TRUE)&&
-  grepl('shiny::actionButton("studies_return_human_review", "Open Human Review"',ui,fixed=TRUE),
+  grepl("Revised search concepts are waiting for approval",ui,fixed=TRUE),
   "a draft version shows one next step (approve the plan) instead of the setup controls")
 ok(grepl("save_concepts(input$revise_terms)",ui,fixed=TRUE),"the revision is saved through the same reviewed route as other concepts")
 ko<-jsonlite::fromJSON("web/ui/i18n_ko.json")$exact
-ok(all(c("Revise search concepts","Search concepts (YAML format)","Save revised concepts for review","Next step: approve the revised plan","Open Human Review") %in% names(ko)),"Korean labels exist")
+ok(all(c("Revise search concepts","Search concepts (YAML format)","Save revised concepts for review","Next step: approve the revised plan","Revised search concepts are waiting for approval","Go to Search & Import") %in% names(ko)),"Korean labels exist")
 DBI::dbDisconnect(con)
 cat("search_concepts_revision: PASS\n")
