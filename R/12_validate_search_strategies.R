@@ -704,9 +704,97 @@ check_central_line_references <- function(text) {
   )
 }
 
+# PLAN_VERSION 2 plans open with a paste-ready Search Manager strategy in
+# standard Cochrane syntax. Returns the strategy lines and the plan text
+# without them (the step-by-step part, where typed syntax stays forbidden).
+split_central_paste_ready <- function(text) {
+  lines <- unlist(strsplit(text, "\n", fixed = TRUE))
+  start <- which(trimws(lines) == "PASTE-READY SEARCH MANAGER STRATEGY")
+  end <- which(trimws(lines) == "END_PASTE_READY_STRATEGY")
+  if (length(start) != 1L || length(end) != 1L || end <= start) {
+    return(list(present = FALSE, lines = character(0), rest = text))
+  }
+  body <- trimws(lines[seq.int(start + 1L, end - 1L)])
+  body <- body[grepl("^#[0-9]+\\s", body)]
+  list(
+    present = TRUE,
+    lines = body,
+    rest = paste(lines[-seq.int(start, end)], collapse = "\n")
+  )
+}
+
+check_central_paste_ready <- function(paste_lines, step_line_count) {
+  errors <- character(0)
+  numbers <- suppressWarnings(as.integer(sub("^#([0-9]+)\\s.*$", "\\1", paste_lines)))
+  exprs <- trimws(sub("^#[0-9]+\\s+", "", paste_lines))
+
+  if (!length(paste_lines)) errors <- c(errors, "The paste-ready strategy has no lines.")
+  if (length(numbers) && !identical(numbers, seq_along(numbers))) {
+    errors <- c(errors, "Paste-ready lines must be numbered #1, #2, ... in order.")
+  }
+  if (length(paste_lines) != step_line_count) {
+    errors <- c(errors, paste0(
+      "The paste-ready strategy has ", length(paste_lines),
+      " line(s) but the step-by-step plan has ", step_line_count, "."
+    ))
+  }
+
+  for (i in seq_along(exprs)) {
+    e <- exprs[[i]]
+    is_mesh <- grepl('^\\[mh "[^"]+"\\]$', e, perl = TRUE)
+    is_free <- grepl("^\\(.+\\):ti,ab,kw$", e, perl = TRUE)
+    is_combine <- grepl("^#[0-9]+(\\s+(OR|AND)\\s+#[0-9]+)+$", e, perl = TRUE)
+    if (!(is_mesh || is_free || is_combine)) {
+      errors <- c(errors, paste0("Unrecognised paste-ready line #", i, ": ", e))
+      next
+    }
+    if (is_combine) {
+      refs <- as.integer(sub("^#", "", regmatches(e, gregexpr("#[0-9]+", e))[[1]]))
+      if (any(refs >= i)) {
+        errors <- c(errors, paste0("Paste-ready line #", i, " combines lines that are not before it."))
+      }
+    }
+  }
+
+  if (length(exprs) &&
+      !grepl("^#[0-9]+(\\s+AND\\s+#[0-9]+)+$", exprs[[length(exprs)]], perl = TRUE)) {
+    errors <- c(errors, "The last paste-ready line must join the concept lines with AND.")
+  }
+
+  list(
+    passed = !length(errors),
+    message = if (!length(errors)) {
+      paste0("Paste-ready Search Manager strategy is consistent; ", length(paste_lines), " line(s).")
+    } else {
+      paste(errors, collapse = " ")
+    }
+  )
+}
+
 validate_central <- function(text) {
 
   checks <- list()
+
+  plan_version <- suppressWarnings(as.integer(
+    sub("^.*PLAN_VERSION:\\s*([0-9]+).*$", "\\1", regmatches(text, regexpr("PLAN_VERSION:\\s*[0-9]+", text)))
+  ))
+  if (!length(plan_version) || is.na(plan_version)) plan_version <- 1L
+  paste_ready <- split_central_paste_ready(text)
+  step_text <- paste_ready$rest
+  step_line_count <- length(grep("^\\s*SEARCH_MANAGER_LINE: #[0-9]+\\s*$", unlist(strsplit(step_text, "\n", fixed = TRUE))))
+
+  if (plan_version >= 2L) {
+    checks$paste_ready_strategy <- if (paste_ready$present) {
+      check_central_paste_ready(paste_ready$lines, step_line_count)
+    } else {
+      list(passed = FALSE, message = "CENTRAL plan version 2 must open with a paste-ready Search Manager strategy.")
+    }
+  }
+
+  checks$no_descriptor_display_text <- list(
+    passed = !has_regex(text, "MeSH\\s+descriptor\\s*:"),
+    message = 'Use [mh "Descriptor"], not the display text "MeSH descriptor: [...]".'
+  )
 
   checks$guided_plan_marker <- list(
     passed = grepl(
@@ -739,22 +827,22 @@ validate_central <- function(text) {
 
   checks$no_direct_field_suffix <- list(
     passed = !has_regex(
-      text,
+      step_text,
       ":ti,ab,kw"
     ),
     message = paste(
-      "Do not type :ti,ab,kw directly into CENTRAL query text.",
+      "In the step-by-step plan, do not type :ti,ab,kw into the query text.",
       "Use Field = Title Abstract Keyword in the Search UI."
     )
   )
 
   checks$no_direct_mesh_syntax <- list(
     passed = !has_regex(
-      text,
+      step_text,
       '\\[mh\\s+|MeSH\\s+descriptor\\s*:'
     ),
     message = paste(
-      "Do not paste [mh ...] or MeSH descriptor: syntax into Search Manager.",
+      "In the step-by-step plan, do not type [mh ...] or MeSH descriptor: syntax.",
       "Resolve MeSH through Medical terms (MeSH) and add it to Search Manager."
     )
   )
@@ -797,7 +885,7 @@ validate_central <- function(text) {
     )
   )
 
-  checks$search_manager_lines <- check_central_line_references(text)
+  checks$search_manager_lines <- check_central_line_references(step_text)
 
   checks$final_combination <- list(
     passed = (

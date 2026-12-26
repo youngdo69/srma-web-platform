@@ -43,6 +43,8 @@ shiny::testServer(web_app(s),{
  session$setInputs(version=active);session$flushReact()
  studies<-output$search_import$html
  stopifnot(grepl("Revise search concepts",studies),grepl("revise_terms",studies),grepl("Generate database searches",studies),!grepl("Prepare draft",studies))
+# The revise card is open (not collapsed) and sits below the created searches.
+stopifnot(!grepl("<details",studies,fixed=TRUE),regexpr("Revise search concepts",studies,fixed=TRUE)>regexpr("Saved search strategy",studies,fixed=TRUE))
  session$setInputs(version=active,generate_search=1);session$flushReact()
  stopifnot(grepl("AI service key",output$notice),nrow(web_query(con,"SELECT id FROM jobs WHERE operation='generate_search'"))==0L)
 })

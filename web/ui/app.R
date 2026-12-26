@@ -3844,17 +3844,6 @@ web_app <- function(settings) {
         if (!activated) shiny::p("Advanced: you can paste your own search concepts instead. The toolkit does not add synonyms to concepts you enter yourself."),
         if (!activated) shiny::textAreaInput("manual_terms", "Your own search concepts (advanced: YAML format)", rows=10),
         if (!activated) shiny::actionButton("save_terms", "Save human-provided draft as new version"),
-        if (activated) {
-          current_terms <- safe(request("search_concepts", list(project_id = input$project, version_id = input$version)))
-          shiny::tags$details(
-            class = "srma-revise-concepts",
-            shiny::tags$summary("Revise search concepts"),
-            shiny::p("Add or remove search terms here, for example after checking the created searches. The revised concepts are saved as a new version; review and approve the plan again, then create the database searches again. The toolkit does not add synonyms to terms you enter yourself."),
-            shiny::textAreaInput("revise_terms", "Search concepts (YAML format)",
-              value = if (!is.null(current_terms)) current_terms$terms else "", rows = 16, width = "100%"),
-            shiny::actionButton("save_revised_terms", "Save revised concepts for review")
-          )
-        },
         shiny::actionButton("generate_search", "Generate database searches", class = if (activated) "btn-primary" else NULL),
         shiny::actionButton(
           "retrieve_pubmed",
@@ -3873,6 +3862,19 @@ web_app <- function(settings) {
           shiny::tags$label("Saved search strategy — copy it into the database"),
           shiny::tags$textarea(readonly = NA, rows = 6, style = "width:100%", db$strategy),
           if (!nzchar(db$strategy)) shiny::p("No search strategy is saved for this version. Create the database searches first."))),
+        # Always open below the created searches: the researcher checks the
+        # searches, then changes the search terms right here.
+        if (activated) {
+          current_terms <- safe(request("search_concepts", list(project_id = input$project, version_id = input$version)))
+          shiny::div(
+            class = "srma-review-record srma-revise-concepts",
+            shiny::h3("Revise search concepts"),
+            shiny::p("To change the searches, edit the search terms below and save them. The revised concepts are saved as a new version; approve them there, then create the database searches again. The toolkit does not add synonyms to terms you enter yourself."),
+            shiny::textAreaInput("revise_terms", "Search concepts (YAML format)",
+              value = if (!is.null(current_terms)) current_terms$terms else "", rows = 14, width = "100%"),
+            shiny::actionButton("save_revised_terms", "Save revised concepts for review", class = "btn-primary")
+          )
+        },
         shiny::selectInput("strategy_database", "Search strategy to download", setNames(
           vapply(info, function(x) x$database, character(1)), vapply(info, function(x) x$label, character(1)))),
         shiny::downloadButton("strategy_download", "Download search strategy"),

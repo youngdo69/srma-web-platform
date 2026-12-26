@@ -14,7 +14,7 @@
 "Check the result count, then retrieve PubMed and upload the other database exports.": "검색 건수를 확인한 뒤 PubMed를 가져오고 다른 데이터베이스 내보내기 파일을 업로드하세요.",
 "The revised search concepts of this version are not approved yet. Open Human Review and approve the plan first; the searches are then created from the approved concepts.": "이 버전의 수정한 검색 개념은 아직 승인되지 않았습니다. 먼저 Human Review에서 계획을 승인하세요. 그러면 승인된 개념으로 검색식이 만들어집니다.",
 "Revise search concepts": "검색 개념 수정",
-"Add or remove search terms here, for example after checking the created searches. The revised concepts are saved as a new version; review and approve the plan again, then create the database searches again. The toolkit does not add synonyms to terms you enter yourself.": "생성된 검색식을 확인한 뒤 등에 여기서 검색어를 추가하거나 뺄 수 있습니다. 수정한 개념은 새 버전으로 저장되며, 계획을 다시 검토·승인한 뒤 데이터베이스 검색식을 다시 만듭니다. 직접 입력한 검색어에는 툴킷이 동의어를 추가하지 않습니다.",
+"To change the searches, edit the search terms below and save them. The revised concepts are saved as a new version; approve them there, then create the database searches again. The toolkit does not add synonyms to terms you enter yourself.": "검색식을 바꾸려면 아래 검색어를 고친 뒤 저장하세요. 고친 검색어는 새 버전으로 저장됩니다. 그 버전에서 승인한 다음 데이터베이스 검색식을 다시 만드세요. 직접 입력한 검색어에는 툴킷이 동의어를 추가하지 않습니다.",
 "Search concepts (YAML format)": "검색 개념(YAML 형식)",
 "Save revised concepts for review": "수정한 개념을 검토용으로 저장",
 "No approved search concepts are saved in this version.": "이 버전에는 승인된 검색 개념이 저장되어 있지 않습니다.",
