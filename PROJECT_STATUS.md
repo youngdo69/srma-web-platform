@@ -27,7 +27,17 @@ activated the page had no way to change the search concepts.
 - F/BEVAR v4 searches: added terms kept; PubMed 2,882 records (AI QC added
   "Aortic Dissection"[Mesh] and "aortic aneurysm" free text).
 
-**Next.** PR and merge on approval.
+- Later the same day: activation decides only open gates and unchanged
+  concept saves are refused ("Gate decision is immutable" on a revision
+  equal to an approved version); running Search & Import steps show a
+  spinner, percentage and elapsed time; PubMed retrieval reports progress
+  through an engine progress file (srma_report_progress); R/16 parses
+  records per 250-record chunk document, in parallel for 1,000+ records:
+  3,151 real records 290 s -> 15 s (31 s sequential), identical records.
+  Tests `pubmed_parse_parallel`, extended `b1_pipeline_ui`,
+  `search_concepts_revision`.
+
+**Next.** Full suite, then PR and merge on approval.
 
 # KM — Hazard ratio rebuilt from Kaplan–Meier curves — 2026-12-25
 
