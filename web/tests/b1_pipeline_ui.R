@@ -45,6 +45,16 @@ shiny::testServer(web_app(s),{
  stopifnot(grepl("Revise search concepts",studies),grepl("revise_terms",studies),grepl("Generate database searches",studies),!grepl("Prepare draft",studies))
 # The revise card is open (not collapsed) and sits below the created searches.
 stopifnot(!grepl("<details",studies,fixed=TRUE),regexpr("Revise search concepts",studies,fixed=TRUE)>regexpr("Saved search strategy",studies,fixed=TRUE))
+ # A running step shows a spinner, its progress, how long it has run and that waiting is expected.
+ eng<-web_query(con,"SELECT id FROM engine_releases LIMIT 1")$id[[1]]
+ web_exec(con,"INSERT INTO jobs(id,project_id,version_id,engine_id,operation,idempotency_key,state,message,progress,attempts,created_at,updated_at) VALUES('ui-running-pubmed',?p,?v,?e,'retrieve_pubmed','ui-running-pubmed','RUNNING','Retrieve PubMed records',30,1,?c,?c)",
+   p=projects$id,v=active,e=eng,c=format(Sys.time()-7*60,"%Y-%m-%dT%H:%M:%OSZ",tz="UTC"))
+ session$elapse(1600);session$flushReact()
+ handoff<-output$search_import_handoff$html
+ if(!grepl("Running for 7 min.",handoff,fixed=TRUE))cat(substr(handoff,1,1500),"\n")
+ stopifnot(grepl("Retrieving PubMed records (30%)...",handoff,fixed=TRUE),grepl("Running for 7 min.",handoff,fixed=TRUE),
+   grepl("srma-running-dot",handoff,fixed=TRUE),grepl("srma-badge-spin",handoff,fixed=TRUE),grepl("You do not need to click again",handoff,fixed=TRUE))
+ web_exec(con,"DELETE FROM jobs WHERE id='ui-running-pubmed'")
  session$setInputs(version=active,generate_search=1);session$flushReact()
  stopifnot(grepl("AI service key",output$notice),nrow(web_query(con,"SELECT id FROM jobs WHERE operation='generate_search'"))==0L)
 })

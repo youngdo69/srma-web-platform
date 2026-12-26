@@ -622,6 +622,7 @@ web_app <- function(settings) {
         .srma-handoff-badge { display:inline-flex; align-items:center; min-height:24px; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:750; letter-spacing:.01em; background:#e2e8f0; color:#475569; }
         .srma-handoff-step.complete .srma-handoff-badge { background:#d9f0df; color:#245c34; }
         .srma-handoff-step.running .srma-handoff-badge { background:#d9ebfb; color:#15558a; }
+        .srma-badge-spin { width:11px; height:11px; margin-right:6px; border:2px solid #a9cef2; border-top-color:#15558a; border-radius:50%; animation:srma-spin .8s linear infinite; }
         .srma-handoff-step.action .srma-handoff-badge { background:#f8e8bc; color:#795600; }
         .srma-handoff-step.failed .srma-handoff-badge { background:#f5d6d6; color:#8a2525; }
         .srma-handoff-step p { margin:0; color:#566575; line-height:1.42; }
@@ -4598,7 +4599,9 @@ web_app <- function(settings) {
           shiny::div(
             class = "srma-handoff-step-head",
             shiny::span(title, class = "srma-handoff-step-title"),
-            shiny::span(step_badge(state, complete, action), class = "srma-handoff-badge")
+            shiny::span(
+              if (identical(cls, "running")) shiny::span(class = "srma-badge-spin"),
+              step_badge(state, complete, action), class = "srma-handoff-badge")
           ),
           shiny::p(detail)
         )
@@ -4700,9 +4703,33 @@ web_app <- function(settings) {
         "Search/import is complete for this saved version. Continue to Screening & Evidence."
       }
 
+      # A running step shows a spinner, how long it has run and that waiting
+      # is expected (state() refreshes every 1.5 seconds, so the time moves).
+      running_note <- NULL
+      for (rj in list(
+        list(job = search_job, state = search_state, title = "Creating and checking the database searches"),
+        list(job = pubmed_job, state = pubmed_state, title = "Retrieving PubMed records"),
+        list(job = preflight_job, state = preflight_state, title = "Checking the database files")
+      )) {
+        if (!rj$state %in% c("QUEUED", "RUNNING")) next
+        started <- suppressWarnings(as.POSIXct(sub("Z$", "", as.character(rj$job$created_at[[1L]])),
+          format = "%Y-%m-%dT%H:%M:%OS", tz = "UTC"))
+        mins <- if (is.na(started)) NA_integer_ else
+          max(0L, as.integer(floor(as.numeric(difftime(Sys.time(), started, units = "mins")))))
+        elapsed <- if (is.na(mins)) "" else if (mins < 1L) "Started less than a minute ago." else
+          paste0("Running for ", mins, " min.")
+        pct <- suppressWarnings(as.integer(rj$job$progress[[1L]]))
+        running_note <- srma_running_note(
+          paste0(rj$title, if (!is.na(pct) && pct > 0L) paste0(" (", pct, "%)") else "", "..."),
+          shiny::tagList(srma_long_wait_text, if (nzchar(elapsed)) shiny::tagList(shiny::br(), shiny::span(elapsed)))
+        )
+        break
+      }
+
       shiny::div(
         class = "srma-handoff",
         shiny::h4("Search & import handoff"),
+        running_note,
         shiny::p(
           "Follow these four checkpoints. PubMed is retrieved automatically; licensed/manual databases remain user-export steps.",
           class = "srma-handoff-intro"

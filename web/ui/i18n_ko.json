@@ -1,5 +1,6 @@
 {
 "exact": {
+"Started less than a minute ago.": "1분 이내에 시작했습니다.",
 "Review and approve the revised search concepts in the card below. ": "아래 카드에서 수정한 검색 개념을 검토하고 승인하세요. ",
 "They are saved in this version but are not approved yet.": "이 버전에 저장되었지만 아직 승인되지 않았습니다.",
 "After approval, this page shows Generate database searches. The searches are then created from the revised concepts.": "승인하면 이 화면에 Generate database searches가 나타납니다. 그러면 수정한 개념으로 검색식이 만들어집니다.",
@@ -3227,6 +3228,10 @@
 "Could not prepare the PDF.": "PDF를 준비하지 못했습니다."
 },
 "patterns": [
+["Creating and checking the database searches( \\(\\d+%\\))?\\.\\.\\.", "데이터베이스 검색식을 만들고 점검하는 중$1..."],
+["Retrieving PubMed records( \\(\\d+%\\))?\\.\\.\\.", "PubMed 문헌을 받아오는 중$1..."],
+["Checking the database files( \\(\\d+%\\))?\\.\\.\\.", "데이터베이스 파일을 점검하는 중$1..."],
+["Running for (\\d+) min\\.", "실행한 지 $1분 지났습니다."],
 ["Hazard ratio rebuilt from a published Kaplan-Meier curve: (.+)\\. Consider this in the risk-of-bias and imprecision judgements\\.", "논문의 Kaplan-Meier 곡선에서 다시 구한 위험비: $1. 비뚤림 위험과 비정밀성을 판단할 때 고려하세요."],
 ["Figure: (.+)\\. The lines are the curves rebuilt from the points and numbers at risk below; the dots are the read points\\. Compare them with the figure in the PDF\\.", "그림 위치: $1. 선은 아래의 점과 위험 대상자 수로 다시 그린 곡선이고, 점은 읽은 점입니다. PDF의 그림과 비교하세요."],
 ["The rebuilt curves match the read points \\(largest gap ([0-9.]+)\\)\\. Numbers at risk match within 1 at every time\\.", "다시 그린 곡선이 읽은 점과 맞습니다(최대 차이 $1). 위험 대상자 수도 모든 시점에서 1명 이내로 맞습니다."],
