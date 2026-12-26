@@ -23,6 +23,7 @@ for(g in reg$id)web_decide_gate(con,actor,approved$project_id,g,"APPROVED","Regi
 # ---- the approved concepts are read back -----------------------------------
 cur<-web_search_concepts(con,s,actor,approved$project_id,approved$version_id)
 y<-yaml::yaml.load(cur$terms)
+y0<-y
 ok(identical(unlist(y$search$concepts[[2]]$free_text_terms),"syntheticqa repair"),"the approved search concepts are read from the activated version")
 idn<-paste(readLines("web/R/identity.R",warn=FALSE),collapse="\n")
 ok(grepl('search_concepts=c("project_id","version_id")',idn,fixed=TRUE)&&grepl('"initialization_review", "search_concepts", "view"',idn,fixed=TRUE)&&
@@ -58,6 +59,16 @@ before<-yaml::yaml.load(web_search_concepts(con,s,actor,approved$project_id,appr
 ok(identical(unlist(before$search$concepts[[2]]$free_text_terms),"syntheticqa repair"),"the earlier version keeps its own concepts")
 ok(identical(web_edit_configuration(con,s,actor,again$project_id,again$version_id)$project$title,
   web_edit_configuration(con,s,actor,approved$project_id,approved$version_id)$project$title),"the approved plan is unchanged")
+# ---- saving unchanged concepts is refused; going back still activates ------
+e<-reject(web_manual_concepts(con,s,actor,again$project_id,again$version_id,web_search_concepts(con,s,actor,again$project_id,again$version_id)$terms))
+ok(grepl("unchanged",conditionMessage(e))&&identical(e$code,"USER_ACTION_REQUIRED"),"saving the concepts without a change is refused with a plain message")
+# Back to the first concepts: the plan and terms equal an approved version, so
+# the new version may already carry that approval; activation must not
+# try to decide the carried gate again (decided gates are immutable).
+back<-web_manual_concepts(con,s,actor,again$project_id,again$version_id,yaml::as.yaml(y0))
+backed<-web_activate_draft(con,s,actor,back$project_id,back$version_id,list(),TRUE)
+g<-web_query(con,"SELECT gate_type,status FROM gates WHERE version_id=?v",v=backed$version_id)
+ok(nrow(g)==4L&&all(g$status=="APPROVED"),"returning to earlier approved concepts activates without an error")
 bad<-y;bad$search$concepts<-list()
 reject(web_manual_concepts(con,s,actor,again$project_id,again$version_id,yaml::as.yaml(bad)))
 ok(TRUE,"an empty concept list is refused")

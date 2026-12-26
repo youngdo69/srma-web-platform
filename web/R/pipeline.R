@@ -140,6 +140,15 @@ web_manual_concepts <- function(con,settings,actor,project_id,version_id,terms_y
   web_copy_version(con,settings,actor,project_id,version_id,root,core_only=TRUE)
   r<-web_engine_call(settings,list(action="prepare_manual_concepts",project_dir=root,terms_yaml=terms_yaml))
   if(r$status!="COMPLETE")web_error(r$error_code,r$user_message,r$technical$diagnostic)
+  # A revision that changes nothing would only repeat the approved version.
+  cfg_path<-file.path(root,"config/project_config.yml")
+  draft_path<-file.path(root,"config/generated/search_terms_draft.yml")
+  if (file.exists(cfg_path) && file.exists(draft_path)) {
+    rel<-as.character(yaml::read_yaml(cfg_path)$paths$search_terms_file %||% "")
+    if (length(rel)==1L && nzchar(rel) && file.exists(file.path(root,rel)))
+      web_assert(!identical(yaml::read_yaml(file.path(root,rel)),yaml::read_yaml(draft_path)),
+        "The search concepts are unchanged, so nothing was saved. Edit the terms first, then save.","USER_ACTION_REQUIRED")
+  }
   source_key<-digest::digest(terms_yaml,algo="sha256",serialize=FALSE)
   web_tx(con,function(){
     web_exec(con,"UPDATE projects SET title=title WHERE id=?p",p=project_id)
@@ -632,7 +641,9 @@ web_activate_draft <- function(con,settings,actor,project_id,version_id,selectio
     if(nrow(prior)){web_assert(identical(prior$approval_hash,approval_hash),"This draft was already activated with a different decision. Create a new draft.");return(list(project_id=project_id,version_id=prior$version_id))}
     saved<-web_import_project(con,settings,actor,p$workspace_id,clean,configuration_only=TRUE,draft_gates=TRUE,transaction=function(con,f)f())
     web_exec(con,"INSERT INTO version_origins VALUES(?v,?p,?parent,'ACTIVATED',?key,?hash,?actor,?now)",v=saved$version_id,p=project_id,parent=version_id,key=source_key,hash=approval_hash,actor=actor,now=web_now())
-    gates<-web_query(con,"SELECT id FROM gates WHERE project_id=?p AND version_id=?v AND gate_type='configuration_human_review'",p=project_id,v=saved$version_id)
+    # Only gates still open: an unchanged plan may already carry the earlier
+    # approval, and a decided gate is immutable.
+    gates<-web_query(con,"SELECT id FROM gates WHERE project_id=?p AND version_id=?v AND gate_type='configuration_human_review' AND status='PENDING'",p=project_id,v=saved$version_id)
     for(g in gates$id){web_exec(con,"UPDATE gates SET status='APPROVED',decision='APPROVED',reviewer_id=?u,decided_at=?n,rationale=?r WHERE id=?g",u=actor,n=web_now(),r=rationale,g=g)
       web_audit(con,p,"GATE_DECIDED",g,actor,list(decision="APPROVED",rationale=rationale,parent_version=version_id,edited_fields=edited_fields))}
     web_audit(con,p,"CANONICAL_DRAFT_ACTIVATED",saved$version_id,actor,list(parent_version=version_id,source_key=source_key,approval_hash=approval_hash,edited_fields=edited_fields))
