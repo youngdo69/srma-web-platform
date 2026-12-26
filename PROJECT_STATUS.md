@@ -22,13 +22,12 @@ activated the page had no way to change the search concepts.
 - CENTRAL plan version 2 (toolkit change): opens with the paste-ready
   Search Manager strategy in standard Cochrane syntax, step-by-step actions
   kept as the alternative with the same numbers; validator checks it. Test
-  `central_paste_ready`. Full suite 137/137 PASS (0b0eb23). The paid R/40
-  check has not been re-run for this change.
+  `central_paste_ready`. Full suite 137/137 PASS (0b0eb23). No paid R/40
+  re-run: R/40 checks manuscripts, not searches (PM, 2026-12-26).
 - F/BEVAR v4 searches: added terms kept; PubMed 2,882 records (AI QC added
   "Aortic Dissection"[Mesh] and "aortic aneurysm" free text).
 
-**Next.** Re-run the paid R/40 check (approval needed); PR and merge on
-approval.
+**Next.** PR and merge on approval.
 
 # KM — Hazard ratio rebuilt from Kaplan–Meier curves — 2026-12-25
 
