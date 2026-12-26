@@ -29,7 +29,7 @@ shiny::testServer(web_app(s),{
  stopifnot(grepl("Next step: approve the revised plan",studies),
   !grepl("Prepare draft",studies),!grepl("generate_search",studies),grepl("in the card below",studies))
  human<-output$human_decisions_ui$html
- stopifnot(grepl("Revised search concepts are waiting for approval",human),grepl("continue_to_canonical_search",human),
+ stopifnot(grepl("Revised search concepts are waiting for approval",human),grepl("concept_draft_go_search",human),!grepl("continue_to_canonical_search",human),
   !grepl("No human decisions are pending",human),!grepl("configuration_review",human))
  session$setInputs(load_draft=1);session$flushReact()
  stopifnot(grepl("Saved review configuration",output$canonical_review$html),grepl("Prepared search concepts",output$canonical_review$html),grepl(canonical,output$canonical_review$html,fixed=TRUE))

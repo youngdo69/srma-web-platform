@@ -2289,7 +2289,7 @@ web_app <- function(settings) {
           class = "srma-protocol-guidance srma-protocol-guidance-block",
           shiny::h3("Revised search concepts are waiting for approval"),
           shiny::p("Open Studies → Search & Import, review the revised concepts there and approve them. The database searches are then created from them."),
-          shiny::actionButton("continue_to_canonical_search", "Go to Search & Import", class = "btn-primary")
+          shiny::actionButton("concept_draft_go_search", "Go to Search & Import", class = "btn-primary")
         ),
         if (count == 0L && !concept_draft) {
           shiny::div(
@@ -2469,6 +2469,14 @@ web_app <- function(settings) {
     })
 
     shiny::observeEvent(input$continue_to_canonical_search, {
+      nav_section("studies")
+      shiny::updateTabsetPanel(session, "page", selected = "Search / Study Import")
+    }, ignoreInit = TRUE)
+
+    # Its own id: Shiny skips binding a button whose id is still bound
+    # elsewhere, and this one and "Continue to Studies" sit in two outputs
+    # that re-render together when the version changes.
+    shiny::observeEvent(input$concept_draft_go_search, {
       nav_section("studies")
       shiny::updateTabsetPanel(session, "page", selected = "Search / Study Import")
     }, ignoreInit = TRUE)

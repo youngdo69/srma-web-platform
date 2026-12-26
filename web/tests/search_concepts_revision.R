@@ -72,6 +72,20 @@ ok(grepl('if (identical(origin_kind, "MANUAL_DRAFT")) {',ui,fixed=TRUE)&&grepl("
   "a draft version shows one next step (approve the plan) instead of the setup controls")
 ok(grepl("save_concepts(input$revise_terms)",ui,fixed=TRUE),"the revision is saved through the same reviewed route as other concepts")
 ok(grepl("input[type=checkbox] { outline:2px solid #1e8e3e;",ui,fixed=TRUE),"every checkbox has a green ring so confirmations stand out")
+# Shiny does not bind a button whose id is still bound in another output, so
+# one button id must never be defined in two different renderUI outputs.
+ui_lines<-readLines("web/ui/app.R",warn=FALSE)
+# Top-level server statements (4-space indent); buttons count only inside an output's own statement
+# (buttons in helper functions are attributed to no output, avoiding false alarms).
+stmt_starts<-grep("^    [A-Za-z.]",ui_lines)
+out_starts<-grep("^    output\\$[A-Za-z0-9_]+ <- shiny::render",ui_lines)
+joined<-paste0(ui_lines,ifelse(grepl("actionButton\\(\\s*$",ui_lines),c(ui_lines[-1],""),""))
+btn_lines<-grep("shiny::actionButton\\(\\s*\"[A-Za-z0-9_]+\"",joined)
+btn_ids<-sub(".*shiny::actionButton\\(\\s*\"([A-Za-z0-9_]+)\".*","\\1",joined[btn_lines])
+btn_out<-vapply(btn_lines,function(l){s<-stmt_starts[stmt_starts<l];s<-if(length(s)) max(s) else 0L;if(s %in% out_starts) s else NA_integer_},integer(1))
+keep<-!is.na(btn_out)
+cross<-names(Filter(function(v) length(unique(v))>1L,split(btn_out[keep],btn_ids[keep])))
+ok(!length(cross),paste("button ids used in two outputs:",paste(cross,collapse=", ")))
 ko<-jsonlite::fromJSON("web/ui/i18n_ko.json")$exact
 ok(all(c("Revise search concepts","Search concepts (YAML format)","Save revised concepts for review","Next step: approve the revised plan","Revised search concepts are waiting for approval","Go to Search & Import") %in% names(ko)),"Korean labels exist")
 DBI::dbDisconnect(con)
