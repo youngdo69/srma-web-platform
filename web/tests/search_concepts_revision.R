@@ -71,6 +71,7 @@ ok(grepl('if (identical(origin_kind, "MANUAL_DRAFT")) {',ui,fixed=TRUE)&&grepl("
   grepl("Revised search concepts are waiting for approval",ui,fixed=TRUE),
   "a draft version shows one next step (approve the plan) instead of the setup controls")
 ok(grepl("save_concepts(input$revise_terms)",ui,fixed=TRUE),"the revision is saved through the same reviewed route as other concepts")
+ok(grepl("input[type=checkbox] { outline:2px solid #1e8e3e;",ui,fixed=TRUE),"every checkbox has a green ring so confirmations stand out")
 ko<-jsonlite::fromJSON("web/ui/i18n_ko.json")$exact
 ok(all(c("Revise search concepts","Search concepts (YAML format)","Save revised concepts for review","Next step: approve the revised plan","Revised search concepts are waiting for approval","Go to Search & Import") %in% names(ko)),"Korean labels exist")
 DBI::dbDisconnect(con)

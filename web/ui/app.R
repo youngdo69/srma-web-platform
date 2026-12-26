@@ -563,6 +563,9 @@ web_app <- function(settings) {
         .srma-human-card .radio-inline { font-size:17px; margin-right:24px; }
         .srma-human-card textarea.form-control { min-height:112px; font-size:16px; line-height:1.55; }
         .srma-human-card-actions { display:flex; justify-content:flex-end; padding-top:4px; }
+        /* Every checkbox stands out (confirmations, filters): green ring, green when ticked. */
+        input[type=checkbox] { outline:2px solid #1e8e3e; outline-offset:1px; border-radius:3px; accent-color:#1e8e3e; cursor:pointer; }
+        input[type=checkbox]:focus-visible { outline-width:3px; }
         .srma-human-card-actions .btn { min-height:46px; padding:10px 20px; border-radius:9px; font-size:16px; font-weight:650; }
         .srma-protocol-card .shiny-options-group { margin-bottom:8px; }
         .srma-protocol-panel { margin-top:10px; }
