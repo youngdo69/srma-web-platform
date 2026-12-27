@@ -14,21 +14,57 @@ web_database_info <- function(con, settings, actor, project_id, version_id, priv
   if (!private) result$databases <- lapply(result$databases, function(x) {x$target <- NULL; x})
   result$databases
 }
+# Number of RIS records (end-of-record tags) in a file.
+web_ris_record_count <- function(path) {
+  lines <- readLines(path, warn = FALSE, encoding = "UTF-8")
+  sum(grepl("^ER  -", sub("^\ufeff", "", lines)))
+}
+# Combine RIS exports that a database split into parts (for example Web of
+# Science exports at most 1,000 records at a time) into one file: each part's
+# bytes are kept; only a byte-order mark at the start of a later part is
+# dropped, and a part that does not end with a line break gets one.
+web_combine_ris <- function(paths, target) {
+  bom <- as.raw(c(0xef, 0xbb, 0xbf))
+  out <- file(target, "wb"); on.exit(close(out), add = TRUE)
+  for (i in seq_along(paths)) {
+    bytes <- readBin(paths[[i]], "raw", n = file.info(paths[[i]])$size)
+    if (i > 1L && length(bytes) >= 3L && identical(bytes[1:3], bom)) bytes <- bytes[-(1:3)]
+    if (length(bytes) && bytes[[length(bytes)]] != as.raw(0x0a)) {
+      crlf <- any(bytes == as.raw(0x0d))
+      bytes <- c(bytes, if (crlf) as.raw(c(0x0d, 0x0a)) else as.raw(0x0a))
+    }
+    writeBin(bytes, out)
+  }
+  invisible(target)
+}
 web_upload_database <- function(con, settings, actor, project_id, version_id, database,
-                                 upload, upload_root, max_bytes = 20 * 1024^2) {
+                                 upload, upload_root, max_bytes = 20 * 1024^2, max_files = 20L) {
   project <- web_authorize(con, actor, project_id)
-  web_assert(is.data.frame(upload) && nrow(upload) == 1L && all(c("name", "datapath", "size") %in% names(upload)), "Choose one database export.")
-  name <- upload$name[[1]]
-  web_assert(is.character(name) && nchar(name) <= 200L && grepl("^[A-Za-z0-9][A-Za-z0-9_. -]*$", name) && !grepl("..", name, fixed = TRUE), "Use a simple export filename without folders.")
-  source <- web_inside(upload$datapath[[1]], upload_root)
-  web_assert(!dir.exists(source) && !nzchar(Sys.readlink(upload$datapath[[1]])), "This upload is not available.")
-  size <- file.info(source)$size
-  web_assert(is.finite(size) && size > 0L && size <= max_bytes && isTRUE(as.numeric(upload$size[[1]]) == size), "The export must be nonempty and no larger than 20 MB.")
+  web_assert(is.data.frame(upload) && nrow(upload) >= 1L && all(c("name", "datapath", "size") %in% names(upload)), "Choose the database export file.")
+  web_assert(nrow(upload) <= max_files, paste0("Choose at most ", max_files, " files for one database."))
+  sources <- character(); sizes <- numeric(); names_ <- character()
+  for (i in seq_len(nrow(upload))) {
+    name <- upload$name[[i]]
+    web_assert(is.character(name) && nchar(name) <= 200L && grepl("^[A-Za-z0-9][A-Za-z0-9_. ()-]*$", name) && !grepl("..", name, fixed = TRUE), "Use a simple export filename without folders.")
+    source <- web_inside(upload$datapath[[i]], upload_root)
+    web_assert(!dir.exists(source) && !nzchar(Sys.readlink(upload$datapath[[i]])), "This upload is not available.")
+    size <- file.info(source)$size
+    web_assert(is.finite(size) && size > 0L && size <= max_bytes && isTRUE(as.numeric(upload$size[[i]]) == size), "Each export file must be nonempty and no larger than 20 MB.")
+    sources <- c(sources, source); sizes <- c(sizes, size); names_ <- c(names_, name)
+  }
   info <- web_database_info(con, settings, actor, project_id, version_id, private = TRUE)
   spec <- Filter(function(x) identical(x$database, database), info)
   web_assert(length(spec) == 1L && spec[[1]]$mode == "guided_manual", "Choose an enabled database that requires manual export.")
   spec <- spec[[1]]
-  web_assert(tolower(tools::file_ext(name)) %in% unlist(spec$extensions), paste0("Upload the required ", spec$format, " export."))
+  web_assert(all(tolower(tools::file_ext(names_)) %in% unlist(spec$extensions)), paste0("Upload the required ", spec$format, " export."))
+  hashes <- vapply(sources, web_sha, character(1), USE.NAMES = FALSE)
+  multi <- length(sources) > 1L
+  if (multi) {
+    web_assert(identical(toupper(spec$format), "RIS"), paste0("Upload one ", spec$format, " export for this database."))
+    web_assert(!anyDuplicated(hashes), "The same file was chosen more than once. Choose each part once.")
+  }
+  records <- if (identical(toupper(spec$format), "RIS")) vapply(sources, web_ris_record_count, numeric(1), USE.NAMES = FALSE) else rep(NA_real_, length(sources))
+  if (multi) web_assert(all(records > 0), "One of the chosen files has no RIS records. Choose only the database's RIS export files.")
   version <- web_version_root(con, settings, actor, project_id, version_id)
   root <- tempfile("upload-version-", settings$data_root); dir.create(root, mode = "0700")
   on.exit(unlink(root, recursive = TRUE), add = TRUE)
@@ -36,21 +72,33 @@ web_upload_database <- function(con, settings, actor, project_id, version_id, da
     dest <- file.path(root, p); dir.create(dirname(dest), recursive = TRUE, showWarnings = FALSE)
     web_assert(file.copy(file.path(version$root, p), dest), "Inputs could not be prepared.", "SYSTEM_FAILED")
   }
-  sources <- web_pipeline_sources(con,project_id,version_id,"validate_database_inputs")
-  for(j in sources) web_overlay_job(con,settings,actor,project_id,version_id,j,root)
-  if(length(sources)) {
+  pipeline <- web_pipeline_sources(con,project_id,version_id,"validate_database_inputs")
+  for(j in pipeline) web_overlay_job(con,settings,actor,project_id,version_id,j,root)
+  if(length(pipeline)) {
     dir.create(file.path(root,"config/generated"),recursive=TRUE,showWarnings=FALSE)
-    yaml::write_yaml(list(source_version=version_id,source_jobs=as.list(sources),
+    yaml::write_yaml(list(source_version=version_id,source_jobs=as.list(pipeline),
       reason="Explicit export upload into the selected immutable input version; approvals are not inherited."),
       file.path(root,"config/generated/web_import_provenance.yml"))
   }
-  hash <- web_sha(source)
   target <- web_inside(file.path(root, spec$target), root, exists = FALSE)
   dir.create(dirname(target), recursive = TRUE, showWarnings = FALSE)
-  web_assert(file.copy(source, target, overwrite = TRUE) && identical(web_sha(target), hash), "The export changed during upload. Upload it again.")
+  if (multi) {
+    web_combine_ris(sources, target)
+    web_assert(identical(vapply(sources, web_sha, character(1), USE.NAMES = FALSE), hashes), "The export changed during upload. Upload it again.")
+    web_assert(web_ris_record_count(target) == sum(records), "The export files could not be combined. Upload them again.", "SYSTEM_FAILED")
+    hash <- web_sha(target)
+  } else {
+    hash <- hashes[[1]]
+    web_assert(file.copy(sources[[1]], target, overwrite = TRUE) && identical(web_sha(target), hash), "The export changed during upload. Upload it again.")
+  }
   saved <- web_import_project(con, settings, actor, project$workspace_id, root, configuration_only = TRUE, draft_gates = TRUE)
   web_audit(con, project, "DATABASE_EXPORT_UPLOADED", saved$version_id, actor,
-    list(database = database, sha256 = hash, size = size, source_version = version_id, validation = "PENDING_CANONICAL_PREFLIGHT"))
+    list(database = database, sha256 = hash, size = file.info(target)$size, source_version = version_id,
+      files = lapply(seq_along(sources), function(i) list(name = names_[[i]], sha256 = hashes[[i]], size = sizes[[i]],
+        records = if (is.na(records[[i]])) NULL else records[[i]])),
+      validation = "PENDING_CANONICAL_PREFLIGHT"))
+  saved$files <- length(sources)
+  saved$records <- if (all(!is.na(records))) sum(records) else NULL
   saved
 }
 # Compatibility boundary pinned to Shiny 1.8.0, with a real upload-context test.

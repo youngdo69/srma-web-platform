@@ -3894,7 +3894,9 @@ web_app <- function(settings) {
         shiny::selectInput("upload_database", "Manual database", setNames(
           vapply(Filter(function(x) x$mode == "guided_manual", info), function(x) x$database, character(1)),
           vapply(Filter(function(x) x$mode == "guided_manual", info), function(x) x$label, character(1)))),
-        if (!is.null(upload_root)) shiny::fileInput("export_file", "Database export (RIS; up to 20 MB)", accept = ".ris"),
+        if (!is.null(upload_root)) shiny::fileInput("export_file", "Database export (RIS; up to 20 MB per file)", accept = ".ris", multiple = TRUE),
+        if (!is.null(upload_root)) shiny::p(class = "srma-upload-help",
+          "If the database exports only part of the results at a time (for example Web of Science exports up to 1,000 records), export every part and choose all the files together. They are combined into one export, and the total record count is shown so you can compare it with the database."),
         shiny::actionButton("upload_export", "Save export as new version"),
         shiny::actionButton(
           "preflight",
@@ -4872,7 +4874,14 @@ web_app <- function(settings) {
           pending_version_selection(as.character(saved$version_id[[1L]]))
         }
         refresh(refresh() + 1L)
-        notice("Export saved as a new version, which is now selected. Continue the remaining imports there.")
+        n_files <- suppressWarnings(as.integer(saved$files %||% 1L))
+        n_records <- suppressWarnings(as.numeric(saved$records %||% NA))
+        counted <- if (length(n_records) == 1L && !is.na(n_records)) {
+          paste0(if (isTRUE(n_files > 1L)) paste0(n_files, " files combined, ") else "",
+            format(n_records, big.mark = ",", scientific = FALSE, trim = TRUE), " records. ")
+        } else ""
+        notice(paste0("Export saved as a new version, which is now selected. ", counted,
+          "Continue the remaining imports there."))
       }
     })
     shiny::observeEvent(input$preflight, {
