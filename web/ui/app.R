@@ -385,6 +385,18 @@ srma_job_progress_ui <- function(job) {
   )
 }
 
+# The version selected when a review is opened: the newest one, unless it is
+# an unapproved review plan draft and approved work exists, which is then
+# selected instead (a draft just saved is selected through its own path).
+srma_default_version <- function(versions) {
+  if (!nrow(versions)) return(character())
+  col <- function(name) if (name %in% names(versions)) as.character(versions[[name]]) else rep("", nrow(versions))
+  origin <- col("origin_kind"); kind <- col("kind")
+  if (!identical(origin[[1L]], "MANUAL_DRAFT")) return(as.character(versions$id[[1L]]))
+  usable <- which(!origin %in% "MANUAL_DRAFT" & kind %in% "CANONICAL")
+  as.character(versions$id[[if (length(usable)) usable[[1L]] else 1L]])
+}
+
 web_app <- function(settings) {
   auto_dev_session <- identical(settings$mode, "development") &&
     identical(Sys.getenv("SRMA_WEB_TEST_IDP"), "1")
@@ -1503,7 +1515,7 @@ web_app <- function(settings) {
       } else if (srma_has_text(current_version) && current_version %in% x$versions$id) {
         current_version
       } else if (nrow(x$versions)) {
-        x$versions$id[[1L]]
+        srma_default_version(x$versions)
       } else character()
       if (srma_has_text(pending_version) && identical(selected_version, pending_version)) pending_version_selection(NULL)
       shiny::updateSelectInput(session, "version", choices = choices, selected = selected_version)

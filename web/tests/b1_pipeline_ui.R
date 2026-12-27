@@ -97,5 +97,14 @@ stopifnot(!grepl("<details",studies,fixed=TRUE),regexpr("Revise search concepts"
  session$setInputs(version=active,generate_search=1);session$flushReact()
  stopifnot(grepl("AI service key",output$notice),nrow(web_query(con,"SELECT id FROM jobs WHERE operation='generate_search'"))==0L)
 })
+# Opening a review selects the newest version, but not an unapproved plan draft
+# when approved work exists (the draft stays available in the list).
+vv<-function(id,origin,kind="CANONICAL")data.frame(id=id,origin_kind=origin,kind=kind,stringsAsFactors=FALSE)
+stopifnot(identical(srma_default_version(vv(c("v5","v4","v3"),c("MANUAL_DRAFT","ACTIVATED","MANUAL_DRAFT"))),"v4"),
+ identical(srma_default_version(vv(c("v5","v4"),c("","ACTIVATED"))),"v5"),
+ identical(srma_default_version(vv(c("v6","v5","v4"),c("MANUAL_DRAFT","","ACTIVATED"))),"v5"),
+ identical(srma_default_version(vv(c("v2","v1"),c("MANUAL_DRAFT",""),c("CANONICAL","SEED"))),"v2"),
+ identical(srma_default_version(vv("v1","MANUAL_DRAFT")),"v1"),
+ identical(srma_default_version(vv(character(),character(),character())),character()))
 DBI::dbDisconnect(con)
 cat("PASS: UI manual concept save, canonical review, explicit confirmation, new approved version, credential fail-closed dispatch\n")

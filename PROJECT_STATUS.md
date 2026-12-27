@@ -43,6 +43,10 @@ activated the page had no way to change the search concepts.
   count that differs from the records read is stated. The view now lists
   each file's job, so "View PubMed result files" selects the right file.
 
+- Merged as PR #24. Then: opening a review selects the newest version
+  unless it is an unapproved review plan draft and approved work exists
+  (srma_default_version); a draft just saved is still selected.
+
 **Next.** Real review: upload Embase/CENTRAL/WoS/Scopus RIS, then Check
 database inputs.
 
