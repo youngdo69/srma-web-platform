@@ -388,6 +388,23 @@ srma_job_progress_ui <- function(job) {
 # The version selected when a review is opened: the newest one, unless it is
 # an unapproved review plan draft and approved work exists, which is then
 # selected instead (a draft just saved is selected through its own path).
+# The selected version followed by the versions it was saved from (database
+# export uploads), newest first.
+srma_version_chain <- function(versions, id) {
+  chain <- character()
+  while (is.character(id) && length(id) == 1L && !is.na(id) && nzchar(id) && !id %in% chain && length(chain) < 50L) {
+    chain <- c(chain, id)
+    row <- versions[versions$id == id, , drop = FALSE]
+    id <- if (nrow(row) && "source_version" %in% names(row)) as.character(row$source_version[[1L]]) else ""
+  }
+  chain
+}
+srma_plan_approved <- function(versions, id) {
+  row <- versions[versions$id == id, , drop = FALSE]
+  nrow(row) == 1L && (identical(as.character(row$origin_kind[[1L]]), "ACTIVATED") ||
+    ("plan_approved" %in% names(row) && isTRUE(as.logical(row$plan_approved[[1L]]))))
+}
+
 srma_default_version <- function(versions) {
   if (!nrow(versions)) return(character())
   col <- function(name) if (name %in% names(versions)) as.character(versions[[name]]) else rep("", nrow(versions))
@@ -2961,7 +2978,7 @@ web_app <- function(settings) {
       shiny::req(x)
 
       jobs <- x$jobs[
-        x$jobs$version_id == input$version &
+        x$jobs$version_id %in% srma_version_chain(x$versions, input$version) &
           x$jobs$operation == "retrieve_pubmed" &
           x$jobs$state == "COMPLETE",
         , drop = FALSE
@@ -3855,7 +3872,7 @@ web_app <- function(settings) {
       }
 
       info <- database_info(); shiny::req(info)
-      activated <- identical(origin_kind, "ACTIVATED")
+      activated <- identical(origin_kind, "ACTIVATED") || srma_plan_approved(x$versions, input$version)
 
       latest_job <- function(operation) {
         rows <- x$jobs[
@@ -4002,7 +4019,7 @@ web_app <- function(settings) {
       x <- search_view(); shiny::req(x)
       version_row <- x$versions[x$versions$id == input$version, , drop = FALSE]
       if (nrow(version_row) && "kind" %in% names(version_row) && identical(as.character(version_row$kind[[1L]]), "SEED")) return(NULL)
-      if (nrow(version_row) && "origin_kind" %in% names(version_row) && identical(as.character(version_row$origin_kind[[1L]]), "ACTIVATED")) return(NULL)
+      if (srma_plan_approved(x$versions, input$version)) return(NULL)
       # Search concepts the researcher entered or revised: the draft is in the
       # version itself (no preparation job), ready for review and approval.
       if (nrow(version_row) && "origin_kind" %in% names(version_row) && identical(as.character(version_row$origin_kind[[1L]]), "MANUAL_DRAFT")) {
@@ -4598,12 +4615,13 @@ web_app <- function(settings) {
       info <- database_info()
       shiny::req(info)
 
-      latest_job <- function(operation) {
-        rows <- x$jobs[
-          x$jobs$version_id == input$version &
-            x$jobs$operation == operation,
-          , drop = FALSE
-        ]
+      # A version saved by an export upload shows the searches and retrieval
+      # of the version it was saved from.
+      chain <- srma_version_chain(x$versions, input$version)
+      latest_job <- function(operation, follow = TRUE) {
+        versions_used <- if (follow) chain else input$version
+        rows <- x$jobs[x$jobs$operation == operation & x$jobs$version_id %in% versions_used, , drop = FALSE]
+        if (nrow(rows)) rows <- rows[rows$version_id == versions_used[versions_used %in% rows$version_id][[1L]], , drop = FALSE]
         if (!nrow(rows)) return(NULL)
         if ("created_at" %in% names(rows)) {
           rows <- rows[order(rows$created_at, decreasing = TRUE), , drop = FALSE]
@@ -4659,7 +4677,8 @@ web_app <- function(settings) {
 
       search_job <- latest_job("generate_search")
       pubmed_job <- latest_job("retrieve_pubmed")
-      preflight_job <- latest_job("validate_database_inputs")
+      # The check applies to this version's own files only.
+      preflight_job <- latest_job("validate_database_inputs", follow = FALSE)
 
       search_state <- state_of(search_job)
       pubmed_state <- state_of(pubmed_job)
@@ -4859,7 +4878,10 @@ web_app <- function(settings) {
 
     output$quality_status<-shiny::renderUI({
       x<-state();shiny::req(x,input$version)
-      j<-x$jobs[x$jobs$version_id==input$version & x$jobs$operation=="generate_search",,drop=FALSE]
+      # An export-upload version shows the search of the version it was saved from.
+      chain<-srma_version_chain(x$versions,input$version)
+      j<-x$jobs[x$jobs$version_id %in% chain & x$jobs$operation=="generate_search",,drop=FALSE]
+      if(nrow(j)) j<-j[j$version_id==chain[chain %in% j$version_id][[1L]],,drop=FALSE]
 
       if(!nrow(j)) {
         return(shiny::div(
