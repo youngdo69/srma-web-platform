@@ -1,5 +1,16 @@
 {
 "exact": {
+"✓ Database searches created": "✓ 데이터베이스 검색식 생성 완료",
+"✓ PubMed records retrieved": "✓ PubMed 문헌 가져오기 완료",
+"✓ Database inputs checked": "✓ 데이터베이스 입력 점검 완료",
+"Already done in this version.": "이 버전에서 이미 완료했습니다.",
+"This step is running. You do not need to click again.": "이 단계가 실행 중입니다. 다시 누를 필요가 없습니다.",
+"This step is already done in this version.": "이 단계는 이 버전에서 이미 완료했습니다.",
+"Generate database searches (running)": "데이터베이스 검색식 생성 (실행 중)",
+"Retrieve quality-approved PubMed query (running)": "품질 승인된 PubMed 검색식 가져오기 (실행 중)",
+"Check database inputs (running)": "데이터베이스 입력 점검 (실행 중)",
+"Search & Import is complete for this version.": "이 버전의 검색·가져오기가 끝났습니다.",
+"Next: continue to Screening & Evidence. Duplicates are removed there and title/abstract screening begins.": "다음: '선별 및 근거'로 넘어가세요. 그곳에서 중복을 제거하고 제목·초록 선별을 시작합니다.",
 "Click Save export as new version to save it.": "'내보낸 파일을 새 버전으로 저장'을 눌러야 저장됩니다.",
 "Database": "데이터베이스",
 "Size": "크기",
@@ -66,7 +77,7 @@
 "3. Manual databases": "3. 수동 데이터베이스",
 "3. You approve the plan": "3. 계획 승인",
 "4 Word file": "4 Word 파일",
-"4. Check database searches": "4. 데이터베이스 검색 확인",
+"4. Check database inputs": "4. 데이터베이스 입력 점검",
 "4. Protocol registration": "4. 프로토콜 등록",
 "95% CI, lower (%)": "95% 신뢰구간 하한(%)",
 "95% CI, upper (%)": "95% 신뢰구간 상한(%)",
@@ -3242,6 +3253,7 @@
 "Could not prepare the PDF.": "PDF를 준비하지 못했습니다."
 },
 "patterns": [
+["Next: save the remaining database exports \\((\\d+) of (\\d+) saved\\)\\.", "다음: 남은 데이터베이스 내보내기를 저장하세요($2개 중 $1개 저장됨)."],
 ["Not saved yet: (.+) \\((.+)\\)\\.", "아직 저장 안 됨: $1 ($2)."],
 ["Saved database exports in this version: (\\d+) of (\\d+)", "이 버전에 저장된 데이터베이스 내보내기: $2개 중 $1개"],
 ["Export saved as a new version, which is now selected\\. (\\d+) files combined, ([\\d,]+) records\\. Continue the remaining imports there\\.", "내보낸 파일이 새 버전으로 저장되어 선택되었습니다. 파일 $1개를 합쳐 $2건입니다. 나머지 가져오기는 그 버전에서 계속하세요."],

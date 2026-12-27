@@ -42,7 +42,15 @@ shiny::testServer(web_app(s),{
  stopifnot(length(active)==1L,active!=draft)
  session$setInputs(version=active);session$flushReact()
  studies<-output$search_import$html
- stopifnot(grepl("Revise search concepts",studies),grepl("revise_terms",studies),grepl("Generate database searches",studies),!grepl("Prepare draft",studies))
+ stopifnot(grepl("Revise search concepts",studies),grepl("revise_terms",studies),grepl("search_actions",studies),!grepl("Prepare draft",studies))
+ # Run buttons in workflow order: create searches is open, PubMed waits for it, the check waits for the files.
+ session$elapse(1600);session$flushReact()
+ actions<-output$search_actions$html
+ gen<-regmatches(actions,regexpr("<button[^>]*id=\"generate_search\"[^>]*>",actions))
+ stopifnot(grepl("Generate database searches",actions),length(gen)==1L,!grepl("disabled",gen),grepl("btn-primary",gen),
+   grepl("First create a search that passes the quality check.",actions,fixed=TRUE))
+ stopifnot(grepl("disabled",output$preflight_action$html),grepl("Recommended next action",output$search_next_step$html),
+   grepl("Next: create the database searches",output$search_next_step$html,fixed=TRUE))
 # The revise card is open (not collapsed) and sits below the created searches.
 stopifnot(!grepl("<details",studies,fixed=TRUE),regexpr("Revise search concepts",studies,fixed=TRUE)>regexpr("Saved search strategy",studies,fixed=TRUE))
  # A running step shows a spinner, its progress, how long it has run and that waiting is expected.
@@ -67,6 +75,9 @@ stopifnot(!grepl("<details",studies,fixed=TRUE),regexpr("Revise search concepts"
  if(!grepl("Running for 7 min.",handoff,fixed=TRUE))cat(substr(handoff,1,1500),"\n")
  stopifnot(grepl("Retrieving PubMed records (30%)...",handoff,fixed=TRUE),grepl("Running for 7 min.",handoff,fixed=TRUE),
    grepl("srma-running-dot",handoff,fixed=TRUE),grepl("srma-badge-spin",handoff,fixed=TRUE),grepl("You do not need to click again",handoff,fixed=TRUE))
+ # While it runs the button says so and cannot be clicked again.
+ actions<-output$search_actions$html
+ stopifnot(grepl("Retrieve quality-approved PubMed query (running)",actions,fixed=TRUE))
  # A finished retrieval shows its record count, read from the stored download report.
  report<-tempfile(fileext=".txt")
  writeLines(c("PubMed Detailed Record Download Report","Pre-download PubMed count: 3151","Parsed unique PMID records: 3151"),report)
@@ -77,6 +88,12 @@ stopifnot(!grepl("<details",studies,fixed=TRUE),regexpr("Revise search concepts"
  session$elapse(1600);session$flushReact()
  handoff<-output$search_import_handoff$html
  stopifnot(grepl("3,151 PubMed records retrieved.",handoff,fixed=TRUE),grepl("All records found by the exact quality-approved query were retrieved.",handoff,fixed=TRUE))
+ # Once done in this version the button is grey and not clickable; a click from a stale page does nothing.
+ actions<-output$search_actions$html
+ stopifnot(grepl("\u2713 PubMed records retrieved",actions,fixed=TRUE),grepl("srma-btn-done",actions,fixed=TRUE),grepl("Already done in this version.",actions,fixed=TRUE))
+ n_jobs<-nrow(web_query(con,"SELECT id FROM jobs WHERE operation='retrieve_pubmed'"))
+ session$setInputs(retrieve_pubmed=5);session$flushReact()
+ stopifnot(grepl("already done in this version",output$notice,fixed=TRUE),nrow(web_query(con,"SELECT id FROM jobs WHERE operation='retrieve_pubmed'"))==n_jobs)
  # A count that differs from what could be read is said plainly.
  writeLines(c("Pre-download PubMed count: 3160","Parsed unique PMID records: 3151"),report)
  put2<-web_store(s)$put(report,"ab12cd34ef56ab12cd34ef56ab12cd35")
@@ -92,6 +109,16 @@ stopifnot(!grepl("<details",studies,fixed=TRUE),regexpr("Revise search concepts"
  # View PubMed result files finds this retrieval's files by job, so the view lists each file's job.
  v<-web_view(con,"local-researcher",projects$id,s)
  stopifnot("job_id"%in%names(v$artifacts),identical(v$artifacts$id[v$artifacts$job_id=="ui-running-pubmed"],"ui-pubmed-report"))
+ # When the database check has passed, the end of Search & Import leads to Screening & Evidence.
+ web_exec(con,"INSERT INTO jobs(id,project_id,version_id,engine_id,operation,idempotency_key,state,message,progress,attempts,created_at,updated_at) VALUES('ui-preflight',?p,?v,?e,'validate_database_inputs','ui-preflight','COMPLETE','Database inputs passed preflight.',100,1,?c,?c)",
+   p=projects$id,v=active,e=eng,c=format(Sys.time(),"%Y-%m-%dT%H:%M:%OSZ",tz="UTC"))
+ session$elapse(1600);session$flushReact()
+ nxt<-output$search_next_step$html
+ stopifnot(grepl("Search &amp; Import is complete for this version.",nxt,fixed=TRUE),grepl("continue_to_screening_bottom",nxt,fixed=TRUE),
+   grepl("\u2713 Database inputs checked",output$preflight_action$html,fixed=TRUE))
+ session$setInputs(continue_to_screening_bottom=1);session$flushReact()
+ stopifnot(grepl("Search and database import are complete",output$notice,fixed=TRUE))
+ web_exec(con,"DELETE FROM jobs WHERE id='ui-preflight'")
  web_exec(con,"DELETE FROM artifacts WHERE id='ui-pubmed-report'")
  web_exec(con,"DELETE FROM jobs WHERE id='ui-running-pubmed'")
  session$setInputs(version=active,generate_search=1);session$flushReact()
