@@ -56,6 +56,39 @@ reject(upload_call(rbind(parts[1,],data.frame(name="empty.ris",size=file.info(em
 reject(web_upload_database(con,settings,"local-researcher",v$project_id,v$version_id,"embase",parts,upload_root,max_files=2L))
 bad<-parts;bad$name[2]<-"../x.ris";reject(upload_call(bad))
 cat("PASS: split RIS exports are combined into one export with their record count; duplicates and empty parts refused\n")
+# The saved exports of a version are listed with file names, size and records,
+# also after a later upload of another database.
+u0<-web_database_uploads(con,settings,"local-researcher",v$project_id,v$version_id)
+stopifnot(identical(sort(u0$database),c("central","embase")),!any(u0$saved))
+u3<-web_database_uploads(con,settings,"local-researcher",v3$project_id,v3$version_id)
+e3<-u3[u3$database=="embase",];c3<-u3[u3$database=="central",]
+stopifnot(e3$saved,e3$files=="savedrecs (1).ris, savedrecs (2).ris, part3.ris",e3$records==6,e3$size==file.info(expected)$size,nzchar(e3$saved_at),!c3$saved)
+cpath<-part("central.ris",4)
+v4<-web_upload_database(con,settings,"local-researcher",v3$project_id,v3$version_id,"central",
+  data.frame(name="central.ris",size=file.info(cpath)$size,datapath=cpath),upload_root)
+u4<-web_database_uploads(con,settings,"local-researcher",v4$project_id,v4$version_id)
+stopifnot(all(u4$saved),u4$files[u4$database=="central"]=="central.ris",u4$records[u4$database=="central"]==4,
+  u4$files[u4$database=="embase"]=="savedrecs (1).ris, savedrecs (2).ris, part3.ris",u4$records[u4$database=="embase"]==6)
+# A later upload replacing the Embase export shows the new file, not the earlier one.
+v5<-upload_call(upload,pid=v4$project_id,vid=v4$version_id)
+u5<-web_database_uploads(con,settings,"local-researcher",v5$project_id,v5$version_id)
+stopifnot(u5$files[u5$database=="embase"]=="export.ris",u5$records[u5$database=="embase"]==1,u5$files[u5$database=="central"]=="central.ris")
+cat("PASS: saved database exports listed per version with file names, size and records\n")
+# The Search & Import page shows that list above the upload field.
+source("web/ui/app.R")
+DBI::dbExecute(con,"INSERT INTO external_identities VALUES('local-test','import-ui-test','local-researcher')")
+Sys.setenv(SRMA_WEB_TEST_IDP="1");prov<-web_test_provider("import-ui-test");tok<-web_sign_in(con,prov$provider,prov$credential)
+shiny::testServer(web_app(settings),{
+  session$setInputs(credential=tok,login=1);session$flushReact()
+  session$setInputs(csrf=csrf,project=v5$project_id,version=v5$version_id);session$flushReact()
+  html<-output$database_uploads_table$html
+  stopifnot(grepl("Saved database exports in this version: 2 of 2",html,fixed=TRUE),grepl("export.ris",html,fixed=TRUE),
+    grepl("central.ris",html,fixed=TRUE),grepl("Saved",html,fixed=TRUE))
+  session$setInputs(version=v$version_id);session$flushReact()
+  html<-output$database_uploads_table$html
+  stopifnot(grepl("0 of 2",html,fixed=TRUE),grepl("Not saved yet",html,fixed=TRUE))
+})
+cat("PASS: Search & Import lists the saved exports\n")
 # This private mapping test uses the selected Web test runtime. Production job
 # execution additionally requires the separately verified scientific runtime;
 # b1_preflight.R supplies that end-to-end evidence.

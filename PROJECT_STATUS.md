@@ -55,6 +55,11 @@ activated the page had no way to change the search concepts.
   review the three WoS parts combine to 2,665 records, identical to a manual
   combine.
 
+- Merged as PR #26. Then: Search & Import lists the manual database
+  exports saved in the selected version ("Saved database exports in this
+  version: n of N"), with file names, size and records
+  (web_database_uploads, following each upload's source version).
+
 **Next.** Real review: upload Embase/CENTRAL/WoS/Scopus RIS, then Check
 database inputs.
 
