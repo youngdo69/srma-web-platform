@@ -1,5 +1,6 @@
 {
 "exact": {
+"Click Save export as new version to save it.": "'내보낸 파일을 새 버전으로 저장'을 눌러야 저장됩니다.",
 "Database": "데이터베이스",
 "Size": "크기",
 "Saved": "저장됨",
@@ -2756,7 +2757,7 @@
 "This upload is not available.": "이 업로드는 사용할 수 없습니다.",
 "This version cannot be used to write a manuscript.": "이 버전으로는 원고를 쓸 수 없습니다.",
 "This version has no review title. Add a title in Review Setup, then try again.": "이 버전에는 리뷰 제목이 없습니다. 리뷰 설정에서 제목을 추가한 뒤 다시 시도하세요.",
-"This version has not been checked yet. Click Check database searches.": "이 버전은 아직 점검하지 않았습니다. '데이터베이스 검색 확인'을 누르세요.",
+"This version has not been checked yet. Click Check database inputs.": "이 버전은 아직 점검하지 않았습니다. '데이터베이스 입력 점검'을 누르세요.",
 "This version is a minimal project seed, not an activated review configuration. Prepare or review the toolkit-generated plan instead of editing scientific fields manually.": "이 버전은 최소한의 프로젝트 시작 정보일 뿐, 활성화된 리뷰 설정이 아닙니다. 과학 항목을 직접 고치지 말고 툴킷이 만든 계획을 준비하거나 검토하세요.",
 "This version only has the research topic. Prepare and approve the review plan before starting Studies.": "이 버전에는 연구 주제만 있습니다. Studies를 시작하기 전에 리뷰 계획을 준비하고 승인하세요.",
 "This version was set up manually. Prepare and review the search concepts before creating searches.": "이 버전은 직접 설정되었습니다. 검색식을 만들기 전에 검색 개념을 준비하고 검토하세요.",
@@ -3241,6 +3242,7 @@
 "Could not prepare the PDF.": "PDF를 준비하지 못했습니다."
 },
 "patterns": [
+["Not saved yet: (.+) \\((.+)\\)\\.", "아직 저장 안 됨: $1 ($2)."],
 ["Saved database exports in this version: (\\d+) of (\\d+)", "이 버전에 저장된 데이터베이스 내보내기: $2개 중 $1개"],
 ["Export saved as a new version, which is now selected\\. (\\d+) files combined, ([\\d,]+) records\\. Continue the remaining imports there\\.", "내보낸 파일이 새 버전으로 저장되어 선택되었습니다. 파일 $1개를 합쳐 $2건입니다. 나머지 가져오기는 그 버전에서 계속하세요."],
 ["Export saved as a new version, which is now selected\\. ([\\d,]+) records\\. Continue the remaining imports there\\.", "내보낸 파일이 새 버전으로 저장되어 선택되었습니다. $1건입니다. 나머지 가져오기는 그 버전에서 계속하세요."],
