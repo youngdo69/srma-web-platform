@@ -513,6 +513,23 @@ web_view <- function(con, actor, project_id, settings = NULL) {
     "WHERE pv.project_id=?p ORDER BY pv.version DESC"
   ), p = project_id)
   versions$label <- web_version_label(versions)
+  # A version saved from an approved plan without changing it (a database
+  # export upload) carries the plan approval; its source is the version it was
+  # saved from, so its page can show the searches and retrieval done there.
+  cfg_gates <- web_query(con, "SELECT version_id,status FROM gates WHERE project_id=?p AND gate_type='configuration_human_review'", p = project_id)
+  versions$plan_approved <- vapply(seq_len(nrow(versions)), function(i) {
+    st <- cfg_gates$status[cfg_gates$version_id == versions$id[[i]]]
+    identical(versions$kind[[i]], "CANONICAL") && !identical(versions$origin_kind[[i]], "MANUAL_DRAFT") &&
+      length(st) > 0L && all(st == "APPROVED")
+  }, logical(1))
+  uploads <- web_query(con, "SELECT object_id,detail_json FROM audit_events WHERE project_id=?p AND event_type='DATABASE_EXPORT_UPLOADED'", p = project_id)
+  src <- vapply(uploads$detail_json, function(d) {
+    v <- tryCatch(web_parse(d)$source_version, error = function(e) NULL)
+    if (is.character(v) && length(v) == 1L) v else ""
+  }, character(1), USE.NAMES = FALSE)
+  versions$source_version <- rep("", nrow(versions))
+  hit <- match(versions$id, uploads$object_id)
+  versions$source_version[!is.na(hit)] <- src[hit[!is.na(hit)]]
   jobs <- web_query(con, "SELECT id,version_id,operation,state,message,progress,created_at,diagnostic_locator FROM jobs WHERE project_id=?p ORDER BY created_at DESC", p = project_id)
   jobs <- web_job_sidecar_progress(settings, jobs, as.character(jobs$diagnostic_locator))
   jobs$diagnostic_locator <- NULL

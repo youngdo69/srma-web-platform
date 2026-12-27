@@ -74,6 +74,21 @@ v5<-upload_call(upload,pid=v4$project_id,vid=v4$version_id)
 u5<-web_database_uploads(con,settings,"local-researcher",v5$project_id,v5$version_id)
 stopifnot(u5$files[u5$database=="embase"]=="export.ris",u5$records[u5$database=="embase"]==1,u5$files[u5$database=="central"]=="central.ris")
 cat("PASS: saved database exports listed per version with file names, size and records\n")
+# Each upload version names the version it was saved from, and carries the plan
+# approval only when its plan review is approved (never a concept draft).
+vw<-web_view(con,"local-researcher",v5$project_id,settings)
+src<-setNames(vw$versions$source_version,vw$versions$id)
+stopifnot(src[[v5$version_id]]==v4$version_id,src[[v4$version_id]]==v3$version_id,src[[v$version_id]]=="")
+plan<-setNames(vw$versions$plan_approved,vw$versions$id)
+stopifnot(!plan[[v5$version_id]])
+# An approved plan review (here in a separate review, so later checks keep theirs open).
+web_exec(con,"INSERT INTO gates(id,project_id,workspace_id,version_id,gate_type,required_operation,status,decision,reviewer_id,decided_at,created_at) VALUES(?g,?p,'local-workspace',?v,'configuration_human_review','generate_search','APPROVED','APPROVED','local-researcher',?t,?t)",g=web_id(),p=other$project_id,v=other$version_id,t=web_now())
+vo<-web_view(con,"local-researcher",other$project_id,settings)
+stopifnot(isTRUE(vo$versions$plan_approved[vo$versions$id==other$version_id]))
+source("web/ui/app.R")
+stopifnot(identical(srma_version_chain(vw$versions,v5$version_id)[1:3],c(v5$version_id,v4$version_id,v3$version_id)),
+  srma_plan_approved(vo$versions,other$version_id),!srma_plan_approved(vw$versions,v5$version_id))
+cat("PASS: upload versions name their source version and carry an approved plan\n")
 # The Search & Import page shows that list above the upload field.
 source("web/ui/app.R")
 DBI::dbExecute(con,"INSERT INTO external_identities VALUES('local-test','import-ui-test','local-researcher')")
@@ -84,6 +99,10 @@ shiny::testServer(web_app(settings),{
   html<-output$database_uploads_table$html
   stopifnot(grepl("Saved database exports in this version: 2 of 2",html,fixed=TRUE),grepl("export.ris",html,fixed=TRUE),
     grepl("central.ris",html,fixed=TRUE),grepl("Saved",html,fixed=TRUE))
+  # A version with an approved plan does not offer to prepare search concepts again.
+  session$setInputs(project=other$project_id,version=other$version_id);session$flushReact()
+  stopifnot(is.null(output$canonical_review_launcher)||!grepl("Prepare search concepts",output$canonical_review_launcher$html,fixed=TRUE))
+  session$setInputs(project=v5$project_id,version=v5$version_id);session$flushReact()
   session$setInputs(version=v$version_id);session$flushReact()
   html<-output$database_uploads_table$html
   stopifnot(grepl("0 of 2",html,fixed=TRUE),grepl("Not saved yet",html,fixed=TRUE))

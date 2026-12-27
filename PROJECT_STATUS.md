@@ -64,6 +64,14 @@ activated the page had no way to change the search concepts.
   until Save export as new version (now the primary button) is clicked;
   the unchecked-version status names the Check database inputs button.
 
+- Merged as PR #28. Then: export-upload versions carry the approved plan
+  (versions$plan_approved: plan review approved, not a concept draft) and
+  name their source version; they no longer offer "Prepare search concepts",
+  and Search & Import shows the search and PubMed retrieval of the version
+  they were saved from (the database check stays per version). Real review:
+  all five databases READY on v9 (PubMed 3,151, Embase 4,977, CENTRAL 51,
+  WoS 2,665, Scopus 3,796).
+
 **Next.** Real review: upload Embase/CENTRAL/WoS/Scopus RIS, then Check
 database inputs.
 
