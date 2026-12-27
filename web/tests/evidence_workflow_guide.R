@@ -1,0 +1,104 @@
+# Screening & Evidence step guide: where a version stands and the one thing to
+# do now, for each workflow situation. Synthetic view tables only.
+source("web/load.R")
+source("web/ui/evidence.R")
+`%||b2%` <- function(x, y) if (is.null(x) || !length(x) || is.na(x[1])) y else x
+versions <- function(...) {
+  r <- list(...)
+  data.frame(id = vapply(r, `[[`, "", "id"), version = vapply(r, function(x) as.integer(x$version), 1L),
+    evidence_stage = vapply(r, function(x) x$stage %||b2% "", ""),
+    evidence_parent = vapply(r, function(x) x$parent %||b2% "", ""), stringsAsFactors = FALSE)
+}
+jobs <- function(...) {
+  r <- list(...)
+  if (!length(r)) return(data.frame(id = character(), version_id = character(), operation = character(), state = character(), created_at = character()))
+  data.frame(id = paste0("j", seq_along(r)), version_id = vapply(r, `[[`, "", "v"), operation = vapply(r, `[[`, "", "op"),
+    state = vapply(r, `[[`, "", "state"), created_at = sprintf("2026-12-27T10:%02d:00Z", seq_along(r)), stringsAsFactors = FALSE)
+}
+gates <- function(...) {
+  r <- list(...)
+  if (!length(r)) return(data.frame(version_id = character(), status = character(), gate_type = character()))
+  data.frame(version_id = vapply(r, `[[`, "", "v"), status = "PENDING", gate_type = vapply(r, `[[`, "", "type"), stringsAsFactors = FALSE)
+}
+labels <- c(prepare_screening = "Combine records and remove duplicates (no AI cost)",
+  recommend_screening = "AI title/abstract screening (AI cost)", recommend_study_design = "Classify included studies by design (AI)",
+  finalize_screening = "Finalize title/abstract screening")
+now <- function(view, v, saved = character()) web_b2_ui_now(view, v, saved, labels)
+
+# Input version: the database check must pass first, then Start, then the started version is opened.
+v <- versions(list(id = "in", version = 9))
+x <- now(list(versions = v, jobs = jobs(), gates = gates()), "in")
+stopifnot(x$step == 1L, x$kind == "blocked")
+x <- now(list(versions = v, jobs = jobs(list(v = "in", op = "validate_database_inputs", state = "COMPLETE")), gates = gates()), "in")
+stopifnot(x$step == 1L, x$kind == "start")
+v2 <- versions(list(id = "in", version = 9), list(id = "ev", version = 10, stage = "INPUT", parent = "in"))
+x <- now(list(versions = v2, jobs = jobs(list(v = "in", op = "validate_database_inputs", state = "COMPLETE")), gates = gates()), "in")
+stopifnot(x$kind == "open", x$target == "ev", grepl("version 10", x$text))
+
+# Started version: approve the screening start, then combine and remove duplicates.
+x <- now(list(versions = v2, jobs = jobs(), gates = gates(list(v = "ev", type = "b2_protocol"))), "ev")
+stopifnot(x$step == 2L, x$kind == "approve", x$parts[["label"]] == "Approve screening start")
+x <- now(list(versions = v2, jobs = jobs(), gates = gates()), "ev")
+stopifnot(x$kind == "run", x$operation == "prepare_screening", x$parts[["label"]] == "Combine records and remove duplicates (no AI cost)")
+x <- now(list(versions = v2, jobs = jobs(list(v = "ev", op = "prepare_screening", state = "RUNNING")), gates = gates()), "ev")
+stopifnot(x$kind == "running")
+x <- now(list(versions = v2, jobs = jobs(list(v = "ev", op = "prepare_screening", state = "COMPLETE")), gates = gates()), "ev")
+stopifnot(x$kind == "save")
+x <- now(list(versions = v2, jobs = jobs(list(v = "ev", op = "prepare_screening", state = "FAILED")), gates = gates()), "ev")
+stopifnot(x$kind == "retry")
+
+# Screening version: AI screening next (marked as AI cost); a finalize step asks for human decisions first.
+v3 <- versions(list(id = "sc", version = 11, stage = "SCREENING", parent = "ev"))
+x <- now(list(versions = v3, jobs = jobs(), gates = gates()), "sc")
+stopifnot(x$step == 3L, x$operation == "recommend_screening", grepl("AI cost", x$text))
+x <- now(list(versions = v3, jobs = jobs(), gates = gates()), "sc", saved = c("recommend_screening", "recommend_study_design"))
+stopifnot(x$operation == "finalize_screening", grepl("^Record the human decisions below", x$text))
+
+# Approved package.
+v4 <- versions(list(id = "rd", version = 20, stage = "READY", parent = "x"))
+stopifnot(now(list(versions = v4, jobs = jobs(), gates = gates()), "rd")$kind == "done")
+
+# The guide lists the stages in order, marks the finished ones and names the one to do now.
+html <- as.character(web_b2_ui_guide(now(list(versions = v3, jobs = jobs(), gates = gates()), "sc")))
+stopifnot(grepl("✓ Combine records and remove duplicates", html, fixed = TRUE),
+  grepl("srma-ev-step-now\">Title/abstract screening", html, fixed = TRUE),
+  grepl("AI title/abstract screening (AI cost)", html, fixed = TRUE))
+cat("PASS: Screening & Evidence step guide names the one step to do now in workflow order\n")
+
+# The page: Start is offered on the checked input version; the screening
+# version opens by itself (no Load click) with the guide at the top and the
+# same next step at the end; Start opens the new version.
+st <- new.env(); st$started <- FALSE; st$loaded <- character()
+view_of <- function() list(
+  versions = data.frame(id = c("ev", "in"), version = c(10L, 9L), label = c("Version 10", "Version 9"),
+    evidence_stage = c(if (st$started) "INPUT" else "", ""), evidence_parent = c(if (st$started) "in" else "", ""), stringsAsFactors = FALSE)[if (st$started) 1:2 else 2, ],
+  jobs = data.frame(id = "pre", version_id = "in", operation = "validate_database_inputs", state = "COMPLETE",
+    created_at = "2026-12-27T10:05:25Z", message = "", progress = 100L, stringsAsFactors = FALSE),
+  gates = data.frame(id = "g1", version_id = "ev", status = "PENDING", gate_type = "b2_protocol", stringsAsFactors = FALSE))
+fake <- function(action, args = list()) switch(action,
+  view = view_of(),
+  evidence_view = { st$loaded <- c(st$loaded, args$version_id); list(stage = "INPUT", tables = list(), history = list()) },
+  evidence_start = { st$started <- TRUE; list(project_id = "p", version_id = "ev") },
+  NULL)
+shiny::testServer(function(input, output, session) {
+  notice <- shiny::reactiveVal(""); refresh <- shiny::reactiveVal(0L)
+  safe <- function(expr) tryCatch(expr, error = function(e) { notice(conditionMessage(e)); NULL })
+  web_b2_server(input, output, session, fake, safe, notice, refresh); output$notice <- shiny::renderText(notice())
+}, {
+  session$setInputs(project = "p", version = "in"); session$flushReact(); session$elapse(2100); session$flushReact()
+  stopifnot(grepl("Click Start screening from the checked database files.", output$evidence_guide$html, fixed = TRUE),
+    grepl("evidence_start", output$evidence_start_ui$html, fixed = TRUE), grepl("btn-primary", output$evidence_start_ui$html, fixed = TRUE),
+    !length(st$loaded))
+  session$setInputs(evidence_start = 1); session$flushReact()
+  stopifnot(grepl("Screening started in a new version", output$notice, fixed = TRUE))
+  session$setInputs(version = "ev"); session$flushReact(); session$elapse(2100); session$flushReact()
+  stopifnot("ev" %in% st$loaded, grepl("Approve screening start", output$evidence_guide$html, fixed = TRUE),
+    grepl("\u2713 Start from the checked database files", output$evidence_guide$html, fixed = TRUE),
+    grepl("Approve screening start", output$evidence_next_step$html, fixed = TRUE),
+    is.null(output$evidence_start_ui) || !grepl("evidence_start\"", output$evidence_start_ui$html, fixed = TRUE),
+    !grepl("Human Excel", output$notice, fixed = TRUE))
+  # Back on the input version, Start is not offered again: the started version is opened instead.
+  session$setInputs(version = "in"); session$flushReact(); session$elapse(2100); session$flushReact()
+  stopifnot(grepl("evidence_open_child", output$evidence_start_ui$html, fixed = TRUE), !grepl("id=\"evidence_start\"", output$evidence_start_ui$html, fixed = TRUE))
+})
+cat("PASS: the page offers Start once, opens the screening version by itself and ends with the same next step\n")
