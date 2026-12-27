@@ -47,6 +47,14 @@ activated the page had no way to change the search concepts.
   unless it is an unapproved review plan draft and approved work exists
   (srma_default_version); a draft just saved is still selected.
 
+- Merged as PR #25. Then: a manual database export split into parts
+  (Web of Science up to 1,000 records per export) can be chosen as several
+  RIS files; they are combined into one export (web_combine_ris: bytes kept,
+  later byte-order marks dropped), duplicates and parts without records are
+  refused, and the notice gives the file and record count. On the real
+  review the three WoS parts combine to 2,665 records, identical to a manual
+  combine.
+
 **Next.** Real review: upload Embase/CENTRAL/WoS/Scopus RIS, then Check
 database inputs.
 

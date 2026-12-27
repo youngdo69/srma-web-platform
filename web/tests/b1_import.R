@@ -27,6 +27,35 @@ reject(upload_call(limit=1));reject(upload_call(actor="unknown"))
 other<-web_import_project(con,settings,"local-researcher","local-workspace",web_fixture(tempfile("other-")))
 reject(upload_call(pid=other$project_id));reject(upload_call(vid=other$version_id))
 cat("PASS: traversal, unsupported type, path escape, symlink, size and project isolation rejected\n")
+# A database export split into parts (Web of Science: up to 1,000 records each)
+# is chosen as several files and combined into one export.
+bom<-as.raw(c(0xef,0xbb,0xbf))
+part<-function(name,n,with_bom=TRUE,eol="\r\n",final_eol=TRUE){
+  recs<-unlist(lapply(seq_len(n),function(i)c("TY  - JOUR",paste0("TI  - Synthetic part ",name," record ",i),"ER  - ","")))
+  txt<-paste(recs,collapse=eol);txt<-if(final_eol)paste0(txt,eol) else sub("[\r\n]+$","",txt)
+  path<-file.path(upload_root,name);writeBin(c(if(with_bom)bom,charToRaw(txt)),path);path}
+p1<-part("savedrecs (1).ris",3);p2<-part("savedrecs (2).ris",2);p3<-part("part3.ris",1,final_eol=FALSE)
+parts<-data.frame(name=basename(c(p1,p2,p3)),size=file.info(c(p1,p2,p3))$size,datapath=c(p1,p2,p3))
+v3<-upload_call(parts);stopifnot(v3$files==3L,v3$records==6)
+expected<-tempfile(fileext=".ris")
+writeBin(c(readBin(p1,"raw",1e6),readBin(p2,"raw",1e6)[-(1:3)],readBin(p3,"raw",1e6)[-(1:3)],charToRaw("\r\n")),expected)
+x3<-web_version_root(con,settings,"local-researcher",v3$project_id,v3$version_id)
+combined<-names(x3$manifest)[unlist(x3$manifest)==web_sha(expected)]
+stopifnot(length(combined)==1L,web_ris_record_count(file.path(x3$root,combined))==6)
+raw3<-readBin(file.path(x3$root,combined),"raw",1e6)
+bom_at<-grepRaw(bom,raw3,fixed=TRUE,all=TRUE)
+stopifnot(identical(bom_at,1L))
+audit<-web_query(con,"SELECT detail_json FROM audit_events WHERE event_type='DATABASE_EXPORT_UPLOADED' ORDER BY rowid DESC LIMIT 1")
+stopifnot(grepl("savedrecs (2).ris",audit[[1]],fixed=TRUE))
+# One file keeps its exact bytes and reports its records.
+stopifnot(upload_call()$records==1)
+# The same part twice, a part without records, or too many files is refused.
+reject(upload_call(parts[c(1,1),]))
+empty<-file.path(upload_root,"empty.ris");writeLines("Not a RIS export",empty)
+reject(upload_call(rbind(parts[1,],data.frame(name="empty.ris",size=file.info(empty)$size,datapath=empty))))
+reject(web_upload_database(con,settings,"local-researcher",v$project_id,v$version_id,"embase",parts,upload_root,max_files=2L))
+bad<-parts;bad$name[2]<-"../x.ris";reject(upload_call(bad))
+cat("PASS: split RIS exports are combined into one export with their record count; duplicates and empty parts refused\n")
 # This private mapping test uses the selected Web test runtime. Production job
 # execution additionally requires the separately verified scientific runtime;
 # b1_preflight.R supplies that end-to-end evidence.
