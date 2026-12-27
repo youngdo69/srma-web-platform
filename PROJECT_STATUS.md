@@ -72,6 +72,13 @@ activated the page had no way to change the search concepts.
   all five databases READY on v9 (PubMed 3,151, Embase 4,977, CENTRAL 51,
   WoS 2,665, Scopus 3,796).
 
+- Merged as PR #29. Then: Search & Import run buttons (create searches,
+  retrieve PubMed, check database inputs) turn grey and unclickable once
+  done in the version ("✓ ..."), say "(running)" while running, wait for
+  the earlier step, and a stale click is refused; the end of the page
+  names the next step and, once the check passes, offers Continue to
+  Screening & Evidence (srma_search_steps, srma_step_button).
+
 **Next.** Real review: upload Embase/CENTRAL/WoS/Scopus RIS, then Check
 database inputs.
 

@@ -405,6 +405,48 @@ srma_plan_approved <- function(versions, id) {
     ("plan_approved" %in% names(row) && isTRUE(as.logical(row$plan_approved[[1L]]))))
 }
 
+# Where the Search & Import steps stand for a version: the searches and
+# PubMed retrieval follow the version an export upload was saved from; the
+# database check is the version's own.
+srma_search_steps <- function(x, version, info) {
+  chain <- srma_version_chain(x$versions, version)
+  latest_state <- function(operation, versions_used) {
+    rows <- x$jobs[x$jobs$operation == operation & x$jobs$version_id %in% versions_used, , drop = FALSE]
+    if (!nrow(rows)) return("")
+    rows <- rows[rows$version_id == versions_used[versions_used %in% rows$version_id][[1L]], , drop = FALSE]
+    rows <- rows[order(rows$created_at, decreasing = TRUE), , drop = FALSE]
+    toupper(as.character(rows$state[[1L]]))
+  }
+  present <- vapply(info, function(db) isTRUE(db$input_present), logical(1))
+  manual <- vapply(info, function(db) identical(db$mode, "guided_manual"), logical(1))
+  st <- list(search = latest_state("generate_search", chain), pubmed = latest_state("retrieve_pubmed", chain),
+    preflight = latest_state("validate_database_inputs", version),
+    manual_saved = sum(present & manual), manual_total = sum(manual),
+    all_inputs_ready = length(info) > 0L && all(present))
+  st$search_ready <- identical(st$search, "COMPLETE")
+  st$pubmed_ready <- identical(st$pubmed, "COMPLETE")
+  st$preflight_ready <- identical(st$preflight, "COMPLETE")
+  st
+}
+# A step's run button: grey and not clickable once the step is done in this
+# version (or while it runs); not clickable until the earlier step is done.
+srma_step_button <- function(id, label, done_label, state, ready, blocked = NULL, primary = TRUE) {
+  running <- state %in% c("QUEUED", "RUNNING")
+  if (ready) return(shiny::actionButton(id, done_label, class = "srma-search-action srma-btn-done", disabled = NA,
+    title = "Already done in this version."))
+  if (running) return(shiny::actionButton(id, paste0(label, " (running)"), class = "srma-search-action srma-btn-running", disabled = NA,
+    title = "This step is running. You do not need to click again."))
+  if (!is.null(blocked)) return(shiny::actionButton(id, label, class = "srma-search-action", disabled = NA, title = blocked))
+  shiny::actionButton(id, label, class = paste("srma-search-action", if (primary) "btn-primary"))
+}
+srma_search_next_text <- function(st) {
+  if (!st$search_ready) "Next: create the database searches and wait for the quality check."
+  else if (!st$pubmed_ready) "Next: retrieve the quality-approved PubMed query. PubMed records will be collected automatically."
+  else if (st$manual_saved < st$manual_total) paste0("Next: save the remaining database exports (", st$manual_saved, " of ", st$manual_total, " saved).")
+  else if (!st$preflight_ready) "Next: all enabled database inputs are present. Run Check database inputs."
+  else "Search/import is complete for this saved version. Continue to Screening & Evidence."
+}
+
 srma_default_version <- function(versions) {
   if (!nrow(versions)) return(character())
   col <- function(name) if (name %in% names(versions)) as.character(versions[[name]]) else rep("", nrow(versions))
@@ -661,6 +703,8 @@ web_app <- function(settings) {
         .srma-handoff-guidance { margin-top:14px; padding:12px 14px; border-radius:10px; border:1px solid #dbe5ee; background:#fff; color:#475569; }
         .srma-handoff-guidance strong { color:#243746; }
         .srma-search-action[disabled], .srma-search-action.disabled { opacity:.48; cursor:not-allowed; pointer-events:none; }
+        .srma-search-action.srma-btn-done { opacity:1; background:#e9ecef; color:#5f6b76; border-color:#ced4da; }
+        .srma-search-next { margin-top:16px; }
         .srma-results-library { margin:10px 0 24px; }
         .srma-results-header { margin-bottom:14px; padding:16px; border:1px solid #dbe5ee; border-radius:12px; background:#fbfdff; }
         .srma-results-header h3 { margin:0 0 6px; }
@@ -3874,29 +3918,6 @@ web_app <- function(settings) {
       info <- database_info(); shiny::req(info)
       activated <- identical(origin_kind, "ACTIVATED") || srma_plan_approved(x$versions, input$version)
 
-      latest_job <- function(operation) {
-        rows <- x$jobs[
-          x$jobs$version_id == input$version &
-            x$jobs$operation == operation,
-          , drop = FALSE
-        ]
-        if (!nrow(rows)) return(NULL)
-        if ("created_at" %in% names(rows)) {
-          rows <- rows[order(rows$created_at, decreasing = TRUE), , drop = FALSE]
-        }
-        rows[1, , drop = FALSE]
-      }
-
-      search_job <- latest_job("generate_search")
-      search_ready <- !is.null(search_job) &&
-        identical(toupper(as.character(search_job$state[[1L]])), "COMPLETE")
-
-      all_inputs_ready <- length(info) > 0L && all(vapply(
-        info,
-        function(db) isTRUE(db$input_present),
-        logical(1)
-      ))
-
       shiny::tagList(
         if (activated) shiny::div(
           class = "srma-info srma-info-blue",
@@ -3908,14 +3929,7 @@ web_app <- function(settings) {
         if (!activated) shiny::p("Advanced: you can paste your own search concepts instead. The toolkit does not add synonyms to concepts you enter yourself."),
         if (!activated) shiny::textAreaInput("manual_terms", "Your own search concepts (advanced: YAML format)", rows=10),
         if (!activated) shiny::actionButton("save_terms", "Save human-provided draft as new version"),
-        shiny::actionButton("generate_search", "Generate database searches", class = if (activated) "btn-primary" else NULL),
-        shiny::actionButton(
-          "retrieve_pubmed",
-          "Retrieve quality-approved PubMed query",
-          class = "srma-search-action",
-          disabled = if (!search_ready) NA else NULL,
-          title = if (!search_ready) "First create a search that passes the quality check." else NULL
-        ),
+        shiny::uiOutput("search_actions"),
         shiny::uiOutput("quality_status"),
         shiny::uiOutput("search_import_handoff"),
         lapply(info, function(db) shiny::tagList(
@@ -3951,15 +3965,10 @@ web_app <- function(settings) {
           "If the database exports only part of the results at a time (for example Web of Science exports up to 1,000 records), export every part and choose all the files together. They are combined into one export, and the total record count is shown so you can compare it with the database."),
         shiny::uiOutput("export_pending_hint"),
         shiny::actionButton("upload_export", "Save export as new version", class = "btn-primary"),
-        shiny::actionButton(
-          "preflight",
-          "Check database inputs",
-          class = "srma-search-action",
-          disabled = if (!all_inputs_ready) NA else NULL,
-          title = if (!all_inputs_ready) "Complete PubMed retrieval and save all required manual database exports first." else NULL
-        ),
+        shiny::uiOutput("preflight_action"),
         shiny::tableOutput("database_validation"),
-        shiny::p("Each upload creates a new version. Checking the files does not start screening."))
+        shiny::p("Each upload creates a new version. Checking the files does not start screening."),
+        shiny::uiOutput("search_next_step"))
     })
 
     shiny::observeEvent(input$studies_return_human_review, {
@@ -4597,10 +4606,53 @@ web_app <- function(settings) {
       shiny::req(input$project,input$version,input$revise_terms)
       save_concepts(input$revise_terms)
     })
+    # The run buttons and the closing next step follow the polled state, but
+    # are drawn again only when a step's state changes (typing elsewhere on
+    # the page is not disturbed).
+    search_steps <- shiny::reactiveVal(NULL)
+    shiny::observe({
+      x <- state(); shiny::req(x, input$version)
+      info <- database_info(); shiny::req(info)
+      st <- srma_search_steps(x, input$version, info)
+      st$activated <- srma_plan_approved(x$versions, input$version)
+      if (!identical(st, shiny::isolate(search_steps()))) search_steps(st)
+    })
+    output$search_actions <- shiny::renderUI({
+      st <- search_steps(); shiny::req(st)
+      shiny::tagList(
+        srma_step_button("generate_search", "Generate database searches", "\u2713 Database searches created",
+          st$search, st$search_ready, primary = isTRUE(st$activated)),
+        srma_step_button("retrieve_pubmed", "Retrieve quality-approved PubMed query", "\u2713 PubMed records retrieved",
+          st$pubmed, st$pubmed_ready,
+          blocked = if (!st$search_ready) "First create a search that passes the quality check.")
+      )
+    })
+    output$preflight_action <- shiny::renderUI({
+      st <- search_steps(); shiny::req(st)
+      srma_step_button("preflight", "Check database inputs", "\u2713 Database inputs checked",
+        st$preflight, st$preflight_ready,
+        blocked = if (!st$all_inputs_ready) "Complete PubMed retrieval and save all required manual database exports first.")
+    })
+    output$search_next_step <- shiny::renderUI({
+      st <- search_steps(); shiny::req(st)
+      if (st$preflight_ready) {
+        shiny::div(class = "srma-handoff-next srma-search-next",
+          shiny::strong("Search & Import is complete for this version."),
+          " ", shiny::span("Next: continue to Screening & Evidence. Duplicates are removed there and title/abstract screening begins."),
+          shiny::br(),
+          shiny::actionButton("continue_to_screening_bottom", "Continue to Screening & Evidence", class = "btn-primary"))
+      } else {
+        shiny::div(class = "srma-handoff-guidance srma-search-next",
+          shiny::strong("Recommended next action: "), srma_search_next_text(st))
+      }
+    })
     for(op in c("initialize_project","generate_search","retrieve_pubmed")) local({
       operation<-op
       shiny::observeEvent(input[[operation]],{
         shiny::req(input$project,input$version)
+        st<-shiny::isolate(search_steps())
+        done<-is.list(st)&&((operation=="generate_search"&&isTRUE(st$search_ready))||(operation=="retrieve_pubmed"&&isTRUE(st$pubmed_ready)))
+        if(done){notice("This step is already done in this version.");return()}
         id<-safe(request("submit",list(project_id=input$project,version_id=input$version,operation=operation)))
         if(!is.null(id)){
           refresh(refresh()+1L)
@@ -4833,7 +4885,7 @@ web_app <- function(settings) {
           ),
           step_ui("3. Manual databases", manual_state, manual_detail, complete = manual_ready, action = manual_action),
           step_ui(
-            "4. Check database searches",
+            "4. Check database inputs",
             preflight_state,
             preflight_detail,
             complete = preflight_ready,
@@ -4959,6 +5011,8 @@ web_app <- function(settings) {
     })
     shiny::observeEvent(input$preflight, {
       shiny::req(input$project, input$version)
+      st <- shiny::isolate(search_steps())
+      if (is.list(st) && isTRUE(st$preflight_ready)) { notice("This step is already done in this version."); return() }
       id <- safe(request("submit", list(project_id = input$project, version_id = input$version, operation = "validate_database_inputs")))
       if (!is.null(id)) {
         refresh(refresh() + 1L)
@@ -4966,7 +5020,7 @@ web_app <- function(settings) {
       }
     })
 
-    shiny::observeEvent(input$continue_to_screening_evidence, {
+    go_to_screening <- function() {
       shiny::req(input$project, input$version)
       x <- state()
       shiny::req(x)
@@ -4983,7 +5037,9 @@ web_app <- function(settings) {
       nav_section("studies")
       shiny::updateTabsetPanel(session, "page", selected = "Screening / Evidence")
       notice("Search and database import are complete. Continue with screening-set preparation and evidence review.")
-    }, ignoreInit = TRUE)
+    }
+    shiny::observeEvent(input$continue_to_screening_evidence, go_to_screening(), ignoreInit = TRUE)
+    shiny::observeEvent(input$continue_to_screening_bottom, go_to_screening(), ignoreInit = TRUE)
   }
   shiny::shinyApp(ui, server)
 }
