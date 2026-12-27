@@ -171,6 +171,7 @@ web_request <- function(con, token, action, args = list(), csrf = NULL, expected
     download_strategy = c("project_id", "version_id", "database", "destination"),
     database_status = c("project_id", "version_id"),
     database_info = c("project_id", "version_id"),
+    database_uploads = c("project_id", "version_id"),
     upload_database = c("project_id", "version_id", "database", "upload"))
   web_assert(is.character(action) && length(action) == 1L && !is.na(action) && action %in% names(fields),
     "This request is not available.")
@@ -281,6 +282,7 @@ web_request <- function(con, token, action, args = list(), csrf = NULL, expected
     download_strategy = do.call(web_download_strategy, c(list(con = con, settings = settings, actor = actor), args)),
     database_status = do.call(web_database_status, c(list(con = con, settings = settings, actor = actor), args)),
     database_info = do.call(web_database_info, c(list(con = con, settings = settings, actor = actor), args)),
+    database_uploads = do.call(web_database_uploads, c(list(con = con, settings = settings, actor = actor), args)),
     upload_database = do.call(web_upload_database, c(list(con = con, settings = settings, actor = actor, upload_root = upload_root), args)),
     logout = web_logout(con, token),
     web_error("VALIDATION_FAILED", "This request is not available."))

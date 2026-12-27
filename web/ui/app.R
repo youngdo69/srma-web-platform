@@ -657,6 +657,11 @@ web_app <- function(settings) {
         .srma-results-actions { display:flex; flex-wrap:wrap; gap:10px; align-items:end; margin-top:16px; }
         .srma-results-actions .form-group { margin-bottom:0; min-width:360px; flex:1 1 520px; }
         .srma-results-help { margin-top:10px; color:#64748b; font-size:13px; }
+        .srma-saved-exports { margin:14px 0 10px; padding:12px 14px; border:1px solid #d6e2ec; border-radius:10px; background:#f8fbfd; }
+        .srma-saved-exports-table { margin:8px 0 0; width:100%; }
+        .srma-saved-exports-table th, .srma-saved-exports-table td { padding:4px 8px; }
+        .srma-export-saved td:nth-child(2) { color:#245c34; font-weight:600; }
+        .srma-export-missing td:nth-child(2) { color:#8a5a00; font-weight:600; }
         .srma-pubmed-files-note { margin-top:12px; padding:12px 14px; border:1px solid #b9dfc4; border-radius:10px; background:#f0f9f3; color:#245c34; }
         .srma-pubmed-files-note .btn { margin-top:8px; }
         .srma-info-blue { background:#eef7ff; border:1px solid #c9e2f7; color:#284f6d; }
@@ -3791,6 +3796,34 @@ web_app <- function(settings) {
       shiny::req(token(), input$project, input$version)
       safe(request("database_info", list(project_id = input$project, version_id = input$version)))
     })
+    database_uploads <- shiny::reactive({
+      refresh()
+      shiny::req(token(), input$project, input$version)
+      safe(request("database_uploads", list(project_id = input$project, version_id = input$version)))
+    })
+    output$database_uploads_table <- shiny::renderUI({
+      u <- database_uploads()
+      if (!is.data.frame(u) || !nrow(u)) return(NULL)
+      size_text <- function(b) if (is.na(b)) "" else if (b >= 1024^2) sprintf("%.1f MB", b / 1024^2) else sprintf("%.0f KB", max(1, b / 1024))
+      n_text <- function(n) if (is.na(n)) "" else format(n, big.mark = ",", scientific = FALSE, trim = TRUE)
+      done <- sum(u$saved)
+      shiny::div(class = "srma-saved-exports",
+        shiny::strong(paste0("Saved database exports in this version: ", done, " of ", nrow(u))),
+        shiny::tags$table(class = "table table-sm srma-saved-exports-table",
+          shiny::tags$thead(shiny::tags$tr(
+            shiny::tags$th("Database"), shiny::tags$th("Status"), shiny::tags$th("File"),
+            shiny::tags$th("Size"), shiny::tags$th("Records"))),
+          shiny::tags$tbody(lapply(seq_len(nrow(u)), function(i) shiny::tags$tr(
+            class = if (isTRUE(u$saved[[i]])) "srma-export-saved" else "srma-export-missing",
+            shiny::tags$td(u$label[[i]]),
+            shiny::tags$td(if (isTRUE(u$saved[[i]])) "Saved" else "Not saved yet"),
+            shiny::tags$td(if (isTRUE(u$saved[[i]]) && !nzchar(u$files[[i]])) "File name not recorded" else u$files[[i]]),
+            shiny::tags$td(size_text(u$size[[i]])),
+            shiny::tags$td(n_text(u$records[[i]]))
+          )))
+        )
+      )
+    })
     output$search_import <- shiny::renderUI({
       x <- search_view(); shiny::req(x, input$version)
       version_row <- x$versions[x$versions$id == input$version, , drop = FALSE]
@@ -3891,6 +3924,7 @@ web_app <- function(settings) {
         shiny::selectInput("strategy_database", "Search strategy to download", setNames(
           vapply(info, function(x) x$database, character(1)), vapply(info, function(x) x$label, character(1)))),
         shiny::downloadButton("strategy_download", "Download search strategy"),
+        shiny::uiOutput("database_uploads_table"),
         shiny::selectInput("upload_database", "Manual database", setNames(
           vapply(Filter(function(x) x$mode == "guided_manual", info), function(x) x$database, character(1)),
           vapply(Filter(function(x) x$mode == "guided_manual", info), function(x) x$label, character(1)))),

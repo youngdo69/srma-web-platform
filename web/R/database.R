@@ -101,6 +101,52 @@ web_upload_database <- function(con, settings, actor, project_id, version_id, da
   saved$records <- if (all(!is.na(records))) sum(records) else NULL
   saved
 }
+# The manual database exports saved in a version: for each manual database,
+# whether its export is present and, from the upload record, the file names,
+# size and record count. Uploads add one version each, so the record is found
+# by following each upload's source version back from the selected version.
+web_ris_count_cache <- new.env(parent = emptyenv())
+web_has_text1 <- function(x) is.character(x) && length(x) == 1L && !is.na(x) && nzchar(x)
+web_database_uploads <- function(con, settings, actor, project_id, version_id) {
+  info <- web_database_info(con, settings, actor, project_id, version_id, private = TRUE)
+  manual <- Filter(function(x) identical(x$mode, "guided_manual"), info)
+  empty <- data.frame(database = character(), label = character(), saved = logical(), files = character(),
+    size = numeric(), records = numeric(), saved_at = character(), stringsAsFactors = FALSE)
+  if (!length(manual)) return(empty)
+  version <- web_version_root(con, settings, actor, project_id, version_id)
+  found <- list(); v <- version_id; seen <- character()
+  while (length(found) < length(manual) && web_has_text1(v) && !v %in% seen && length(seen) < 200L) {
+    seen <- c(seen, v)
+    ev <- web_query(con, paste0("SELECT detail_json,created_at FROM audit_events WHERE project_id=?p ",
+      "AND event_type='DATABASE_EXPORT_UPLOADED' AND object_id=?v ORDER BY created_at DESC LIMIT 1"), p = project_id, v = v)
+    if (!nrow(ev)) break
+    d <- tryCatch(web_parse(ev$detail_json[[1]]), error = function(e) NULL)
+    if (!is.list(d)) break
+    db <- as.character(d$database %||% "")
+    if (nzchar(db) && is.null(found[[db]])) found[[db]] <- list(detail = d, at = ev$created_at[[1]])
+    v <- as.character(d$source_version %||% "")
+  }
+  rows <- lapply(manual, function(db) {
+    present <- isTRUE(db$input_present)
+    rec <- found[[db$database]]
+    path <- file.path(version$root, db$target)
+    sha <- version$manifest[[db$target]]
+    if (present && !is.null(rec) && !identical(as.character(rec$detail$sha256 %||% ""), as.character(sha %||% ""))) rec <- NULL
+    files <- if (!is.null(rec) && length(rec$detail$files)) {
+      paste(vapply(rec$detail$files, function(f) as.character(f$name %||% ""), character(1)), collapse = ", ")
+    } else ""
+    records <- NA_real_
+    if (present && identical(toupper(db$format), "RIS") && web_has_text1(sha)) {
+      key <- as.character(sha)
+      if (is.null(web_ris_count_cache[[key]])) web_ris_count_cache[[key]] <- web_ris_record_count(path)
+      records <- web_ris_count_cache[[key]]
+    }
+    data.frame(database = db$database, label = db$label, saved = present, files = files,
+      size = if (present) file.info(path)$size else NA_real_, records = records,
+      saved_at = if (!is.null(rec)) as.character(rec$at) else "", stringsAsFactors = FALSE)
+  })
+  do.call(rbind, rows)
+}
 # Compatibility boundary pinned to Shiny 1.8.0, with a real upload-context test.
 # Place server-created upload files in a session-owned root before accepting any input.
 web_bind_upload_root <- function(session, settings) {
