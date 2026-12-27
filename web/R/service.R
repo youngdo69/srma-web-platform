@@ -503,7 +503,7 @@ web_view <- function(con, actor, project_id, settings = NULL) {
     "CASE WHEN pv.manifest_json LIKE '%config/project_seed.yml%' ",
     "AND pv.manifest_json NOT LIKE '%config/project_config.yml%' THEN 'SEED' ELSE 'CANONICAL' END AS kind,",
     "COALESCE(vo.kind,'') AS origin_kind,",
-    "COALESCE(ev.stage,'') AS evidence_stage,COALESCE(av.stage,'') AS analysis_stage,",
+    "COALESCE(ev.stage,'') AS evidence_stage,COALESCE(ev.parent_version_id,'') AS evidence_parent,COALESCE(av.stage,'') AS analysis_stage,",
     "COALESCE(mv.stage,'') AS manuscript_stage,COALESCE(nv.stage,'') AS nma_stage ",
     "FROM project_versions pv LEFT JOIN version_origins vo ON vo.version_id=pv.id ",
     "LEFT JOIN evidence_versions ev ON ev.version_id=pv.id ",

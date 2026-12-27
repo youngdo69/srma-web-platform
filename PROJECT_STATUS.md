@@ -79,7 +79,19 @@ activated the page had no way to change the search concepts.
   names the next step and, once the check passes, offers Continue to
   Screening & Evidence (srma_search_steps, srma_step_button).
 
-**Next.** Real review: upload Embase/CENTRAL/WoS/Scopus RIS, then Check
+- Merged as PR #30. Then: Screening & Evidence follows the workflow: a step
+  guide at the top (seven stages, done ones ticked, one "Now" action from
+  web_b2_ui_now), "1. Start" only on the checked input version (else "Open
+  the screening version"), an evidence version opens by itself (Reload is a
+  link), sections A Approve / B Run / C Save, the same next step at the
+  end; "Prepare records for screening" is now "Combine records and remove
+  duplicates (no AI cost)", AI screening is marked "(AI cost)". Full suite
+  139/139.
+
+**Next.** Real review: start screening on v9, approve the start, combine and
+remove duplicates; estimate the AI screening cost before running it.
+
+**Earlier next.** Real review: upload Embase/CENTRAL/WoS/Scopus RIS, then Check
 database inputs.
 
 # KM — Hazard ratio rebuilt from Kaplan–Meier curves — 2026-12-25
