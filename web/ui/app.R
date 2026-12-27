@@ -4660,7 +4660,24 @@ web_app <- function(settings) {
         "Generate and validate the approved database search strategies first."
       }
 
-      pubmed_detail <- if (pubmed_ready) {
+      pubmed_count <- if (pubmed_ready && is.data.frame(x$pubmed_counts) && nrow(x$pubmed_counts)) {
+        x$pubmed_counts[x$pubmed_counts$job_id == pubmed_job$id[[1L]], , drop = FALSE]
+      }
+      pubmed_detail <- if (pubmed_ready && !is.null(pubmed_count) && nrow(pubmed_count)) {
+        n_fmt <- function(n) format(n, big.mark = ",", scientific = FALSE, trim = TRUE)
+        retrieved <- pubmed_count$retrieved[[1L]]
+        searched <- pubmed_count$searched[[1L]]
+        shiny::tagList(
+          shiny::strong(paste0(n_fmt(retrieved), " PubMed records retrieved.")),
+          shiny::br(),
+          if (!is.na(searched) && searched != retrieved) {
+            paste0("PubMed reported ", n_fmt(searched), " records for this search; ",
+              n_fmt(retrieved), " unique records could be read. See the download report under Results.")
+          } else {
+            "All records found by the exact quality-approved query were retrieved."
+          }
+        )
+      } else if (pubmed_ready) {
         "PubMed records were retrieved automatically from the exact quality-approved query."
       } else if (pubmed_state %in% c("QUEUED", "RUNNING")) {
         message_of(pubmed_job, "Retrieving PubMed records.")

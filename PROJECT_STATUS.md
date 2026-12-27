@@ -37,7 +37,14 @@ activated the page had no way to change the search concepts.
   Tests `pubmed_parse_parallel`, extended `b1_pipeline_ui`,
   `search_concepts_revision`.
 
-**Next.** Full suite, then PR and merge on approval.
+- Merged as PR #22 and #23 (2026-12-27). Then: the PubMed retrieval step
+  shows the record count ("3,151 PubMed records retrieved."), read from the
+  job's integrity-checked download report (web_pubmed_counts); a search
+  count that differs from the records read is stated. The view now lists
+  each file's job, so "View PubMed result files" selects the right file.
+
+**Next.** Real review: upload Embase/CENTRAL/WoS/Scopus RIS, then Check
+database inputs.
 
 # KM — Hazard ratio rebuilt from Kaplan–Meier curves — 2026-12-25
 

@@ -463,6 +463,39 @@ web_job_sidecar_progress <- function(settings, jobs, locators) {
   jobs
 }
 
+# Record counts of finished PubMed retrievals, read from each job's stored
+# download report (integrity-checked). A report that cannot be read or parsed
+# gives no row, so the screen simply shows no count.
+web_pubmed_counts <- function(con, settings, project_id) {
+  empty <- data.frame(job_id = character(), version_id = character(),
+    searched = integer(), retrieved = integer(), stringsAsFactors = FALSE)
+  if (is.null(settings)) return(empty)
+  a <- web_query(con, paste0(
+    "SELECT a.job_id,j.version_id,a.storage_locator,a.checksum FROM artifacts a ",
+    "JOIN jobs j ON j.id=a.job_id AND j.project_id=a.project_id ",
+    "WHERE a.project_id=?p AND a.status='AVAILABLE' AND j.operation='retrieve_pubmed' ",
+    "AND j.state='COMPLETE' AND a.logical_name LIKE '%\\_download\\_report.txt' ESCAPE '\\'"), p = project_id)
+  if (!nrow(a)) return(empty)
+  store <- web_store(settings)
+  rows <- lapply(seq_len(nrow(a)), function(i) {
+    path <- tryCatch(store$get(a$storage_locator[[i]], a$checksum[[i]]), error = function(e) NULL)
+    if (is.null(path)) return(NULL)
+    lines <- tryCatch(readLines(path, n = 200L, warn = FALSE, encoding = "UTF-8"), error = function(e) character())
+    count_of <- function(label) {
+      hit <- grep(paste0("^", label, ": *[0-9]+ *$"), lines, value = TRUE)
+      if (length(hit) != 1L) return(NA_integer_)
+      as.integer(sub(".*: *([0-9]+) *$", "\\1", hit))
+    }
+    searched <- count_of("Pre-download PubMed count")
+    retrieved <- count_of("Parsed unique PMID records")
+    if (is.na(retrieved)) return(NULL)
+    data.frame(job_id = a$job_id[[i]], version_id = a$version_id[[i]],
+      searched = searched, retrieved = retrieved, stringsAsFactors = FALSE)
+  })
+  rows <- Filter(Negate(is.null), rows)
+  if (length(rows)) do.call(rbind, rows) else empty
+}
+
 web_view <- function(con, actor, project_id, settings = NULL) {
   p <- web_authorize(con, actor, project_id)
   versions <- web_query(con, paste0(
@@ -505,8 +538,9 @@ web_view <- function(con, actor, project_id, settings = NULL) {
       "WHERE g.project_id=?p ORDER BY g.created_at DESC"), p = project_id),
     versions = versions,
     jobs = jobs,
-    artifacts = web_query(con, "SELECT id,logical_name,version,approval_state,created_at FROM artifacts WHERE project_id=?p AND status='AVAILABLE' ORDER BY created_at DESC", p = project_id),
+    artifacts = web_query(con, "SELECT id,logical_name,version,approval_state,created_at,job_id FROM artifacts WHERE project_id=?p AND status='AVAILABLE' ORDER BY created_at DESC", p = project_id),
     prospero = prospero,
+    pubmed_counts = web_pubmed_counts(con, settings, project_id),
     progress = web_project_progress(con, project_id))
 }
 
