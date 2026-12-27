@@ -87,6 +87,16 @@ shiny::testServer(web_app(settings),{
   session$setInputs(version=v$version_id);session$flushReact()
   html<-output$database_uploads_table$html
   stopifnot(grepl("0 of 2",html,fixed=TRUE),grepl("Not saved yet",html,fixed=TRUE))
+  # A chosen file is named as not saved until Save export as new version is clicked.
+  # testServer shows a copy of the server variables; the session root is set in the server itself.
+  ui_root<-tempfile("ui-upload-");dir.create(ui_root);assign("upload_root",ui_root,envir=session$env)
+  up<-file.path(ui_root,"0.ris");file.copy(cpath,up)
+  session$setInputs(upload_database="central",export_file=data.frame(name="central.ris",size=file.info(up)$size,type="",datapath=up));session$flushReact()
+  hint<-output$export_pending_hint$html
+  stopifnot(grepl("Not saved yet: central.ris (CENTRAL).",hint,fixed=TRUE),grepl("Click Save export as new version",hint,fixed=TRUE))
+  session$setInputs(upload_export=1);session$flushReact()
+  stopifnot(grepl("Export saved as a new version",output$notice,fixed=TRUE),grepl("4 records",output$notice,fixed=TRUE))
+  stopifnot(is.null(output$export_pending_hint)||!grepl("Not saved yet",output$export_pending_hint$html,fixed=TRUE))
 })
 cat("PASS: Search & Import lists the saved exports\n")
 # This private mapping test uses the selected Web test runtime. Production job

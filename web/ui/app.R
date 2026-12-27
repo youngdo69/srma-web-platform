@@ -657,6 +657,7 @@ web_app <- function(settings) {
         .srma-results-actions { display:flex; flex-wrap:wrap; gap:10px; align-items:end; margin-top:16px; }
         .srma-results-actions .form-group { margin-bottom:0; min-width:360px; flex:1 1 520px; }
         .srma-results-help { margin-top:10px; color:#64748b; font-size:13px; }
+        .srma-export-pending { margin:4px 0 10px; padding:10px 12px; border:1px solid #f0c36d; border-radius:8px; background:#fff8e6; color:#6b4a00; }
         .srma-saved-exports { margin:14px 0 10px; padding:12px 14px; border:1px solid #d6e2ec; border-radius:10px; background:#f8fbfd; }
         .srma-saved-exports-table { margin:8px 0 0; width:100%; }
         .srma-saved-exports-table th, .srma-saved-exports-table td { padding:4px 8px; }
@@ -3931,7 +3932,8 @@ web_app <- function(settings) {
         if (!is.null(upload_root)) shiny::fileInput("export_file", "Database export (RIS; up to 20 MB per file)", accept = ".ris", multiple = TRUE),
         if (!is.null(upload_root)) shiny::p(class = "srma-upload-help",
           "If the database exports only part of the results at a time (for example Web of Science exports up to 1,000 records), export every part and choose all the files together. They are combined into one export, and the total record count is shown so you can compare it with the database."),
-        shiny::actionButton("upload_export", "Save export as new version"),
+        shiny::uiOutput("export_pending_hint"),
+        shiny::actionButton("upload_export", "Save export as new version", class = "btn-primary"),
         shiny::actionButton(
           "preflight",
           "Check database inputs",
@@ -4896,6 +4898,20 @@ web_app <- function(settings) {
         if (is.null(safe(request("download_strategy", list(project_id = input$project, version_id = input$version,
           database = input$strategy_database, destination = file))))) stop("This download is unavailable.", call. = FALSE)
       })
+    # A chosen file is only sent to the page; it is saved when the button is
+    # clicked. Until then the page says so, naming the file and the database.
+    saved_export_path <- shiny::reactiveVal(NULL)
+    output$export_pending_hint <- shiny::renderUI({
+      f <- input$export_file
+      if (!is.data.frame(f) || !nrow(f) || identical(saved_export_path(), paste(f$datapath, collapse = "|"))) return(NULL)
+      db <- input$upload_database
+      info <- database_info()
+      label <- if (is.list(info)) unlist(lapply(info, function(x) if (identical(x$database, db)) x$label)) else NULL
+      label <- if (length(label)) label[[1L]] else db
+      shiny::div(class = "srma-export-pending", role = "status",
+        shiny::strong(paste0("Not saved yet: ", paste(f$name, collapse = ", "), " (", label, ").")),
+        " ", shiny::span("Click Save export as new version to save it."))
+    })
     shiny::observeEvent(input$upload_export, {
       shiny::req(input$export_file, input$project, input$version, upload_root)
       saved <- safe(request("upload_database", list(project_id = input$project, version_id = input$version,
@@ -4914,6 +4930,7 @@ web_app <- function(settings) {
           paste0(if (isTRUE(n_files > 1L)) paste0(n_files, " files combined, ") else "",
             format(n_records, big.mark = ",", scientific = FALSE, trim = TRUE), " records. ")
         } else ""
+        saved_export_path(paste(input$export_file$datapath, collapse = "|"))
         notice(paste0("Export saved as a new version, which is now selected. ", counted,
           "Continue the remaining imports there."))
       }

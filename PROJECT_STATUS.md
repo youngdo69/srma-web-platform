@@ -60,6 +60,10 @@ activated the page had no way to change the search concepts.
   version: n of N"), with file names, size and records
   (web_database_uploads, following each upload's source version).
 
+- Merged as PR #27. Then: a chosen export file is named as "Not saved yet"
+  until Save export as new version (now the primary button) is clicked;
+  the unchecked-version status names the Check database inputs button.
+
 **Next.** Real review: upload Embase/CENTRAL/WoS/Scopus RIS, then Check
 database inputs.
 
