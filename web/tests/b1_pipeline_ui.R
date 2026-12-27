@@ -67,6 +67,32 @@ stopifnot(!grepl("<details",studies,fixed=TRUE),regexpr("Revise search concepts"
  if(!grepl("Running for 7 min.",handoff,fixed=TRUE))cat(substr(handoff,1,1500),"\n")
  stopifnot(grepl("Retrieving PubMed records (30%)...",handoff,fixed=TRUE),grepl("Running for 7 min.",handoff,fixed=TRUE),
    grepl("srma-running-dot",handoff,fixed=TRUE),grepl("srma-badge-spin",handoff,fixed=TRUE),grepl("You do not need to click again",handoff,fixed=TRUE))
+ # A finished retrieval shows its record count, read from the stored download report.
+ report<-tempfile(fileext=".txt")
+ writeLines(c("PubMed Detailed Record Download Report","Pre-download PubMed count: 3151","Parsed unique PMID records: 3151"),report)
+ put<-web_store(s)$put(report,"ab12cd34ef56ab12cd34ef56ab12cd34")
+ web_exec(con,"UPDATE jobs SET state='COMPLETE',progress=100,message='Done' WHERE id='ui-running-pubmed'")
+ web_exec(con,"INSERT INTO artifacts(id,project_id,version_id,job_id,logical_name,artifact_type,version,status,checksum,storage_locator,engine_id,approval_state,created_at) VALUES('ui-pubmed-report',?p,?v,'ui-running-pubmed','pubmed_ui_download_report.txt','raw_database_records',1,'AVAILABLE',?k,?l,?e,'UNREVIEWED',?c)",
+   p=projects$id,v=active,k=put$checksum,l=put$locator,e=eng,c=format(Sys.time(),"%Y-%m-%dT%H:%M:%OSZ",tz="UTC"))
+ session$elapse(1600);session$flushReact()
+ handoff<-output$search_import_handoff$html
+ stopifnot(grepl("3,151 PubMed records retrieved.",handoff,fixed=TRUE),grepl("All records found by the exact quality-approved query were retrieved.",handoff,fixed=TRUE))
+ # A count that differs from what could be read is said plainly.
+ writeLines(c("Pre-download PubMed count: 3160","Parsed unique PMID records: 3151"),report)
+ put2<-web_store(s)$put(report,"ab12cd34ef56ab12cd34ef56ab12cd35")
+ web_exec(con,"UPDATE artifacts SET checksum=?k,storage_locator=?l WHERE id='ui-pubmed-report'",k=put2$checksum,l=put2$locator)
+ session$elapse(1600);session$flushReact()
+ handoff<-output$search_import_handoff$html
+ stopifnot(grepl("PubMed reported 3,160 records for this search; 3,151 unique records could be read.",handoff,fixed=TRUE))
+ # A report that fails its integrity check gives no count, only the plain sentence.
+ web_exec(con,"UPDATE artifacts SET checksum='0000' WHERE id='ui-pubmed-report'")
+ session$elapse(1600);session$flushReact()
+ handoff<-output$search_import_handoff$html
+ stopifnot(!grepl("PubMed records retrieved.",handoff,fixed=TRUE),grepl("PubMed records were retrieved automatically",handoff,fixed=TRUE))
+ # View PubMed result files finds this retrieval's files by job, so the view lists each file's job.
+ v<-web_view(con,"local-researcher",projects$id,s)
+ stopifnot("job_id"%in%names(v$artifacts),identical(v$artifacts$id[v$artifacts$job_id=="ui-running-pubmed"],"ui-pubmed-report"))
+ web_exec(con,"DELETE FROM artifacts WHERE id='ui-pubmed-report'")
  web_exec(con,"DELETE FROM jobs WHERE id='ui-running-pubmed'")
  session$setInputs(version=active,generate_search=1);session$flushReact()
  stopifnot(grepl("AI service key",output$notice),nrow(web_query(con,"SELECT id FROM jobs WHERE operation='generate_search'"))==0L)
