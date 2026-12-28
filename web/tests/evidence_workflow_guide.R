@@ -102,3 +102,69 @@ shiny::testServer(function(input, output, session) {
   stopifnot(grepl("evidence_open_child", output$evidence_start_ui$html, fixed = TRUE), !grepl("id=\"evidence_start\"", output$evidence_start_ui$html, fixed = TRUE))
 })
 cat("PASS: the page offers Start once, opens the screening version by itself and ends with the same next step\n")
+
+# Search and deduplication counts: read from the version root and shown as a
+# table, database rows by name and the records to screen emphasised.
+root <- tempfile("dedup-counts-"); dir.create(file.path(root, "data/processed/search"), recursive = TRUE)
+stopifnot(is.null(web_b2_search_dedup_counts(root)), is.null(web_b2_dedup_summary_rows(NULL)))
+write.csv(data.frame(stage = c("Records identified from PubMed", "Records identified from Scopus",
+  "Total records before deduplication", "Duplicate records removed", "Records after deduplication"),
+  count = c(3151L, 3796L, 6947L, 2000L, 4947L)), file.path(root, "data/processed/search/search_and_deduplication_counts.csv"), row.names = FALSE)
+counts <- web_b2_search_dedup_counts(root)
+d <- web_b2_dedup_summary_rows(counts)
+stopifnot(identical(d$step, c("PubMed", "Scopus", "Total found in all databases", "Duplicates removed", "Records to screen (title/abstract)")),
+  identical(d$records, c("3,151", "3,796", "6,947", "2,000", "4,947")), identical(d$emphasis, c(FALSE, FALSE, FALSE, FALSE, TRUE)))
+# After a JSON round trip (as the packet reaches the page) the rows are the same.
+stopifnot(identical(web_b2_dedup_summary_rows(jsonlite::fromJSON(jsonlite::toJSON(counts), simplifyVector = FALSE)), d))
+writeLines("stage,count\nRecords after deduplication,not a number", file.path(root, "data/processed/search/search_and_deduplication_counts.csv"))
+stopifnot(is.null(web_b2_search_dedup_counts(root)))
+cat("PASS: search and deduplication counts are shown as a table on the screening version\n")
+
+# After AI screening is saved, the human decisions come before the approval,
+# and the paid study-design step is never named as the next step.
+pend <- gates(list(v = "sc", type = "b2_screening"))
+nowh <- function(g, human, j = jobs()) web_b2_ui_now(list(versions = v3, jobs = j, gates = g), "sc", "recommend_screening", labels, human_screening_pending = human)
+x <- nowh(pend, TRUE)
+stopifnot(x$kind == "human", x$step == 3L, grepl("Human Reviewer 2", x$text), !grepl("approval box", x$text))
+stopifnot(nowh(pend, FALSE)$kind == "approve", identical(nowh(gates(), FALSE)$operation, "finalize_screening"))
+stopifnot(nowh(pend, TRUE, jobs(list(v = "sc", op = "recommend_study_design", state = "RUNNING")))$kind == "running")
+
+# The human decision box: plain words, no numbered policy codes.
+rows <- function(d, actor) lapply(seq_along(d), function(i) c(list(screening_id = LETTERS[i], decision = d[i],
+  title = paste("Title", i), abstract = "Abstract", .response_id = paste0("r", i)), if (actor) list(.actor = "AI_AGENT_REVIEWER_1")))
+dec <- c("Include", "Unclear", "Exclude", "Include")
+pk <- list(stage = "SCREENING", tables = list(Reviewer_1 = rows(dec, TRUE), Reviewer_2 = rows(rep("", 4), FALSE), AI_Screening = rows(dec, TRUE)),
+  choices = list(reasons = list("Other")), history = list())
+dg <- web_b2_design_source_digest(pk)
+pk_design <- pk
+pk_design$tables$AI_Study_Design <- lapply(c("A", "D"), function(id) list(screening_id = id, original_ai_decision = "Include",
+  classification = if (id == "A") "NON_COMPARATIVE" else "COMPARATIVE", rationale = "x", .source = "AI RECOMMENDATION", .verification = "UNVERIFIED",
+  .source_ai_sha256 = dg, .provider = "p", .model = "m", .response_id = "r"))
+box <- function(packet, policy = "PASS") {
+  html <- NULL
+  fake <- function(action, args = list()) switch(action,
+    view = list(versions = v3, jobs = data.frame(id = character(), version_id = character(), operation = character(), state = character(),
+      created_at = character(), message = character(), progress = integer()), gates = data.frame(id = "g", version_id = "sc", status = "PENDING", gate_type = "b2_screening")),
+    evidence_view = packet, NULL)
+  shiny::testServer(function(input, output, session) {
+    notice <- shiny::reactiveVal(""); refresh <- shiny::reactiveVal(0L)
+    safe <- function(expr) tryCatch(expr, error = function(e) { notice(conditionMessage(e)); NULL })
+    web_b2_server(input, output, session, fake, safe, notice, refresh)
+  }, {
+    session$setInputs(project = "p", version = "sc"); session$flushReact(); session$elapse(2100); session$flushReact()
+    session$setInputs(evidence_comparative_option = policy); session$flushReact()
+    html <<- list(box = output$evidence_selective_excel_ui$html, preview = output$evidence_comparative_preview$html,
+      guide = output$evidence_guide$html, nxt = output$evidence_next_step$html)
+  })
+  html
+}
+b <- box(pk)
+stopifnot(!grepl("[\u2460-\u2463]|Step [23]", b$box), grepl("You decide on 3: 2 the AI marked Include and 1 it marked Unclear.", b$box, fixed = TRUE),
+  grepl("No extra exclusion (default)", b$box, fixed = TRUE), !grepl("SINGLE_ARM", b$box, fixed = TRUE), !grepl("BOTH", b$box, fixed = TRUE),
+  grepl("is not in the list yet", b$box, fixed = TRUE), !grepl("<details open", b$box, fixed = TRUE),
+  grepl("Human Reviewer 2, then import it", b$guide, fixed = TRUE), grepl("Human Reviewer 2, then import it", b$nxt, fixed = TRUE))
+b <- box(pk_design, "SINGLE_ARM")
+stopifnot(grepl("SINGLE_ARM", b$box, fixed = TRUE), grepl("BOTH", b$box, fixed = TRUE), !grepl("is not in the list yet", b$box, fixed = TRUE),
+  grepl("1 with a comparison group, 1 without, 0 unclear", b$box, fixed = TRUE),
+  grepl("With this choice: 2 records to review in Excel; 1 extra records excluded in bulk.", b$preview, fixed = TRUE))
+cat("PASS: human screening decisions are explained in plain words and come before the approval\n")

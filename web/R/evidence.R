@@ -2436,6 +2436,10 @@ web_b2_view <- function(con,settings,actor,project_id,version_id) {
     x<-web_b2_bind_agent_reviewer1(x,c$version$root,c$version$manifest)
     x$ai_screening_aggregate<-as.list(web_b2_ai_summary_counts(x$tables$AI_Screening))
   }
+  # View-only: the search and deduplication counts saved by the combine step,
+  # so the researcher sees the PRISMA identification numbers on screen.
+  if(identical(x$stage,"SCREENING"))
+    x$search_dedup_counts<-web_b2_search_dedup_counts(c$version$root)
   # Final study selection is authoritative for all analysis-facing Web tables.
   # Eligibility history and original full-text review remain visible separately.
   if(!is.null(x$final_study_selection)) {
@@ -2456,6 +2460,18 @@ web_b2_view <- function(con,settings,actor,project_id,version_id) {
   # this workflow intentionally exposes AI recommendations and rationale.
 
  x
+}
+
+# Reads data/processed/search/search_and_deduplication_counts.csv (stage,count)
+# from a version root. Returns NULL when the file is absent or malformed.
+web_b2_search_dedup_counts <- function(root) {
+  f<-file.path(root,"data","processed","search","search_and_deduplication_counts.csv")
+  if(!file.exists(f))return(NULL)
+  d<-tryCatch(utils::read.csv(f,stringsAsFactors=FALSE,check.names=FALSE),error=function(e)NULL)
+  if(!is.data.frame(d) || !all(c("stage","count") %in% names(d)) || !nrow(d))return(NULL)
+  n<-suppressWarnings(as.integer(d$count))
+  if(anyNA(n))return(NULL)
+  list(stage=as.character(d$stage),count=n)
 }
 
 web_b2_invalidate <- function(root,stage) {

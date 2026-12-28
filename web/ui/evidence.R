@@ -24,6 +24,22 @@ web_b2_field_label <- function(k) {
     return(if(startsWith(k,"human_verified_"))paste0("Verified: ",plain[[base]]) else plain[[base]])
   gsub("_"," ",k)
 }
+# Display rows for the search and deduplication counts (stage,count) saved by
+# the combine step. Database rows show the database name; the final row (the
+# records that go on to screening) is emphasised. NULL when nothing to show.
+web_b2_dedup_summary_rows <- function(counts) {
+ if(!is.list(counts) || is.null(counts$stage) || is.null(counts$count))return(NULL)
+ stage<-as.character(unlist(counts$stage));n<-suppressWarnings(as.integer(unlist(counts$count)))
+ if(!length(stage) || length(stage)!=length(n) || anyNA(n))return(NULL)
+ db<-startsWith(stage,"Records identified from ")
+ fixed<-c("Total records before deduplication"="Total found in all databases",
+          "Duplicate records removed"="Duplicates removed",
+          "Records after deduplication"="Records to screen (title/abstract)")
+ step<-ifelse(db,sub("^Records identified from ","",stage),
+              ifelse(stage %in% names(fixed),unname(fixed[stage]),stage))
+ data.frame(step=step,records=formatC(n,format="d",big.mark=","),
+            emphasis=stage=="Records after deduplication",stringsAsFactors=FALSE)
+}
 # Pure display summaries for the selected immutable evidence version.
 # An AI proposal must never be counted as a human reviewer decision.
 web_b2_screening_counts <- function(rows, human_only=FALSE, decision_field="decision") {
@@ -446,7 +462,8 @@ web_b2_ui_stage_steps <- c("Start from the checked database files", "Combine rec
 web_b2_ui_gate_labels <- c(b2_protocol = "Approve screening start", b2_screening = "Approve title/abstract screening",
   b2_inclusion = "Approve final included studies", b2_extraction = "Approve verified data extraction",
   b2_rob = "Approve risk-of-bias assessment")
-web_b2_ui_now <- function(view, version, saved_ops = character(), op_labels = character()) {
+web_b2_ui_now <- function(view, version, saved_ops = character(), op_labels = character(),
+                          human_screening_pending = FALSE) {
   vs <- view$versions
   if (!is.data.frame(vs) || !all(c("id", "version", "evidence_stage") %in% names(vs))) return(NULL)
   row <- vs[vs$id == version, , drop = FALSE]
@@ -478,7 +495,10 @@ web_b2_ui_now <- function(view, version, saved_ops = character(), op_labels = ch
   step <- switch(stage, INPUT = 2L, SCREENING = 3L, FULLTEXT = 4L, INCLUDED = 5L, EXTRACTION = 5L, VERIFIED = 6L, ROB = 6L, READY = 7L, 2L)
   if (identical(stage, "READY")) return(out(7L, "done", "The evidence package is approved. Continue to Analysis."))
   gates <- view$gates[view$gates$version_id == version & view$gates$status == "PENDING" & grepl("^b2_", view$gates$gate_type), , drop = FALSE]
-  if (nrow(gates)) {
+  # The approval covers the human screening decisions, so it is asked for only
+  # after they are imported (the import saves a new version with its own approval).
+  human_pending <- identical(stage, "SCREENING") && isTRUE(human_screening_pending)
+  if (nrow(gates) && !human_pending) {
     g <- unname(web_b2_ui_gate_labels[gates$gate_type[[1L]]]); if (is.na(g)) g <- gates$gate_type[[1L]]
     return(out(step, "approve", c(label = g), "Record your decision in the approval box (Step A)."))
   }
@@ -494,8 +514,9 @@ web_b2_ui_now <- function(view, version, saved_ops = character(), op_labels = ch
     if (identical(st, "FAILED") && !op %in% saved_ops) return(out(step, "retry", "This step did not finish:", c(label = label_of(op)),
       "Start it again in Step B.", operation = op))
   }
+  if (human_pending) return(out(step, "human", "Record your decisions in the Excel file under Human Reviewer 2, then import it. Approval comes after that."))
   done <- unique(c(saved_ops, as.character(jobs$operation[jobs$state == "COMPLETE"])))
-  todo <- setdiff(ops, c(done, "generate_scope_advisory", "prepare_targeted_verification", "discover_pdf_results"))
+  todo <- setdiff(ops, c(done, "recommend_study_design", "generate_scope_advisory", "prepare_targeted_verification", "discover_pdf_results"))
   if (!length(todo)) return(out(step, "review", "Review the results below and record the human decisions for this step."))
   op <- todo[[1L]]
   human_first <- grepl("^finalize_", op) && step %in% c(3L, 4L, 5L, 6L)
@@ -594,10 +615,10 @@ Shiny.addCustomMessageHandler('srmaTargetOutcomeSaveButton', function(x) {
  shiny::div(class="srma-ev-section","Results in this version"),
  shiny::textOutput("evidence_stage"),
  shiny::actionButton("evidence_refresh","Reload this version",class="btn-link"),
+ shiny::uiOutput("evidence_dedup_summary"),
  shiny::tableOutput("evidence_progress"),
  shiny::uiOutput("evidence_screening_summary"),
- shiny::uiOutput("evidence_final_import_summary"),
- shiny::uiOutput("evidence_design_workflow")),
+ shiny::uiOutput("evidence_final_import_summary")),
  shiny::uiOutput("evidence_selective_excel_ui"),
  shiny::uiOutput("evidence_rob_bulk_ui"),
  shiny::p("Approve each stage here before moving on. AI suggestions are not approvals."),
@@ -777,7 +798,10 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
  shiny::observe({
   view<-job_view();shiny::req(view,input$version)
   h<-saved_history()
-  now<-web_b2_ui_now(view,input$version,as.character(h$operation),labels)
+  x<-packet()
+  now<-web_b2_ui_now(view,input$version,as.character(h$operation),labels,
+    human_screening_pending=!is.null(x)&&identical(x$stage,"SCREENING")&&
+      length(x$tables$AI_Screening)>0L&&is.null(x$screening_excel_review))
   if(!identical(now,shiny::isolate(evidence_now())))evidence_now(now)
  })
  output$evidence_is_evidence_version<-shiny::reactive({
@@ -1103,6 +1127,18 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
  shiny::observeEvent(input$evidence_start,{v<-safe(request("evidence_start",list(project_id=input$project,version_id=input$version)));if(!is.null(v)){saved(v,auto_load=TRUE,return_kind="OPEN");notice("Screening started in a new version, which is now open. Next: approve the screening start in Step A.")}})
  output$evidence_stage<-shiny::renderText({x<-packet();if(is.null(x))return("This version has not opened yet. Click Reload this version.");stages<-c(INPUT="Research setup",SCREENING="Title and abstract screening",FULLTEXT="Full-text eligibility",INCLUDED="Included studies",EXTRACTION="Data extraction and human verification",VERIFIED="Verified research data",ROB="Risk-of-bias review",READY="Approved evidence package");stage<-as.character(x$stage %||b2% "");friendly<-unname(stages[stage]);if(length(friendly)!=1L||is.na(friendly))friendly<-"Current research step";paste("Current step:",friendly,"— review evidence, save decisions, then continue.")})
  output$evidence_progress<-shiny::renderTable({x<-packet();shiny::req(x);do.call(rbind,lapply(names(x$tables),function(t){rows<-x$tables[[t]];data.frame(Section=unname(names_table[t]) %||b2% t,Rows=length(rows),Human_entries=sum(vapply(rows,function(a)!is.null(a$.actor) && !identical(a$.actor,"AI_AGENT_REVIEWER_1"),logical(1))),Verified=sum(vapply(rows,function(a)identical(a$verification_status,"Verified"),logical(1))))}))})
+ output$evidence_dedup_summary<-shiny::renderUI({
+  x<-packet()
+  d<-web_b2_dedup_summary_rows(x$search_dedup_counts)
+  if(is.null(d))return(NULL)
+  shiny::div(style="margin:8px 0 14px;",
+   shiny::tags$strong("Records found and duplicates removed"),
+   shiny::tags$table(class="table table-condensed",style="width:auto;margin-top:4px;",
+    shiny::tags$thead(shiny::tags$tr(shiny::tags$th("Step"),shiny::tags$th(style="text-align:right;","Records"))),
+    shiny::tags$tbody(lapply(seq_len(nrow(d)),function(i)shiny::tags$tr(
+     style=if(d$emphasis[i])"font-weight:700;" else NULL,
+     shiny::tags$td(d$step[i]),shiny::tags$td(style="text-align:right;",d$records[i]))))))
+ })
  output$evidence_screening_summary<-shiny::renderUI({
   x<-packet()
   if(is.null(x) || is.null(x$tables$AI_Screening))return(NULL)
@@ -1165,28 +1201,6 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
                  "Saved rows and import audit totals do not agree, or some decisions remain pending. Review before finalization.")
   )
  })
- output$evidence_design_workflow<-shiny::renderUI({
-  x<-packet()
-  if(is.null(x)||!identical(x$stage,"SCREENING")||!length(x$tables$AI_Screening))return(NULL)
-  z<-web_b2_selective_review_targets(x)
-  summary<-design_summary()
-  ready<-!is.null(summary)&&identical(as.integer(summary$total),as.integer(z$count$include))
-  count_note<-if(ready)shiny::p(style="font-weight:600;",
-    paste0("Classifications: COMPARATIVE ",summary$counts[["COMPARATIVE"]],
-      " | NON_COMPARATIVE ",summary$counts[["NON_COMPARATIVE"]],
-      " | UNCLEAR ",summary$counts[["UNCLEAR"]],
-      " (total ",summary$total,").")) else NULL
-  shiny::div(style="border-top:1px solid #e2e8f0;margin-top:12px;padding-top:12px;",
-    shiny::strong("Step 2 — AI Include study-design classification (required for policy ②/④)"),
-    shiny::p(if(ready)
-      paste0("COMPLETED & SAVED — Validated classification for ",summary$total,
-        " AI Include records in Evidence Version ",substr(input$version %||b2% "",1,10),
-        ". Proceed to Step 3. Do not rerun or re-save the AI classification.")
-      else paste0("For comparator-dependent policy ②/④, classify only the ",z$count$include,
-        " AI Include records using the operation below, then save the completed result as a new Evidence Version. The ",z$count$uncertain," AI Unclear and ",z$count$exclude," AI Exclude records are not reprocessed.")),
-    count_note
-  )
- })
  output$evidence_selective_excel_ui<-shiny::renderUI({
   x<-packet()
   if(is.null(x)||!identical(x$stage,"SCREENING")||!length(x$tables$AI_Screening))return(NULL)
@@ -1216,40 +1230,53 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     d<-web_b2_study_design_validate(x,required=TRUE)
     length(d$ids)==z$count$include && z$count$include>0L
   },error=function(e)FALSE)
-  policy_choices<-c("① Pass — no additional exclusions"="PASS",
-    "② Exclude clearly non-comparative / single-arm studies"="SINGLE_ARM",
-    "③ Exclude AI Unclear records"="AI_UNCLEAR",
-    "④ Exclude both non-comparative and AI Unclear"="BOTH")
+  # Every choice is described in words; one that is not offered yet is
+  # explained below the list instead of being referred to by a number.
+  policy_choices<-c("No extra exclusion (default)"="PASS",
+    "Exclude studies without a comparison group"="SINGLE_ARM",
+    "Exclude records the AI marked Unclear"="AI_UNCLEAR",
+    "Exclude both of these groups"="BOTH")
   if(!design_ready)policy_choices<-policy_choices[policy_choices %in% c("PASS","AI_UNCLEAR")]
+  n<-function(v)format(v,big.mark=",",trim=TRUE)
+  design_note<-if(design_ready){
+    d<-design_summary()
+    shiny::p(paste0("Study designs of the AI Include records (AI suggestion): ",
+      n(d$counts[["COMPARATIVE"]])," with a comparison group, ",
+      n(d$counts[["NON_COMPARATIVE"]])," without, ",n(d$counts[["UNCLEAR"]])," unclear."))
+  } else if(z$count$include>0L)shiny::tagList(
+    shiny::p("\"Exclude studies without a comparison group\" is not in the list yet, because the AI has not sorted the included studies by design."),
+    shiny::p("Only if your protocol requires a comparison group: run \"Classify included studies by design (AI)\" in Step B above (AI cost). The choice then appears here."))
   shiny::div(style="border:1px solid #cbd5e1;border-radius:8px;padding:14px;margin:12px 0;background:#f8fafc;",
-    shiny::strong("Step 3 — Optional protocol-specific comparative triage"),
-    shiny::p(if(design_ready)
-      "AI Include study-design classification is saved and validated. Options ②/④ are now available."
-      else "Options ②/④ are locked. First complete Step 2 and save the AI Include classification as a new Evidence Version; then load that version."),
-    shiny::selectInput("evidence_comparative_option","Researcher-selected exclusion policy (default: Pass)",
-      choices=policy_choices,selected=as.character(x$screening_excel_review$comparative_option %||b2% "PASS")),
-    shiny::p("Choose ②/④ only if this review requires an analyzable comparator. AI Unclear (③/④) is not proof of ineligibility and requires a separate explicit protocol justification."),
-    shiny::p("AI Unclear is NOT reclassified. Bulk exclusions are researcher-selected policy decisions, not individually verified study reasons."),
-    shiny::textAreaInput("evidence_comparative_rationale", "Researcher justification for bulk exclusions (15+ characters)",
-      value=as.character(x$screening_excel_review$comparative_rationale %||b2% ""),rows=2,placeholder="Why these exclusions comply with this review's protocol"),
-    shiny::checkboxInput("evidence_comparative_confirm",
-      "I approve the selected bulk exclusions and accept the risk of omitting eligible studies",FALSE),
-    shiny::uiOutput("evidence_comparative_preview"),
-    shiny::tags$hr(),
-    shiny::strong("Human Reviewer 2 — final decision Excel (one-time submission)"),
-    shiny::p(paste0("Total AI screened: ",z$count$total," | Baseline Human Excel before option: ",
-      z$count$include," AI Include + ",z$count$uncertain," AI Unclear = ",length(z$review_ids),
-      " required rows. AI Exclude: ",z$count$exclude," (not in Human_Review; optional: the AI_Excluded sheet lists them, and writing Include brings a wrongly excluded record back).")),
-    shiny::p("Fill yellow cells: G final Include/Exclude, H reason for Exclude. Keep the Screening IDs and template columns; titles/abstracts may be corrected. An earlier Toolkit template is accepted when its study IDs match this review and the current required rows are complete."),
+    shiny::strong("Human Reviewer 2 — your final decisions in Excel"),
+    shiny::p(paste0("The AI screened ",n(z$count$total)," records. You decide on ",n(length(z$review_ids)),
+      ": ",n(z$count$include)," the AI marked Include and ",n(z$count$uncertain)," it marked Unclear.")),
+    shiny::tags$details(open=if(design_ready)"open" else NULL,
+      style="margin:10px 0 14px;border:1px solid #dbe3ec;border-radius:8px;padding:10px 12px;background:#fff;",
+      shiny::tags$summary(style="cursor:pointer;","Optional: exclude more records in bulk before your review (leave closed unless your protocol needs it)"),
+      shiny::p(style="margin-top:8px;","Nothing extra is excluded unless you choose it here. Choose before you download the Excel file."),
+      shiny::selectInput("evidence_comparative_option","Extra bulk exclusion",
+        choices=policy_choices,selected="PASS",width="100%"),
+      design_note,
+      shiny::conditionalPanel("input.evidence_comparative_option && input.evidence_comparative_option != 'PASS'",
+        shiny::p("These records are excluded by your rule, without reading each one. Unclear does not mean ineligible: excluding Unclear records needs its own reason in the protocol."),
+        shiny::textAreaInput("evidence_comparative_rationale","Why does your protocol allow this? (15+ characters)",
+          rows=2,placeholder="Why these exclusions comply with this review's protocol"),
+        shiny::checkboxInput("evidence_comparative_confirm",
+          "I approve the selected bulk exclusions and accept the risk of omitting eligible studies",FALSE),
+        shiny::uiOutput("evidence_comparative_preview"))),
+    shiny::p(shiny::strong("1. Download the Excel file.")),
     shiny::downloadButton("evidence_selective_excel_download","Download Human Review Excel"),
+    shiny::p(style="margin-top:14px;",shiny::strong("2. Fill in the yellow cells for every record.")),
+    shiny::tags$ul(
+      shiny::tags$li("Column G: Include or Exclude."),
+      shiny::tags$li("Column H: the reason, only when you wrote Exclude."),
+      shiny::tags$li("Keep the Screening IDs and the columns as they are. Titles and abstracts may be corrected."),
+      shiny::tags$li(paste0("Optional: the AI_Excluded sheet lists the ",n(z$count$exclude),
+        " records the AI excluded. Write Include next to any that was excluded by mistake."))),
+    shiny::p(shiny::strong("3. Upload the completed file and import it (one time only).")),
     shiny::fileInput("evidence_selective_excel_file","Upload completed Human Review XLSX",accept=".xlsx"),
     shiny::actionButton("evidence_selective_excel_import","Import final Human decisions",class="btn-primary"),
-    if(!is.null(x$screening_excel_review))shiny::p(
-      paste0("Imported Human decisions: ",x$screening_excel_review$target_count,
-        "; AI-only Exclude: ",x$screening_excel_review$ai_only_exclude_count,
-        "; comparative option: ",x$screening_excel_review$comparative_option %||b2% "PASS",
-        "; additional option excludes: ",x$screening_excel_review$policy_auto_exclude_count %||b2% 0,
-        ". Approve screening before finalizing."))
+    shiny::p(style="margin-top:8px;color:#52667a;","An earlier Toolkit template is accepted when its study IDs match this review and the current required rows are complete.")
   )
  })
  output$evidence_comparative_preview<-shiny::renderUI({
@@ -1261,16 +1288,11 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     error=function(e)e)
   if(inherits(p,"error"))return(shiny::p(conditionMessage(p),style="color:#b91c1c;"))
   shiny::div(style="padding:9px;background:#f1f5f9;border-radius:6px;",
-    shiny::strong(paste0("Preview: ",p$counts[["human_review"]]," Human Review rows; ",
-      p$counts[["policy_auto_exclude"]]," additional policy exclusions; ",
-      p$counts[["ai_exclude"]]," original AI Exclude")),
-    shiny::p(paste0("Policy single-arm exclusions: ",p$counts[["policy_single_arm"]],
-      "; policy AI Unclear exclusions: ",p$counts[["policy_ai_unclear"]],
-      ". Non-comparative classifications among AI Include only: ",p$classified_single_arm,
-      ". Supplementary AI Include rows classified: ",p$design_classified,
-      ". Previous Human judgments protected: ",p$protected_human,".")),
-    shiny::p("The researcher authorizes protocol-dependent exclusions. AI design labels are recommendations, not verified human judgments. The workbook includes a separate Design_Triage audit sheet."),
-    shiny::p("All original screening IDs remain in the final audit."))
+    shiny::strong(paste0("With this choice: ",p$counts[["human_review"]]," records to review in Excel; ",
+      p$counts[["policy_auto_exclude"]]," extra records excluded in bulk.")),
+    shiny::p(paste0("Without a comparison group: ",p$counts[["policy_single_arm"]],
+      "; marked Unclear by the AI: ",p$counts[["policy_ai_unclear"]],".")),
+    shiny::p("Every record stays in the final audit, and the Excel file lists the bulk exclusions in its Design_Triage sheet."))
  })
  output$evidence_selective_excel_download<-shiny::downloadHandler(
   filename=function()paste0("SRMA_Human_Review_",input$version,".xlsx"),
@@ -2141,7 +2163,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     return(shiny::div(style="border-left:4px solid #15803d;background:#f0fdf4;padding:9px 12px;margin:8px 0 12px;border-radius:6px;",
       shiny::strong("Completed & Saved — ",d$total," / ",d$total," classified"),
       shiny::p(paste0("Evidence Version ",substr(input$version %||b2% "",1,10),label,
-        ". Continue to Step 3; no further AI call is needed."))))
+        ". No further AI call is needed. The extra bulk exclusion is now available under Human Reviewer 2 below."))))
   }
   j<-latest_evidence_job()
   if(is.null(j))return(shiny::div(
@@ -2216,7 +2238,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
   h<-saved_history()
   op<-input$evidence_operation %||b2% ""
   if(identical(op,"recommend_study_design")&&!is.null(d))
-    set_run_button(TRUE,"Completed & Saved — Step 3 next")
+    set_run_button(TRUE,"Completed & Saved")
   else if(is.null(j))set_run_button(FALSE,"Start")
   else {
     state<-as.character(j$state[[1L]])
@@ -2758,8 +2780,8 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
   shiny::req(input$project,input$version,input$evidence_operation)
   if(identical(input$evidence_operation,"recommend_study_design")&&
      !is.null(design_summary())) {
-    set_run_button(TRUE,"Completed & Saved — Step 3 next")
-    notice("AI Include classification is already saved in this Evidence Version. Proceed to Step 3; no new AI processing was started.")
+    set_run_button(TRUE,"Completed & Saved")
+    notice("AI Include classification is already saved in this Evidence Version. Continue with Human Reviewer 2 below; no new AI processing was started.")
     return()
   }
   id<-safe(request("submit",list(project_id=input$project,version_id=input$version,operation=input$evidence_operation)))

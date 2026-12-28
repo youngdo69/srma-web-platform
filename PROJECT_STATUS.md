@@ -87,12 +87,35 @@ activated the page had no way to change the search concepts.
   end; "Prepare records for screening" is now "Combine records and remove
   duplicates (no AI cost)", AI screening is marked "(AI cost)". Full suite
   139/139.
+- Merged as PR #31. Real review: screening started (v10), combine and remove
+  duplicates gave 14,640 → 9,006 removed → 5,634 to screen (v11); AI
+  Reviewer 1 screening running (about USD 0.00024 a record).
+- Then: the screening version shows "Records found and duplicates removed"
+  (records per database, total, duplicates removed, records to screen) from
+  the saved search_and_deduplication_counts.csv (web_b2_search_dedup_counts,
+  web_b2_dedup_summary_rows); before, these numbers were only in files.
+  R/17's text report listed only PubMed/Embase/CENTRAL; it now lists every
+  enabled database from the same counts as the CSV (engine manifest hash
+  updated; no change to records or counts).
+- AI title/abstract screening sends 6 requests at a time (was 4; 6 is the
+  built-in maximum) in config/agent_screening.yml, for new projects (each
+  project keeps the policy copied at creation). PM decision 2026-12-28 after
+  comparing models: keep GPT-6 Luna (Astra is slower per token and costs
+  about 60-80 times more for this task).
+- Human screening decisions in plain words (PM feedback on the numbered
+  policies): the choices no longer carry circled numbers that the text referred
+  to while the list hid two of them. "Step 2" and "Step 3" are one closed
+  optional section (extra bulk exclusion); the Excel steps are listed 1-2-3.
+  The guide names the human decisions before the approval, and no longer names
+  the paid study-design step as the next step. Policy codes, the workbook and
+  the import checks are unchanged.
 
-**Next.** Real review: start screening on v9, approve the start, combine and
-remove duplicates; estimate the AI screening cost before running it.
+**Next.** Real review: when AI Reviewer 1 finishes, Human Reviewer 2
+title/abstract decisions.
 
-**Earlier next.** Real review: upload Embase/CENTRAL/WoS/Scopus RIS, then Check
-database inputs.
+**Earlier next.** Real review: start screening on v9, approve the start, combine and
+remove duplicates; estimate the AI screening cost before running it. Before
+that: upload Embase/CENTRAL/WoS/Scopus RIS, then Check database inputs.
 
 # KM — Hazard ratio rebuilt from Kaplan–Meier curves — 2026-12-25
 
