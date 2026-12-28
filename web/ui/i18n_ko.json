@@ -1,6 +1,10 @@
 {
 "exact": {
 "Combine records and remove duplicates (no AI cost)": "문헌 합치기·중복 제거 (AI 비용 없음)",
+"Records found and duplicates removed": "검색된 문헌 수와 중복 제거 결과",
+"Total found in all databases": "전체 데이터베이스 합계",
+"Duplicates removed": "중복으로 제거",
+"Records to screen (title/abstract)": "제목/초록 선별 대상",
 "AI title/abstract screening (AI cost)": "AI 제목/초록 선별 (AI 비용 발생)",
 "Start from the checked database files": "점검을 통과한 데이터베이스 파일로 시작",
 "Combine records and remove duplicates": "문헌 합치기·중복 제거",

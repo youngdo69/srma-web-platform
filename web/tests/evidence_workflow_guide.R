@@ -102,3 +102,20 @@ shiny::testServer(function(input, output, session) {
   stopifnot(grepl("evidence_open_child", output$evidence_start_ui$html, fixed = TRUE), !grepl("id=\"evidence_start\"", output$evidence_start_ui$html, fixed = TRUE))
 })
 cat("PASS: the page offers Start once, opens the screening version by itself and ends with the same next step\n")
+
+# Search and deduplication counts: read from the version root and shown as a
+# table, database rows by name and the records to screen emphasised.
+root <- tempfile("dedup-counts-"); dir.create(file.path(root, "data/processed/search"), recursive = TRUE)
+stopifnot(is.null(web_b2_search_dedup_counts(root)), is.null(web_b2_dedup_summary_rows(NULL)))
+write.csv(data.frame(stage = c("Records identified from PubMed", "Records identified from Scopus",
+  "Total records before deduplication", "Duplicate records removed", "Records after deduplication"),
+  count = c(3151L, 3796L, 6947L, 2000L, 4947L)), file.path(root, "data/processed/search/search_and_deduplication_counts.csv"), row.names = FALSE)
+counts <- web_b2_search_dedup_counts(root)
+d <- web_b2_dedup_summary_rows(counts)
+stopifnot(identical(d$step, c("PubMed", "Scopus", "Total found in all databases", "Duplicates removed", "Records to screen (title/abstract)")),
+  identical(d$records, c("3,151", "3,796", "6,947", "2,000", "4,947")), identical(d$emphasis, c(FALSE, FALSE, FALSE, FALSE, TRUE)))
+# After a JSON round trip (as the packet reaches the page) the rows are the same.
+stopifnot(identical(web_b2_dedup_summary_rows(jsonlite::fromJSON(jsonlite::toJSON(counts), simplifyVector = FALSE)), d))
+writeLines("stage,count\nRecords after deduplication,not a number", file.path(root, "data/processed/search/search_and_deduplication_counts.csv"))
+stopifnot(is.null(web_b2_search_dedup_counts(root)))
+cat("PASS: search and deduplication counts are shown as a table on the screening version\n")

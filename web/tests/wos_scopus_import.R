@@ -40,7 +40,12 @@ stopifnot(identical(as.numeric(get("Records identified from Web of Science")), 3
   identical(as.numeric(get("Duplicate records removed")), 2),
   identical(as.numeric(get("Records after deduplication")), 4),
   !any(grepl("PubMed|Embase|CENTRAL", counts$stage)))
-dedup <- readr::read_csv(paths$deduplicated_records_csv, show_col_types = FALSE)
+# The text report lists exactly the searched databases, like the counts CSV.
+report <- readLines(paths$import_merge_deduplication_report)
+stopifnot("Web of Science: 3" %in% report, "Scopus: 3" %in% report,
+  "Total before deduplication: 6" %in% report, "Records after deduplication: 4" %in% report,
+  !any(grepl("^(PubMed|Embase|CENTRAL): ", report)))
+dedup <-readr::read_csv(paths$deduplicated_records_csv, show_col_types = FALSE)
 stopifnot(nrow(dedup) == 4L, sum(dedup$duplicate_group_size) == 6L,
   identical(sort(dedup$source_databases), sort(c("Web of Science; Scopus", "Web of Science; Scopus", "Web of Science", "Scopus"))))
 merged <- readr::read_csv(paths$merged_records_csv, show_col_types = FALSE)

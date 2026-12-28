@@ -31,7 +31,7 @@ agent_screening:
     # Each record remains an independent LLM request with its own response ID,
     # validation, retry history, and checkpoint entry.
     parallel_enabled: true
-    parallel_workers: 4
+    parallel_workers: 6
     parallel_max_workers: 6
 
   # OpenAI official GPT-6 Luna Standard pricing, USD per 1M text tokens.

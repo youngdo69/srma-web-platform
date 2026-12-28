@@ -1492,17 +1492,20 @@ report_lines <- c(
   "",
   "DATABASE COUNTS",
   "--------------------------------------------------",
+  # One line per enabled database (no hard-coded subset), matching the
+  # counts CSV so the text report never omits a searched source.
   paste0(
-    "PubMed: ",
-    pubmed_count
-  ),
-  paste0(
-    "Embase: ",
-    embase_count
-  ),
-  paste0(
-    "CENTRAL: ",
-    central_count
+    sub(
+      "^Records identified from ",
+      "",
+      database_counts$stage[
+        startsWith(database_counts$stage, "Records identified from ")
+      ]
+    ),
+    ": ",
+    database_counts$count[
+      startsWith(database_counts$stage, "Records identified from ")
+    ]
   ),
   paste0(
     "Total before deduplication: ",

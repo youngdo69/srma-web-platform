@@ -24,6 +24,22 @@ web_b2_field_label <- function(k) {
     return(if(startsWith(k,"human_verified_"))paste0("Verified: ",plain[[base]]) else plain[[base]])
   gsub("_"," ",k)
 }
+# Display rows for the search and deduplication counts (stage,count) saved by
+# the combine step. Database rows show the database name; the final row (the
+# records that go on to screening) is emphasised. NULL when nothing to show.
+web_b2_dedup_summary_rows <- function(counts) {
+ if(!is.list(counts) || is.null(counts$stage) || is.null(counts$count))return(NULL)
+ stage<-as.character(unlist(counts$stage));n<-suppressWarnings(as.integer(unlist(counts$count)))
+ if(!length(stage) || length(stage)!=length(n) || anyNA(n))return(NULL)
+ db<-startsWith(stage,"Records identified from ")
+ fixed<-c("Total records before deduplication"="Total found in all databases",
+          "Duplicate records removed"="Duplicates removed",
+          "Records after deduplication"="Records to screen (title/abstract)")
+ step<-ifelse(db,sub("^Records identified from ","",stage),
+              ifelse(stage %in% names(fixed),unname(fixed[stage]),stage))
+ data.frame(step=step,records=formatC(n,format="d",big.mark=","),
+            emphasis=stage=="Records after deduplication",stringsAsFactors=FALSE)
+}
 # Pure display summaries for the selected immutable evidence version.
 # An AI proposal must never be counted as a human reviewer decision.
 web_b2_screening_counts <- function(rows, human_only=FALSE, decision_field="decision") {
@@ -594,6 +610,7 @@ Shiny.addCustomMessageHandler('srmaTargetOutcomeSaveButton', function(x) {
  shiny::div(class="srma-ev-section","Results in this version"),
  shiny::textOutput("evidence_stage"),
  shiny::actionButton("evidence_refresh","Reload this version",class="btn-link"),
+ shiny::uiOutput("evidence_dedup_summary"),
  shiny::tableOutput("evidence_progress"),
  shiny::uiOutput("evidence_screening_summary"),
  shiny::uiOutput("evidence_final_import_summary"),
@@ -1103,6 +1120,18 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
  shiny::observeEvent(input$evidence_start,{v<-safe(request("evidence_start",list(project_id=input$project,version_id=input$version)));if(!is.null(v)){saved(v,auto_load=TRUE,return_kind="OPEN");notice("Screening started in a new version, which is now open. Next: approve the screening start in Step A.")}})
  output$evidence_stage<-shiny::renderText({x<-packet();if(is.null(x))return("This version has not opened yet. Click Reload this version.");stages<-c(INPUT="Research setup",SCREENING="Title and abstract screening",FULLTEXT="Full-text eligibility",INCLUDED="Included studies",EXTRACTION="Data extraction and human verification",VERIFIED="Verified research data",ROB="Risk-of-bias review",READY="Approved evidence package");stage<-as.character(x$stage %||b2% "");friendly<-unname(stages[stage]);if(length(friendly)!=1L||is.na(friendly))friendly<-"Current research step";paste("Current step:",friendly,"— review evidence, save decisions, then continue.")})
  output$evidence_progress<-shiny::renderTable({x<-packet();shiny::req(x);do.call(rbind,lapply(names(x$tables),function(t){rows<-x$tables[[t]];data.frame(Section=unname(names_table[t]) %||b2% t,Rows=length(rows),Human_entries=sum(vapply(rows,function(a)!is.null(a$.actor) && !identical(a$.actor,"AI_AGENT_REVIEWER_1"),logical(1))),Verified=sum(vapply(rows,function(a)identical(a$verification_status,"Verified"),logical(1))))}))})
+ output$evidence_dedup_summary<-shiny::renderUI({
+  x<-packet()
+  d<-web_b2_dedup_summary_rows(x$search_dedup_counts)
+  if(is.null(d))return(NULL)
+  shiny::div(style="margin:8px 0 14px;",
+   shiny::tags$strong("Records found and duplicates removed"),
+   shiny::tags$table(class="table table-condensed",style="width:auto;margin-top:4px;",
+    shiny::tags$thead(shiny::tags$tr(shiny::tags$th("Step"),shiny::tags$th(style="text-align:right;","Records"))),
+    shiny::tags$tbody(lapply(seq_len(nrow(d)),function(i)shiny::tags$tr(
+     style=if(d$emphasis[i])"font-weight:700;" else NULL,
+     shiny::tags$td(d$step[i]),shiny::tags$td(style="text-align:right;",d$records[i]))))))
+ })
  output$evidence_screening_summary<-shiny::renderUI({
   x<-packet()
   if(is.null(x) || is.null(x$tables$AI_Screening))return(NULL)
