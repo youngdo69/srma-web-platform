@@ -102,6 +102,13 @@ activated the page had no way to change the search concepts.
   project keeps the policy copied at creation). PM decision 2026-12-28 after
   comparing models: keep GPT-6 Luna (Astra is slower per token and costs
   about 60-80 times more for this task).
+- Human screening decisions in plain words (PM feedback on the numbered
+  policies): the choices no longer carry circled numbers that the text referred
+  to while the list hid two of them. "Step 2" and "Step 3" are one closed
+  optional section (extra bulk exclusion); the Excel steps are listed 1-2-3.
+  The guide names the human decisions before the approval, and no longer names
+  the paid study-design step as the next step. Policy codes, the workbook and
+  the import checks are unchanged.
 
 **Next.** Real review: when AI Reviewer 1 finishes, Human Reviewer 2
 title/abstract decisions.
