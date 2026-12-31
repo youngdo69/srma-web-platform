@@ -129,6 +129,29 @@ stopifnot(x$kind == "human", x$step == 3L, grepl("Human Reviewer 2", x$text), !g
 stopifnot(nowh(pend, FALSE)$kind == "approve", identical(nowh(gates(), FALSE)$operation, "finalize_screening"))
 stopifnot(nowh(pend, TRUE, jobs(list(v = "sc", op = "recommend_study_design", state = "RUNNING")))$kind == "running")
 
+# Full-text review: PDFs, then decisions, then one approval, then finalize.
+v5 <- versions(list(id = "ft", version = 16, stage = "FULLTEXT", parent = "sc"))
+rep1 <- function(id, ...) utils::modifyList(list(.row_id = id, screening_id = id, retrieval_status = "Missing", author_final_decision = "", study_id = ""), list(...))
+ft <- function(...) list(stage = "FULLTEXT", tables = list(Author_Final_Review = list(...)))
+decided <- rep1("A", retrieval_status = "Available", .pdf_sha256 = "x", .actor = "u", author_final_decision = "Include", study_id = "Doe 2024")
+absent <- rep1("B", retrieval_status = "Not retrieved", .actor = "u")
+stopifnot(web_b2_ui_fulltext_pending(ft(decided, rep1("B"))) == "find",
+  web_b2_ui_fulltext_pending(c(ft(decided, rep1("B")), list(free_pdf_search = list(added = 0L)))) == "pdf",
+  web_b2_ui_fulltext_pending(ft(rep1("A", retrieval_status = "Available", .pdf_sha256 = "x"), absent)) == "decision",
+  web_b2_ui_fulltext_pending(ft(utils::modifyList(decided, list(study_id = "")))) == "decision",
+  web_b2_ui_fulltext_pending(ft(decided, absent)) == "",
+  web_b2_ui_fulltext_pending(list(stage = "SCREENING", tables = list())) == "")
+pend5 <- gates(list(v = "ft", type = "b2_inclusion"))
+nowf <- function(p, g = pend5, j = jobs()) web_b2_ui_now(list(versions = v5, jobs = j, gates = g), "ft", character(), labels, fulltext_pending = p)
+stopifnot(nowf("pdf")$kind == "human", grepl("^Upload the PDFs", nowf("pdf")$text), nowf("pdf")$step == 4L,
+  nowf("decision")$kind == "human", grepl("Study ID", nowf("decision")$text),
+  nowf("")$kind == "approve", nowf("", gates())$operation == "finalize_included_studies",
+  nowf("decision", j = jobs(list(v = "ft", op = "recommend_eligibility", state = "RUNNING")))$kind == "running")
+ko <- jsonlite::fromJSON("web/ui/i18n_ko.json", simplifyVector = FALSE)$exact
+stopifnot(nowf("find")$kind == "human", grepl("Find free PDFs", nowf("find")$text))
+stopifnot(all(c(nowf("find")$text, nowf("pdf")$text, nowf("decision")$text) %in% names(ko)))
+cat("PASS: full-text guide asks for free PDFs, uploads, then decisions, then one approval\n")
+
 # The human decision box: plain words, no numbered policy codes.
 rows <- function(d, actor) lapply(seq_along(d), function(i) c(list(screening_id = LETTERS[i], decision = d[i],
   title = paste("Title", i), abstract = "Abstract", .response_id = paste0("r", i)), if (actor) list(.actor = "AI_AGENT_REVIEWER_1")))

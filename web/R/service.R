@@ -26,14 +26,15 @@ web_approved_dev_overlay <- function(settings, manifest_file, manifest) {
     "web/ui/narrative_batch_review.R", "web/R/narrative_pdf_numbers.R",
     "web/R/manuscript.R", "web/R/manuscript_render.R", "web/R/manuscript_revision.R", "web/R/statistical_methods.R",
     "web/ui/manuscript.R", "web/adapter/manuscript.R")
-  allowed <- c(baseline_allowed, "web/R/adapter.R", "web/adapter/pdf_results.R",
+  allowed <- c(baseline_allowed, "web/R/adapter.R", "web/adapter/pdf_results.R", "web/adapter/free_pdfs.R",
     analysis_allowed)
   files <- overlay$files
   web_assert(is.list(files) && !is.null(names(files)) &&
     identical(sort(names(files)), sort(allowed)) &&
     all(baseline_allowed %in% names(manifest)) &&
     !("web/R/adapter.R" %in% names(manifest)) &&
-    !("web/adapter/pdf_results.R" %in% names(manifest)),
+    !("web/adapter/pdf_results.R" %in% names(manifest)) &&
+    !("web/adapter/free_pdfs.R" %in% names(manifest)),
     "The Web overlay has unapproved or missing source entries.", "SYSTEM_FAILED")
   for (p in allowed) {
     sha <- files[[p]]
