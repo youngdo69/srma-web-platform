@@ -198,7 +198,7 @@ web_b2_ui_review_heading <- function(stage) {
     SCREENING=list(title="Review single records",
       hint="Screening decisions are made in the selective Human Review Excel above; this section only shows single records."),
     FULLTEXT=list(title="Full-text review: upload PDFs and record decisions",
-      hint="Choose a report, upload its PDF, then record Include or Exclude with the Study ID. Reports you could not get can be recorded in one step at the end of this section."),
+      hint="Choose a report, upload its PDF, then record Include or Exclude with the Study ID. Reports you could not get can be recorded in one step below the PDF list."),
     EXTRACTION=list(title="Step 5 — Human Numeric Verification (required for quantitative analysis)",
       hint="Open this section only when verifying source numbers or correcting an extraction. Pooled analyses still require independent human verification of the numbers."),
     ROB=list(title="Risk of bias: check or change single judgements",
@@ -462,8 +462,73 @@ web_b2_ui_stage_steps <- c("Start from the checked database files", "Combine rec
 web_b2_ui_gate_labels <- c(b2_protocol = "Approve screening start", b2_screening = "Approve title/abstract screening",
   b2_inclusion = "Approve final included studies", b2_extraction = "Approve verified data extraction",
   b2_rob = "Approve risk-of-bias assessment")
+# What full-text review still needs from the reviewer: "find" or "pdf" (a
+# report has no PDF and no decision; before or after the free PDF search), "decision" (a report lacks Include/Exclude or its Study
+# ID, the same rule as finalization), or "" when every report is settled.
+web_b2_ui_fulltext_pending <- function(x) {
+  rows <- x$tables$Author_Final_Review
+  if (!identical(x$stage, "FULLTEXT") || !length(rows)) return("")
+  if (length(web_b2_not_retrieved_candidates(x))) return(if (is.null(x$free_pdf_search)) "find" else "pdf")
+  val <- function(a, k) trimws(as.character(a[[k]] %||b2% ""))
+  open <- vapply(rows, function(a) !identical(val(a, "retrieval_status"), "Not retrieved") &&
+    (is.null(a$.actor) || !nzchar(val(a, "author_final_decision")) || !nzchar(val(a, "study_id"))), logical(1))
+  if (any(open)) "decision" else ""
+}
+web_b2_ui_report_name <- function(a) {
+  one <- function(k) trimws(as.character(a[[k]] %||b2% ""))
+  first <- sub("[, ]+[^ ,]+$", "", trimws(sub(";.*$", "", one("authors"))))
+  paste0(one("screening_id"), if (nzchar(first)) paste0(" · ", first), if (nzchar(one("year"))) paste0(" ", one("year")))
+}
+# PDF list of the full-text stage: what was added by the free PDF search (to
+# check) and what the researcher still has to upload, each with a link.
+web_b2_ui_pdf_list <- function(x, running = FALSE) {
+  rows <- x$tables$Author_Final_Review
+  if (is.null(x) || !identical(x$stage, "FULLTEXT") || !length(rows)) return(NULL)
+  has <- vapply(rows, function(a) !is.null(a$.pdf_sha256), logical(1))
+  open <- vapply(rows, function(a) as.character(a$.row_id), "") %in% web_b2_not_retrieved_candidates(x)
+  auto <- has & vapply(rows, function(a) is.list(a$.pdf_origin), logical(1))
+  found <- x$free_pdf_search$results
+  link <- function(url, text) if (grepl("^https://[^[:space:]\"<>]+$", url))
+    shiny::tags$a(href = url, target = "_blank", rel = "noopener noreferrer", text)
+  pick <- function(a, text) shiny::tags$button(type = "button", class = "btn btn-default btn-sm", disabled = if (running) NA,
+    onclick = sprintf("Shiny.setInputValue('evidence_pdf_pick','%s',{priority:'event'})", gsub("[^A-Za-z0-9_-]", "", as.character(a$.row_id))), text)
+  item <- function(a, note, links, button) shiny::tags$tr(style = "border-top:1px solid #e2e8f0;",
+    shiny::tags$td(style = "padding:7px 10px 7px 0;", shiny::strong(web_b2_ui_report_name(a)),
+      shiny::div(style = "color:#475569;font-size:.92em;", as.character(a$title %||b2% ""))),
+    shiny::tags$td(style = "padding:7px 10px;", shiny::div(note), links),
+    shiny::tags$td(style = "padding:7px 0;white-space:nowrap;", button))
+  table <- function(items) shiny::tags$table(style = "width:100%;border-collapse:collapse;margin:4px 0 14px;", shiny::tags$tbody(items))
+  why <- c(BLOCKED = "Free to read, but the site does not allow automatic download. Open the link, save the PDF and upload it.",
+    MISMATCH = "A file was found, but its title did not match this report, so it was not added.",
+    NONE = "No free copy was found. Try your library.",
+    UNKNOWN = "The free PDF search could not check this report.",
+    NOT_REACHED = "Not searched yet (time limit). Click Find free PDFs again.")
+  missing_item <- function(a) {
+    r <- found[[as.character(a$screening_id)]]; doi <- trimws(as.character(a$doi %||b2% ""))
+    url <- as.character(r$url %||b2% ""); note <- unname(why[as.character(r$status %||b2% "")])
+    free <- isTRUE(as.character(r$status %||b2% "") == "BLOCKED")
+    if (!nzchar(url)) url <- if (grepl("^10[.][0-9]{4,9}/", doi)) paste0("https://doi.org/", doi) else as.character(a$url %||b2% "")
+    item(a, if (length(note) != 1L || is.na(note)) "No PDF yet." else note,
+      link(url, if (free) "Open the free copy" else "Open the article page"), pick(a, "Upload PDF"))
+  }
+  shiny::div(style = "margin:15px 0;padding:14px 16px;border:1px solid #c9dbee;border-radius:10px;background:#fff;",
+    shiny::strong(style = "font-size:1.1em;", "PDFs of the reports to review"),
+    shiny::p(style = "margin:4px 0 10px;", paste0(sum(has), " of ", length(rows), " reports have a PDF.")),
+    if (running) shiny::p(shiny::strong("Searching for free PDFs… Please wait before uploading or saving.")) else
+    if (any(open)) shiny::tagList(
+      shiny::actionButton("evidence_find_free_pdfs", "Find free PDFs", class = if (is.null(x$free_pdf_search)) "btn-primary"),
+      shiny::p(style = "margin:6px 0 12px;color:#475569;",
+        "Looks for free legal copies and adds a PDF only when its title matches the report. No AI cost. Only the DOI or PubMed number is sent, to OpenAlex and Europe PMC.")),
+    if (any(auto)) shiny::tagList(shiny::strong(paste0("Added automatically: ", sum(auto))),
+      shiny::p(style = "margin:2px 0;", "Open each one and check that it is the right paper."),
+      table(lapply(rows[auto], function(a) item(a, "Title checked automatically.",
+        link(as.character(a$.pdf_origin$url %||b2% ""), "Where it came from"), pick(a, "Open and check"))))),
+    if (any(open)) shiny::tagList(shiny::strong(paste0("Still to upload: ", sum(open))), table(lapply(rows[open], missing_item))),
+    if (any(has & !auto)) shiny::tags$details(shiny::tags$summary(style = "cursor:pointer;", paste0("Uploaded by you: ", sum(has & !auto))),
+      table(lapply(rows[has & !auto], function(a) item(a, "PDF saved.", NULL, pick(a, "Open and check"))))))
+}
 web_b2_ui_now <- function(view, version, saved_ops = character(), op_labels = character(),
-                          human_screening_pending = FALSE) {
+                          human_screening_pending = FALSE, fulltext_pending = NULL) {
   vs <- view$versions
   if (!is.data.frame(vs) || !all(c("id", "version", "evidence_stage") %in% names(vs))) return(NULL)
   row <- vs[vs$id == version, , drop = FALSE]
@@ -498,7 +563,10 @@ web_b2_ui_now <- function(view, version, saved_ops = character(), op_labels = ch
   # The approval covers the human screening decisions, so it is asked for only
   # after they are imported (the import saves a new version with its own approval).
   human_pending <- identical(stage, "SCREENING") && isTRUE(human_screening_pending)
-  if (nrow(gates) && !human_pending) {
+  # Full-text review likewise: each PDF or decision saves a new version with its
+  # own approval, so approving earlier would have to be repeated.
+  fulltext_open <- if (identical(stage, "FULLTEXT") && length(fulltext_pending) == 1L) fulltext_pending else ""
+  if (nrow(gates) && !human_pending && !nzchar(fulltext_open)) {
     g <- unname(web_b2_ui_gate_labels[gates$gate_type[[1L]]]); if (is.na(g)) g <- gates$gate_type[[1L]]
     return(out(step, "approve", c(label = g), "Record your decision in the approval box (Step A)."))
   }
@@ -515,8 +583,14 @@ web_b2_ui_now <- function(view, version, saved_ops = character(), op_labels = ch
       "Start it again in Step B.", operation = op))
   }
   if (human_pending) return(out(step, "human", "Record your decisions in the Excel file under Human Reviewer 2, then import it. Approval comes after that."))
+  if (identical(fulltext_open, "find")) return(out(step, "human", "Click Find free PDFs in the PDF list, then upload the PDFs it could not add. Approval comes after the decisions."))
+  if (identical(fulltext_open, "pdf")) return(out(step, "human", "Upload the PDFs still missing in the PDF list, or record the ones you could not get as Not retrieved right under it. Approval comes after the decisions."))
+  if (identical(fulltext_open, "decision")) return(out(step, "human", "Record Include or Exclude and a Study ID for every report in the full-text review section. You can run the AI full-text eligibility review in Step B first for suggestions (AI cost). Approval comes after the decisions."))
+  # Every report is decided and approved: only finalization is left.
+  if (identical(stage, "FULLTEXT") && identical(fulltext_pending, "")) return(out(step, "run", "Choose the step",
+    c(label = label_of("finalize_included_studies")), "in Step B and click Start.", operation = "finalize_included_studies"))
   done <- unique(c(saved_ops, as.character(jobs$operation[jobs$state == "COMPLETE"])))
-  todo <- setdiff(ops, c(done, "recommend_study_design", "generate_scope_advisory", "prepare_targeted_verification", "discover_pdf_results"))
+  todo <- setdiff(ops, c(done, "find_free_pdfs", "recommend_study_design", "generate_scope_advisory", "prepare_targeted_verification", "discover_pdf_results"))
   if (!length(todo)) return(out(step, "review", "Review the results below and record the human decisions for this step."))
   op <- todo[[1L]]
   human_first <- grepl("^finalize_", op) && step %in% c(3L, 4L, 5L, 6L)
@@ -621,6 +695,8 @@ Shiny.addCustomMessageHandler('srmaTargetOutcomeSaveButton', function(x) {
  shiny::uiOutput("evidence_final_import_summary")),
  shiny::uiOutput("evidence_selective_excel_ui"),
  shiny::uiOutput("evidence_rob_bulk_ui"),
+ shiny::uiOutput("evidence_pdf_list_ui"),
+ shiny::uiOutput("evidence_not_retrieved_controls"),
  shiny::p("Approve each stage here before moving on. AI suggestions are not approvals."),
  shiny::uiOutput("evidence_final_studies_ui"),
  shiny::uiOutput("evidence_study_outcome_matrix_ui"),
@@ -637,8 +713,7 @@ Shiny.addCustomMessageHandler('srmaTargetOutcomeSaveButton', function(x) {
  shiny::uiOutput("evidence_add_outcome_control"),
  shiny::uiOutput("evidence_save_control"),
  shiny::uiOutput("evidence_verify_controls"),
- shiny::uiOutput("evidence_pdf_controls"),
- shiny::uiOutput("evidence_not_retrieved_controls")),
+ shiny::uiOutput("evidence_pdf_controls")),
  shiny::uiOutput("evidence_next_step"))
 web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
  packet<-shiny::reactiveVal(NULL)
@@ -682,7 +757,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
  set_save_button<-function(disabled=TRUE,label="Save result as new evidence version") {
   session$sendCustomMessage("srmaEvidenceSaveButton",list(disabled=isTRUE(disabled),label=label))
  }
- labels<-c(generate_scope_advisory="Optional: AI research scope and analysis strategy advice (AI cost)",prepare_targeted_verification="Prepare focused verification of studies and outcomes from the AI scope advice (no AI cost)",recommend_screening="AI title/abstract screening (AI cost)",recommend_study_design="Classify included studies by design (AI)",recommend_eligibility="AI full-text eligibility review",recommend_extraction="Extract study and outcome data from full-text PDFs (AI)",discover_pdf_results="Find PDF-reported outcomes (AI)",recommend_risk_of_bias="AI risk-of-bias assessment proposals",prepare_screening="Combine records and remove duplicates (no AI cost)",finalize_screening="Finalize title/abstract screening",register_fulltext="Register full-text PDFs",finalize_included_studies="Finalize eligible studies and Study IDs",prepare_extraction="Prepare human extraction forms",finalize_extraction="Finalize human-verified extraction data",prepare_risk_of_bias="Prepare risk-of-bias review",finalize_evidence="Finalize approved evidence package")
+ labels<-c(generate_scope_advisory="Optional: AI research scope and analysis strategy advice (AI cost)",prepare_targeted_verification="Prepare focused verification of studies and outcomes from the AI scope advice (no AI cost)",recommend_screening="AI title/abstract screening (AI cost)",recommend_study_design="Classify included studies by design (AI)",recommend_eligibility="AI full-text eligibility review",recommend_extraction="Extract study and outcome data from full-text PDFs (AI)",discover_pdf_results="Find PDF-reported outcomes (AI)",recommend_risk_of_bias="AI risk-of-bias assessment proposals",prepare_screening="Combine records and remove duplicates (no AI cost)",finalize_screening="Finalize title/abstract screening",find_free_pdfs="Find free PDFs and add them (no AI cost)",register_fulltext="Register full-text PDFs",finalize_included_studies="Finalize eligible studies and Study IDs",prepare_extraction="Prepare human extraction forms",finalize_extraction="Finalize human-verified extraction data",prepare_risk_of_bias="Prepare risk-of-bias review",finalize_evidence="Finalize approved evidence package")
  # Resolve the same canonical data root used by the background Worker.
  # The Shiny server may not have SRMA_WEB_DATA set, and the authorized
  # project view need not expose internal diagnostic_locator paths.
@@ -801,7 +876,8 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
   x<-packet()
   now<-web_b2_ui_now(view,input$version,as.character(h$operation),labels,
     human_screening_pending=!is.null(x)&&identical(x$stage,"SCREENING")&&
-      length(x$tables$AI_Screening)>0L&&is.null(x$screening_excel_review))
+      length(x$tables$AI_Screening)>0L&&is.null(x$screening_excel_review),
+    fulltext_pending=if(!is.null(x)&&identical(x$stage,"FULLTEXT"))web_b2_ui_fulltext_pending(x))
   if(!identical(now,shiny::isolate(evidence_now())))evidence_now(now)
  })
  output$evidence_is_evidence_version<-shiny::reactive({
@@ -2052,6 +2128,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     selected=shiny::isolate(input$evidence_table))
   ops<-names(web_b2_operations())[web_b2_operations()==x$stage]
   if(is.null(ops))ops<-character()
+  if(!length(web_b2_not_retrieved_candidates(x)))ops<-setdiff(ops,"find_free_pdfs")
   # Focused verification is built from the saved AI scope advice and can be
   # prepared once. Offer it only when that is possible, so the list never
   # leads to a step that will be refused; Step 5 direct entry stays open.
@@ -2697,6 +2774,48 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     "Upload the PDFs you could get first. Then record the rest as 'Not retrieved' in one step: they count as reports not retrieved in the PRISMA flow diagram and are not sent to the AI."),
    shiny::textInput("evidence_not_retrieved_reason","Why could they not be obtained?",width="100%"),
    shiny::actionButton("evidence_not_retrieved_save",paste0("Mark ",n," report",if(n==1)"" else "s"," as Not retrieved")))
+ })
+ # The PDFs of the reports under review: one button adds the free copies the
+ # toolkit may download; the rest is a list with a link and an upload button.
+ evidence_pdf_picked<-shiny::reactiveVal(NULL)
+ pdf_search_running<-shiny::reactive({
+  now<-evidence_now()
+  !is.null(now)&&identical(now$kind,"running")&&identical(now$operation,"find_free_pdfs")
+ })
+ output$evidence_pdf_list_ui<-shiny::renderUI(web_b2_ui_pdf_list(packet(),pdf_search_running()))
+ shiny::observeEvent(input$evidence_find_free_pdfs,{
+  shiny::req(input$project,input$version)
+  id<-safe(request("submit",list(project_id=input$project,version_id=input$version,operation="find_free_pdfs")))
+  if(is.null(id))return()
+  auto_save_ids(unique(c(shiny::isolate(auto_save_ids()),as.character(id))))
+  notice("Searching for free PDFs. This usually takes a minute or two; the result is saved as a new version automatically.")
+ })
+ shiny::observeEvent(input$evidence_pdf_pick,{
+  x<-packet();shiny::req(x,identical(x$stage,"FULLTEXT"),!pdf_search_running())
+  hit<-Filter(function(a)identical(as.character(a$.row_id),as.character(input$evidence_pdf_pick)),x$tables$Author_Final_Review)
+  shiny::req(length(hit)==1L);a<-hit[[1L]]
+  evidence_pdf_picked(list(version=input$version,row_id=as.character(a$.row_id),screening_id=as.character(a$screening_id)))
+  has<-!is.null(a$.pdf_sha256)
+  shiny::showModal(shiny::modalDialog(title=web_b2_ui_report_name(a),easyClose=TRUE,
+   shiny::p(as.character(a$title %||b2% "")),
+   if(has)shiny::tagList(shiny::downloadButton("evidence_pdf_open","Open the saved PDF"),
+     shiny::p(style="margin:12px 0 4px;","Wrong paper? Choose the right PDF below. It replaces the saved one and clears this report's decision.")),
+   shiny::fileInput("evidence_pdf_one","Choose the PDF of this report",accept=".pdf",width="100%"),
+   footer=shiny::tagList(shiny::modalButton("Close"),shiny::actionButton("evidence_pdf_one_save","Save this PDF",class="btn-primary"))))
+ })
+ output$evidence_pdf_open<-shiny::downloadHandler(
+  filename=function()paste0(as.character(evidence_pdf_picked()$screening_id %||b2% "report"),".pdf"),
+  content=function(file){p<-evidence_pdf_picked();shiny::req(p,!is.null(safe(request("evidence_pdf",
+   list(project_id=input$project,version_id=p$version,screening_id=p$screening_id,destination=file)))))},
+  contentType="application/pdf")
+ shiny::observeEvent(input$evidence_pdf_one_save,{
+  p<-evidence_pdf_picked()
+  if(is.null(p)||is.null(input$evidence_pdf_one)){notice("Choose a PDF first.");return()}
+  shiny::req(identical(p$version,input$version))
+  result<-safe(request("evidence_upload",list(project_id=input$project,version_id=p$version,row_id=p$row_id,upload=input$evidence_pdf_one)))
+  if(is.null(result))return()
+  evidence_pdf_picked(NULL);shiny::removeModal()
+  saved(result,auto_load=TRUE,return_table="Author_Final_Review",return_row=p$row_id,return_kind="PDF")
  })
  output$evidence_review_title<-shiny::renderText(web_b2_ui_review_heading(packet()$stage)$title)
  output$evidence_review_hint<-shiny::renderText(web_b2_ui_review_heading(packet()$stage)$hint)

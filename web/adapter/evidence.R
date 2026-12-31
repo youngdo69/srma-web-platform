@@ -279,6 +279,10 @@ web_b2_canonical <- function(request,config,paths,root,input_manifest) {
    x$tables$Author_Final_Review[[i]]<-row
   }
   x$stage<-"FULLTEXT"
+ } else if(op=="find_free_pdfs") {
+  source(file.path(engine,"web/adapter/free_pdfs.R"),local=TRUE)
+  web_assert(all(vapply(c("curl","xml2","stringi"),requireNamespace,logical(1),quietly=TRUE)),"The free PDF search needs maintenance. Upload the PDFs yourself for now.","DEPENDENCY_FAILED")
+  x<-web_b2_find_free_pdfs(root,x)
  } else if(op=="register_fulltext") {
   run("22_prepare_full_text_registry.R")
  } else if(op=="finalize_included_studies") {

@@ -2832,6 +2832,7 @@ web_app <- function(settings) {
         merge_deduplicate = "Merge & deduplication",
         prepare_screening = "Screening preparation",
         finalize_screening = "Screening finalization",
+        find_free_pdfs = "Free PDF search",
         register_fulltext = "Full-text review",
         finalize_included_studies = "Included studies",
         extract_data = "Data extraction",

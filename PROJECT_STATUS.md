@@ -102,6 +102,16 @@ activated the page had no way to change the search concepts.
   project keeps the policy copied at creation). PM decision 2026-12-28 after
   comparing models: keep GPT-6 Luna (Astra is slower per token and costs
   about 60-80 times more for this task).
+- Full-text PDFs (PM request, branch `fix/fulltext-guide`): "Find free PDFs"
+  (`find_free_pdfs`, `web/adapter/free_pdfs.R`) looks up OpenAlex and Europe
+  PMC by DOI/PubMed number, downloads from the NIH open-access store or the
+  free link, and adds a PDF only when its text has the title plus DOI or
+  first author. Sites that refuse programs are not worked around; the rest
+  is a list with reason, link and upload button. The guide now asks for
+  PDFs, then decisions, then one approval. F/BEVAR trial: 1 of 10 added,
+  7 free but blocked by the publisher, 2 without a free copy. Tests
+  `free_pdfs`, `evidence_workflow_guide`; full suite 140/140 PASS. No paid
+  R/40 re-run (full-text step only).
 - Human screening decisions in plain words (PM feedback on the numbered
   policies): the choices no longer carry circled numbers that the text referred
   to while the list hid two of them. "Step 2" and "Step 3" are one closed

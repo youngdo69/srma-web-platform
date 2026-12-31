@@ -27,7 +27,7 @@ source(file.path(web_b2_narrative_root, "web/R/narrative_analysis.R"), local=TRU
 rm(web_b2_narrative_root)
 # B2 extends ProjectVersion/Job/Gate/Artifact; every edit is a new frozen snapshot.
 web_b2_ai_operations <- function() c(recommend_screening="SCREENING",recommend_study_design="SCREENING",recommend_eligibility="FULLTEXT",recommend_extraction="EXTRACTION",discover_pdf_results="EXTRACTION",generate_scope_advisory="EXTRACTION",recommend_risk_of_bias="ROB")
-web_b2_operations <- function() c(web_b2_ai_operations(),register_fulltext="FULLTEXT",prepare_screening="INPUT",finalize_screening="SCREENING",finalize_included_studies="FULLTEXT",prepare_extraction="INCLUDED",prepare_targeted_verification="EXTRACTION",finalize_extraction="EXTRACTION",prepare_risk_of_bias="VERIFIED",finalize_evidence="ROB")
+web_b2_operations <- function() c(web_b2_ai_operations(),find_free_pdfs="FULLTEXT",register_fulltext="FULLTEXT",prepare_screening="INPUT",finalize_screening="SCREENING",finalize_included_studies="FULLTEXT",prepare_extraction="INCLUDED",prepare_targeted_verification="EXTRACTION",finalize_extraction="EXTRACTION",prepare_risk_of_bias="VERIFIED",finalize_evidence="ROB")
 web_b2_gates <- function() c(prepare_screening="b2_protocol",finalize_screening="b2_screening",finalize_included_studies="b2_inclusion",finalize_extraction="b2_extraction",finalize_evidence="b2_rob")
 web_b2_packet <- function(root) jsonlite::read_json(file.path(root,"config/generated/web_evidence.json"),simplifyVector=FALSE)
 web_b2_write <- function(root,x) {dir.create(file.path(root,"config/generated"),recursive=TRUE,showWarnings=FALSE);jsonlite::write_json(x,file.path(root,"config/generated/web_evidence.json"),auto_unbox=TRUE,null="null",pretty=TRUE)}
@@ -868,6 +868,9 @@ web_b2_guard <- function(con,settings,actor,project_id,version_id,operation,acce
       }
     }
   }
+  if(identical(operation,"find_free_pdfs") && !isTRUE(accepting_completed_job))
+    web_assert(length(web_b2_not_retrieved_candidates(c$packet))>0L,
+      "Every report already has a PDF or a Human decision.","USER_ACTION_REQUIRED")
   if(identical(operation,"generate_scope_advisory")) {
     path<-file.path(c$version$root,"results/extraction/research_scope_advisory/research_scope_advisory.json")
     web_assert(!file.exists(path),
@@ -906,7 +909,13 @@ web_b2_accept <- function(con,settings,actor,project_id,version_id,job_id) {
  old<-web_query(con,"SELECT version_id FROM evidence_versions WHERE project_id=?p AND source_job_id=?j",p=project_id,j=job_id)
  if(nrow(old))return(list(project_id=project_id,version_id=old$version_id))
  web_b2_guard(con,settings,actor,project_id,version_id,j$operation,
-   accepting_completed_job=identical(j$operation,"discover_pdf_results"))
+   accepting_completed_job=j$operation %in% c("discover_pdf_results","find_free_pdfs"))
+ # The search result belongs to the version it started from. If the reviewer
+ # saved a PDF or decision meanwhile, saving it would leave that work behind.
+ if(identical(j$operation,"find_free_pdfs"))
+   web_assert(!nrow(web_query(con,"SELECT version_id FROM evidence_versions WHERE project_id=?p AND parent_version_id=?v AND created_at>=?t",
+     p=project_id,v=version_id,t=as.character(j$created_at))),
+     "You saved a newer version while free PDFs were being searched, so this result was not used. Open the newest version and click Find free PDFs again.","USER_ACTION_REQUIRED")
  root<-tempfile("evidence-result-",settings$data_root);dir.create(root);on.exit(unlink(root,recursive=TRUE))
  web_copy_version(con,settings,actor,project_id,version_id,root)
  web_overlay_job(con,settings,actor,project_id,version_id,job_id,root)
@@ -2087,6 +2096,11 @@ web_b2_assert_latest_evidence <- function(con,project_id,version_id) {
     "USER_ACTION_REQUIRED")
   invisible(TRUE)
 }
+# While free PDFs are being searched for this version, a PDF or decision saved
+# from the same version would split the work into two versions.
+web_b2_no_free_pdf_search <- function(con,project_id,version_id)
+  web_assert(!nrow(web_query(con,"SELECT id FROM jobs WHERE project_id=?p AND version_id=?v AND operation='find_free_pdfs' AND state IN ('QUEUED','RUNNING')",
+    p=project_id,v=version_id)),"Free PDFs are being searched. Wait until it finishes; nothing was saved.","USER_ACTION_REQUIRED")
 # Reports with no uploaded PDF and no Human full-text decision yet. One Human
 # action records all of them as "Not retrieved" (PRISMA 2020: sought but not
 # obtained), instead of one edit per report. Reports with a PDF or an earlier
@@ -2241,6 +2255,7 @@ web_b2_accept_ai_rob <- function(con,settings,actor,project_id,version_id,values
 
 web_b2_edit <- function(con,settings,actor,project_id,version_id,table,row_id,values,require_current=FALSE,
                         qc_confirmation=NULL) {
+  if(table %in% c("Author_Final_Review","__FULLTEXT_NOT_RETRIEVED__"))web_b2_no_free_pdf_search(con,project_id,version_id)
   if(identical(table,"__FINAL_STUDY_SELECTION__") && identical(row_id,"__FINAL_STUDIES__"))
     return(web_b2_save_final_studies(con,settings,actor,project_id,version_id,values))
   if(identical(table,"__RESULT_INVENTORY_SELECTION__") && identical(row_id,"__RESULT_GROUPS__"))
@@ -2398,6 +2413,7 @@ web_b2_upload <- function(con,settings,actor,project_id,version_id,row_id,upload
     comparative_approved=comparative_approved))
  c<-web_b2_context(con,settings,actor,project_id,version_id);x<-c$packet
  web_assert(x$stage=="FULLTEXT","Upload full text while reviewing full-text eligibility.")
+ web_b2_no_free_pdf_search(con,project_id,version_id)
  i<-which(vapply(x$tables$Author_Final_Review,function(a)identical(a$.row_id,row_id),logical(1)));web_assert(length(i)==1,"Select a report belonging to this version.")
  web_assert(is.data.frame(upload)&&nrow(upload)==1&&all(c("name","datapath","size")%in%names(upload)),"Choose one PDF.")
  name<-upload$name[[1]];web_assert(grepl("^[A-Za-z0-9][A-Za-z0-9_. -]*[.]pdf$",name,ignore.case=TRUE)&&!grepl("..",name,fixed=TRUE),"Use a simple PDF filename without folders.")
@@ -2415,7 +2431,7 @@ web_b2_upload <- function(con,settings,actor,project_id,version_id,row_id,upload
    "). Select the report this PDF belongs to and choose its PDF again. Nothing was saved."))
  root<-tempfile("pdf-version-",settings$data_root);dir.create(root);on.exit(unlink(root,recursive=TRUE));web_copy_version(con,settings,actor,project_id,version_id,root)
  row<-x$tables$Author_Final_Review[[i]];dest<-web_inside(file.path(root,row$.pdf_relative),root,exists=FALSE);dir.create(dirname(dest),recursive=TRUE,showWarnings=FALSE);web_assert(file.copy(source,dest,overwrite=TRUE),"PDF upload failed.")
- row$pdf_status<-"Available";row$retrieval_status<-"Available";row$pdf_path<-row$.pdf_relative;row$.pdf_sha256<-web_sha(dest);row$author_final_decision<-"";row$author_final_exclusion_reason<-"";row$.actor<-NULL;row$.source<-"SYSTEM OUTPUT";row$.uploaded_by<-actor;row$.uploaded_at<-web_now()
+ row$pdf_status<-"Available";row$retrieval_status<-"Available";row$pdf_path<-row$.pdf_relative;row$.pdf_sha256<-web_sha(dest);row$author_final_decision<-"";row$author_final_exclusion_reason<-"";row$.actor<-NULL;row$.source<-"SYSTEM OUTPUT";row$.pdf_origin<-NULL;row$.uploaded_by<-actor;row$.uploaded_at<-web_now()
  x$tables$Author_Final_Review[[i]]<-row;x$tables$AI_Eligibility<-NULL;x<-web_b2_invalidate_packet(x);web_b2_invalidate(root,"FULLTEXT");web_b2_write(root,x)
  saved<-web_b2_save_snapshot(con,settings,actor,project_id,version_id,root,"FULLTEXT")
  web_audit(con,web_authorize(con,actor,project_id),"FULLTEXT_UPLOADED",saved$version_id,actor,list(report=row$screening_id,sha256=row$.pdf_sha256,source_version=version_id))
