@@ -2773,8 +2773,12 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
  })
  output$evidence_fields_intro<-shiny::renderUI({
   x<-packet();a<-selected()
+  # The researcher's full-text note stays in view while the study is extracted
+  # and its risk of bias is judged.
+  if(!is.null(x) && !identical(x$stage,"FULLTEXT"))return(web_study_note_box(x,a$screening_id))
   if(!identical(x$stage,"FULLTEXT")||!identical(input$evidence_table,"Author_Final_Review"))return(NULL)
   shiny::tagList(
+   web_study_note_preview(x,a$screening_id),
    shiny::div(
     style="margin:10px 0;padding:9px 12px;border-left:3px solid #6b7280;background:#f8fafc;",
     shiny::strong("Full-text decision — editable"),

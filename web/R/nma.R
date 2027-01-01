@@ -589,6 +589,7 @@ web_nma_plan <- function(con, settings, actor, project_id, version_id, spec) {
   web_nma_one(spec$transitivity_note, "what you checked when judging whether the studies are similar")
   web_nma_one(spec$rationale, "the reason for this analysis (for example the protocol section)")
   # Rows must be verified, included and risk-of-bias assessed, as for pairwise analysis.
+  web_study_overlap_assert(con, project_id, c$packet, p$rows$screening_id)
   verified <- c$packet$tables$Target_Outcome_Verification
   rows <- lapply(p$rows$outcome_row_id, function(id) { hit <- Filter(function(a) identical(a$outcome_row_id, id), verified)
     web_assert(length(hit) == 1L, "Unknown extraction row."); hit[[1]] })
@@ -650,7 +651,8 @@ web_nma_guard <- function(con, settings, actor, project_id, version_id, operatio
   g <- web_query(con, "SELECT id FROM gates WHERE project_id=?p AND version_id=?v AND gate_type='nma_plan' AND status='APPROVED'",
     p = project_id, v = version_id)
   web_assert(nrow(g) == 1L, "Approve this network analysis plan before running it.", "USER_ACTION_REQUIRED")
-  web_c1_evidence(con, settings, actor, project_id, c$packet$evidence_version)
+  evidence <- web_c1_evidence(con, settings, actor, project_id, c$packet$evidence_version)
+  web_study_overlap_assert(con, project_id, evidence$packet, c$packet$plan$report_ids)
   web_science_settings(settings); invisible(TRUE)
 }
 

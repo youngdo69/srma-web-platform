@@ -30,6 +30,7 @@ web_c2_ui <- function() shiny::tabPanel("Manuscript",
     shiny::tags$div(class="srma-production-status",role="status",`aria-live`="polite",
       shiny::textOutput("manuscript_production_status"),
       shiny::textOutput("manuscript_publication_qc_status")),
+    shiny::uiOutput("manuscript_followups"),
     shiny::tags$div(class="srma-production-actions",
       shiny::actionButton("manuscript_generate","Generate manuscript draft",
         class="btn-primary"),
@@ -795,10 +796,18 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
    production(list(state="PREPARING",message="Checking your data and references"))
    plan_id<-NULL
    x<-packet()
-   if(!is.null(x) && identical(x$stage,"PLAN")) {
+   # Follow-ups from the study notes come first; a manuscript planned before
+   # they changed is planned again from its study data.
+   followups<-tryCatch(request("study_followups",args()),error=function(e)NULL)
+   if(isTRUE(followups$open>0L)) {
+     fail("Settle the follow-ups from your study notes first; they are listed on this page.")
+     return()
+   }
+   replan<-is.list(followups) && isTRUE(followups$changed)
+   if(!is.null(x) && identical(x$stage,"PLAN") && !replan) {
      if(!isTRUE(x$current)) {fail("This plan uses older study data. Choose the latest version in the Version bar.");return()}
      plan_id<-input$version
-   } else if(!is.null(x) && !is.null(x$docx$artifact_id)) {
+   } else if(!is.null(x) && (!is.null(x$docx$artifact_id) || replan)) {
       # Versioned regeneration reuses frozen Evidence, approved analysis results,
       # verified references and provenance. No re-entry or PubMed call in PLAN.
       if(!isTRUE(x$current)) {
@@ -812,7 +821,7 @@ web_c2_server <- function(input,output,session,request,safe,notice,refresh) {
       # Added references change the plan: a new plan from the same study data
       # (its PubMed IDs are checked); otherwise the exact frozen plan is reissued.
       spec<-manuscript_extra_refs(x$spec)
-      target<-if(identical(spec,x$spec) || !nzchar(as.character(x$evidence_version %||b2% "")))input$version else x$evidence_version
+      target<-if((!replan && identical(spec,x$spec)) || !nzchar(as.character(x$evidence_version %||b2% "")))input$version else x$evidence_version
       v<-safe(request("manuscript_plan",list(project_id=input$project,
         version_id=target,spec=spec)))
       if(is.null(v) || is.null(v$version_id)) {

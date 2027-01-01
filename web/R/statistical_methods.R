@@ -351,6 +351,9 @@ web_stat_report <- function(x,evidence,profiles,protocol,verified_analyses=chara
       add("mixed","allocation_criteria",boundary,list(source="approved_protocol"))
   }
   if(!length(records))gap("synthesis","reportable_evidence")
+  # Settled follow-ups from the study notes (frozen in the manuscript plan).
+  for(f in web_study_methods_records(s$study_followups))
+    add(paste0("note_",f$key),"study_followup",f$text,list(source="settled_study_followup",key=f$key))
   list(status=if(length(conflicts))"FAIL" else if(length(gaps))"NOT_ASSESSED" else "PASS",profiles=as.list(profiles),
     gaps=as.list(unique(c(conflicts,gaps))),records=records)
 }
