@@ -35,6 +35,38 @@ web_engine_inspect <- function(settings, root, configuration_only = FALSE) {
   if (result$status != "COMPLETE") web_error(result$error_code, result$user_message, result$technical$diagnostic)
   result
 }
+# An evidence edit saves the same review plan again, so the engine has already
+# read and accepted that plan. Its answer (identity, title, which files belong to
+# a version) is reused only while every file under config/ outside
+# config/generated/ is byte-identical; a changed plan goes back to the engine.
+# The caller hashes the saved files itself. NULL when there is no answer to reuse.
+web_inspect_memo <- new.env(parent = emptyenv())
+web_inspect_files <- function(root, lead) {
+  files <- list.files(root, recursive = TRUE)
+  files <- files[!grepl("^(R/|prompts/)|(^|/)(initialization_agent|human_decision_policy)\\.yml$", files)]
+  unique(c(lead, files))
+}
+web_inspect_key <- function(settings, root) {
+  files <- list.files(root, recursive = TRUE)
+  files <- files[startsWith(files, "config/") & !startsWith(files, "config/generated/")]
+  # The engine never saves these two with a version.
+  files <- files[!grepl("(^|/)(initialization_agent|human_decision_policy)\\.yml$", files)]
+  paste(c(settings$engine_root, files, vapply(file.path(root, files), web_sha, "")), collapse = "|")
+}
+web_inspect_remember <- function(key, root, info) {
+  inputs <- as.character(unlist(info$inputs, use.names = FALSE)); lead <- utils::head(inputs, 2L)
+  # Remember only if the file list worked out here is exactly the engine's.
+  if (identical(web_inspect_files(root, lead), inputs)) {
+    if (length(web_inspect_memo) >= 50L) rm(list = ls(web_inspect_memo), envir = web_inspect_memo)
+    assign(digest::digest(key), list(project_id = info$project_id, title = info$title, lead = lead), envir = web_inspect_memo)
+  }
+  invisible(NULL)
+}
+web_inspect_recall <- function(key, root) {
+  known <- web_inspect_memo[[digest::digest(key)]]
+  if (is.null(known) || !all(file.exists(file.path(root, known$lead)))) return(NULL)
+  list(project_id = known$project_id, title = known$title, inputs = as.list(web_inspect_files(root, known$lead)), manifest = NULL)
+}
 # Semantic operation contract; callers cannot select scripts, paths or shell commands.
 srma_run <- function(settings, project_id, operation, payload, job_id, project_dir, engine_version, diagnostic_dir, version_id = NULL) {
   reg <- web_registry()[[operation]]

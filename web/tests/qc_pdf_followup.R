@@ -88,11 +88,11 @@ local({
   edit_scope$web_b2_final_active_reports<-function(...)"paper"
   edit_scope$web_copy_version<-edit_scope$web_b2_invalidate<-function(...)invisible(NULL)
   edit_scope$web_b2_invalidate_packet<-identity
-  edit_scope$web_b2_write<-function(root,x)draft_row<<-x$tables$Target_Outcome_Verification[[1L]]
+  edit_scope$web_b2_write<-function(root,x,...)draft_row<<-x$tables$Target_Outcome_Verification[[1L]]
   snapshot_scope<-new.env(parent=environment(web_b2_save_snapshot))
   snapshot_scope$web_authorize<-function(con,actor,project_id)list(id=project_id,workspace_id="w")
   snapshot_scope$web_c1_invalidate_audit<-snapshot_scope$web_audit<-function(...)invisible(NULL)
-  snapshot_scope$web_import_project<-function(con,settings,actor,workspace_id,root,configuration_only,transaction) {
+  snapshot_scope$web_import_project<-function(con,settings,actor,workspace_id,root,configuration_only,transaction,...) {
     DBI::dbExecute(con,"INSERT INTO project_versions VALUES('draft','p',2)")
     list(project_id="p",version_id="draft")
   }

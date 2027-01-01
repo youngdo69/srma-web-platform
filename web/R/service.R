@@ -204,26 +204,52 @@ web_carried_decisions <- function(con, project_id, manifest) {
   }
   out
 }
-web_import_project <- function(con, settings, actor, workspace_id, source_root, configuration_only = FALSE, draft_gates = FALSE, transaction = web_tx) {
+web_import_project <- function(con, settings, actor, workspace_id, source_root, configuration_only = FALSE, draft_gates = FALSE, transaction = web_tx,
+                               parent = NULL) {
   web_assert(nrow(web_query(con, "SELECT user_id FROM workspace_members WHERE workspace_id=?w AND user_id=?u", w = workspace_id, u = actor)) == 1L,
     "This workspace is not accessible.")
   engine <- web_register_engine(con, settings)
-  info <- web_engine_inspect(settings, source_root, configuration_only)
+  # `parent`: the saved version this folder was copied from (evidence edits).
+  # The folder is then a private working copy its caller deletes afterwards, so
+  # its files are moved into the new version, not copied a second time.
+  # Every file is still hashed where it is saved, and that hash is recorded.
+  before <- NULL; info <- NULL
+  if (!is.null(parent) && configuration_only) {
+    row <- web_query(con, "SELECT manifest_json FROM project_versions WHERE id=?v", v = parent)
+    web_assert(nrow(row) == 1L, "This project version is not available.")
+    before <- web_parse(row$manifest_json); plan <- web_inspect_key(settings, source_root)
+    info <- web_inspect_recall(plan, source_root)
+  }
+  if (is.null(info)) {
+    info <- web_engine_inspect(settings, source_root, configuration_only)
+    if (!is.null(before)) web_inspect_remember(plan, source_root, info)
+  }
   version_id <- web_id()
   relative <- file.path("snapshots", version_id)
   target <- file.path(settings$data_root, relative)
   dir.create(target, recursive = TRUE, mode = "0700")
+  kept <- FALSE; on.exit(if (!kept) unlink(target, recursive = TRUE), add = TRUE)
+  manifest <- list()
   # Only canonical config + declared inputs enter an immutable version. Never copy .env.
   for (p in unlist(info$inputs, use.names = FALSE)) {
     source <- web_inside(file.path(source_root, p), source_root)
-    web_no_file_secrets(source,settings$engine_root)
     dest <- web_inside(file.path(target, p), target, exists = FALSE)
     dir.create(dirname(dest), recursive = TRUE, showWarnings = FALSE)
-    web_assert(file.copy(source, dest), "Project inputs could not be saved.", "SYSTEM_FAILED")
+    moved <- !is.null(parent) && isTRUE(suppressWarnings(file.rename(source, dest)))
+    web_assert(moved || file.copy(source, dest), "Project inputs could not be saved.", "SYSTEM_FAILED")
     # Hashes the saved copy and remembers it, so opening the new version does
     # not hash the same unchanged files again.
-    web_assert(identical(web_saved_sha(dest), info$manifest[[p]]), "Project input changed during import; import it again.")
+    sha <- web_saved_sha(dest)
+    expected <- if (!is.null(info$manifest)) info$manifest[[p]] else if (moved || identical(sha, before[[p]])) sha else web_sha(source)
+    web_assert(identical(sha, expected), "Project input changed during import; import it again.")
+    web_no_file_secrets(dest, settings$engine_root, sha)
+    manifest[[p]] <- sha
   }
+  if (is.null(info$manifest)) {
+    web_assert(identical(web_inspect_key(settings, target), plan), "Project input changed during import; import it again.")
+    info$manifest <- manifest
+  }
+  kept <- TRUE
   transaction(con, function() {
     existing <- web_query(con, "SELECT * FROM projects WHERE workspace_id=?w AND canonical_id=?c", w = workspace_id, c = info$project_id)
     if (nrow(existing) && !is.na(existing$deleted_at[[1L]]) && nzchar(existing$deleted_at[[1L]])) {
