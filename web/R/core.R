@@ -134,13 +134,13 @@ web_no_file_secrets <- function(path,engine_root) {
   if(!length(secrets))return(invisible(TRUE))
   con<-file(path,"rb");on.exit(close(con));tail<-raw()
   repeat {
-    chunk<-readBin(con,"raw",n=65536L);if(!length(chunk))break
+    chunk<-readBin(con,"raw",n=4194304L);if(!length(chunk))break
     bytes<-c(tail,chunk)
-    for(secret in secrets) {
-      needle<-charToRaw(secret); starts<-which(bytes==needle[1])
-      found<-any(vapply(starts,function(i)i+length(needle)-1L<=length(bytes)&&identical(bytes[i:(i+length(needle)-1L)],needle),logical(1)))
-      web_assert(!found,"An output contains a private credential and cannot be saved.","SYSTEM_FAILED")
-    }
+    # Compiled byte search: every saved version scans all its files (hundreds
+    # of MB), and comparing in R took most of the time of saving a PDF.
+    for(secret in secrets)
+      web_assert(!length(grepRaw(charToRaw(secret),bytes,fixed=TRUE)),
+        "An output contains a private credential and cannot be saved.","SYSTEM_FAILED")
     tail<-tail(bytes,max(nchar(secrets,type="bytes")))
   }
   invisible(TRUE)

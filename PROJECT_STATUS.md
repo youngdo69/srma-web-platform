@@ -112,6 +112,14 @@ activated the page had no way to change the search concepts.
   7 free but blocked by the publisher, 2 without a free copy. Tests
   `free_pdfs`, `evidence_workflow_guide`; full suite 140/140 PASS. No paid
   R/40 re-run (full-text step only).
+- Saving a PDF took about a minute (PM report, branch `fix/fast-pdf-upload`):
+  every save copies and checks the whole saved version (286 MB in the F/BEVAR
+  review). Same files and same checks, done faster: compiled private-key
+  search, one-pass formatting of large tables (byte-identical file), hashes of
+  new copies remembered, database info reused for unchanged search inputs.
+  Click to ready page on a copy of that review: 62 s before, 19 s after.
+  Uploads also accept any PDF file name, show a suggested one ("Rastogi
+  2024.pdf") and point out a PDF without the report's title. Test `fast_save`.
 - Human screening decisions in plain words (PM feedback on the numbered
   policies): the choices no longer carry circled numbers that the text referred
   to while the list hid two of them. "Step 2" and "Step 3" are one closed

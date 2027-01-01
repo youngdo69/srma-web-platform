@@ -220,7 +220,9 @@ web_import_project <- function(con, settings, actor, workspace_id, source_root, 
     dest <- web_inside(file.path(target, p), target, exists = FALSE)
     dir.create(dirname(dest), recursive = TRUE, showWarnings = FALSE)
     web_assert(file.copy(source, dest), "Project inputs could not be saved.", "SYSTEM_FAILED")
-    web_assert(identical(web_sha(dest), info$manifest[[p]]), "Project input changed during import; import it again.")
+    # Hashes the saved copy and remembers it, so opening the new version does
+    # not hash the same unchanged files again.
+    web_assert(identical(web_saved_sha(dest), info$manifest[[p]]), "Project input changed during import; import it again.")
   }
   transaction(con, function() {
     existing <- web_query(con, "SELECT * FROM projects WHERE workspace_id=?w AND canonical_id=?c", w = workspace_id, c = info$project_id)

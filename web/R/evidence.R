@@ -30,7 +30,56 @@ web_b2_ai_operations <- function() c(recommend_screening="SCREENING",recommend_s
 web_b2_operations <- function() c(web_b2_ai_operations(),find_free_pdfs="FULLTEXT",register_fulltext="FULLTEXT",prepare_screening="INPUT",finalize_screening="SCREENING",finalize_included_studies="FULLTEXT",prepare_extraction="INCLUDED",prepare_targeted_verification="EXTRACTION",finalize_extraction="EXTRACTION",prepare_risk_of_bias="VERIFIED",finalize_evidence="ROB")
 web_b2_gates <- function() c(prepare_screening="b2_protocol",finalize_screening="b2_screening",finalize_included_studies="b2_inclusion",finalize_extraction="b2_extraction",finalize_evidence="b2_rob")
 web_b2_packet <- function(root) jsonlite::read_json(file.path(root,"config/generated/web_evidence.json"),simplifyVector=FALSE)
-web_b2_write <- function(root,x) {dir.create(file.path(root,"config/generated"),recursive=TRUE,showWarnings=FALSE);jsonlite::write_json(x,file.path(root,"config/generated/web_evidence.json"),auto_unbox=TRUE,null="null",pretty=TRUE)}
+web_b2_write <- function(root,x) {
+ dir.create(file.path(root,"config/generated"),recursive=TRUE,showWarnings=FALSE)
+ writeLines(web_b2_packet_json(x),file.path(root,"config/generated/web_evidence.json"),useBytes=TRUE)
+}
+# The exact text jsonlite::write_json(auto_unbox=TRUE,null="null",pretty=TRUE)
+# gives. Large tables of plain text rows (thousands of screening records) are
+# formatted in one vectorised pass instead of field by field; anything else is
+# left to jsonlite.
+web_b2_packet_json <- function(x,min_rows=200L) {
+ fast<-list()
+ if(is.list(x$tables)&&!is.null(names(x$tables))&&!anyDuplicated(names(x$tables)))for(t in names(x$tables)) {
+  text<-if(nzchar(t)&&length(x$tables[[t]])>=min_rows)web_b2_rows_json(x$tables[[t]])
+  if(is.null(text))next
+  mark<-paste0("@@table-",web_id(),"@@");fast[[mark]]<-text;x$tables[[t]]<-mark
+ }
+ out<-enc2utf8(as.character(jsonlite::toJSON(x,auto_unbox=TRUE,null="null",pretty=TRUE)))
+ if(!length(fast))return(out)
+ left<-charToRaw(out);parts<-list()
+ for(mark in names(fast)) {
+  quoted<-charToRaw(paste0("\"",mark,"\""));at<-grepRaw(quoted,left,fixed=TRUE)
+  parts<-c(parts,list(left[seq_len(at-1L)],charToRaw(fast[[mark]])))
+  left<-left[(at+length(quoted)):length(left)]
+ }
+ out<-rawToChar(do.call(c,c(parts,list(left))));Encoding(out)<-"UTF-8"
+ out
+}
+# NULL unless every row is a plain named list of single, non-missing texts.
+web_b2_rows_json <- function(rows) {
+ if(!is.list(rows)||!is.null(attributes(rows)))return(NULL)
+ if(!all(vapply(rows,function(r)is.list(r)&&length(r)>0L&&identical(names(attributes(r)),"names"),logical(1))))return(NULL)
+ n<-lengths(rows);flat<-unlist(rows,recursive=FALSE,use.names=FALSE)
+ if(!all(lengths(flat)==1L)||!all(vapply(flat,function(v)is.character(v)&&is.null(attributes(v)),logical(1))))return(NULL)
+ value<-enc2utf8(unlist(flat,use.names=FALSE));key<-enc2utf8(unlist(lapply(rows,names),use.names=FALSE))
+ if(anyNA(value)||anyNA(key)||any(!nzchar(key))||!all(validUTF8(value))||!all(validUTF8(key))||
+  any(vapply(unique(lapply(rows,names)),anyDuplicated,1L)>0L))return(NULL)
+ # Texts with characters JSON must escape are escaped by jsonlite itself.
+ quoted<-function(s) {
+  q<-paste0("\"",s,"\"");hard<-grepl("[\"\\\\\\x01-\\x1f\\x7f]|</",s,perl=TRUE)
+  if(any(hard)) {
+   u<-unique(s[hard])
+   e<-vapply(u,function(v)enc2utf8(as.character(jsonlite::toJSON(v,auto_unbox=TRUE))),"",USE.NAMES=FALSE)
+   q[hard]<-e[match(s[hard],u)]
+  }
+  q
+ }
+ u<-unique(key);last<-cumsum(n);first<-last-n+1L
+ before<-rep.int("",length(value));before[first]<-"      {\n"
+ after<-rep.int(",\n",length(value));after[last]<-"\n      },\n";after[length(after)]<-"\n      }"
+ paste0("[\n",paste0(before,"        ",quoted(u)[match(key,u)],": ",quoted(value),after,collapse=""),"\n    ]")
+}
 # R/19 is canonical: Reviewer 1 is the LLM agent; Reviewer 2 is Human.
 # An existing AI_Screening packet is bound *by immutable screening_id* without
 # another API call. The persisted agent decision log authenticates individual
@@ -2405,6 +2454,15 @@ web_b2_verify <- function(con,settings,actor,project_id,version_id,table,row_id,
  web_b2_save_snapshot(con,settings,actor,project_id,version_id,root,"EXTRACTION")
 }
 `%||b2%`<-function(x,y)if(is.null(x)||!length(x)||is.na(x[1]))y else x
+# Does the uploaded PDF carry this report's title plus its DOI or first author?
+# Same rule as the free PDF search. Only a hint for the researcher: MATCH,
+# DIFFERS, or UNREADABLE (a scan, or no PDF reader). Never blocks the upload.
+web_b2_pdf_check <- function(settings,path,row) tryCatch({
+ tools<-new.env(parent=globalenv());sys.source(file.path(settings$engine_root,"web/adapter/free_pdfs.R"),tools)
+ text<-tools$web_b2_free_pdf_read(path)
+ if(nchar(tools$web_b2_free_pdf_norm(text))<200L)"UNREADABLE" else
+  if(nzchar(tools$web_b2_free_pdf_match(text,row)))"MATCH" else "DIFFERS"
+},error=function(e)"UNREADABLE")
 web_b2_upload <- function(con,settings,actor,project_id,version_id,row_id,upload,upload_root,
                            comparative_option="PASS",comparative_rationale="",comparative_approved=FALSE) {
  if(identical(row_id,"__SELECTIVE_SCREENING_XLSX_RC28__"))
@@ -2416,7 +2474,9 @@ web_b2_upload <- function(con,settings,actor,project_id,version_id,row_id,upload
  web_b2_no_free_pdf_search(con,project_id,version_id)
  i<-which(vapply(x$tables$Author_Final_Review,function(a)identical(a$.row_id,row_id),logical(1)));web_assert(length(i)==1,"Select a report belonging to this version.")
  web_assert(is.data.frame(upload)&&nrow(upload)==1&&all(c("name","datapath","size")%in%names(upload)),"Choose one PDF.")
- name<-upload$name[[1]];web_assert(grepl("^[A-Za-z0-9][A-Za-z0-9_. -]*[.]pdf$",name,ignore.case=TRUE)&&!grepl("..",name,fixed=TRUE),"Use a simple PDF filename without folders.")
+ # The name is never used for storage (the PDF is saved under its report
+ # number), so any ordinary file name is accepted, in any language.
+ name<-enc2utf8(as.character(upload$name[[1]]));web_assert(!is.na(name)&&validUTF8(name)&&grepl("[.]pdf$",name,ignore.case=TRUE)&&!grepl("[/\\\\[:cntrl:]]",name),"Choose a file whose name ends in .pdf.")
  source<-web_inside(upload$datapath[[1]],upload_root);web_assert(!nzchar(Sys.readlink(upload$datapath[[1]])),"Symlink uploads are not accepted.")
  size<-file.info(source)$size;web_assert(is.finite(size)&&size>0&&size<=20*1024^2&&identical(as.numeric(upload$size[[1]]),as.numeric(size)),"The PDF must be nonempty and at most 20 MB.")
  f<-file(source,"rb");sig<-readBin(f,"raw",5);close(f);web_assert(identical(sig,charToRaw("%PDF-")),"The file does not have a valid PDF signature.")
@@ -2431,7 +2491,7 @@ web_b2_upload <- function(con,settings,actor,project_id,version_id,row_id,upload
    "). Select the report this PDF belongs to and choose its PDF again. Nothing was saved."))
  root<-tempfile("pdf-version-",settings$data_root);dir.create(root);on.exit(unlink(root,recursive=TRUE));web_copy_version(con,settings,actor,project_id,version_id,root)
  row<-x$tables$Author_Final_Review[[i]];dest<-web_inside(file.path(root,row$.pdf_relative),root,exists=FALSE);dir.create(dirname(dest),recursive=TRUE,showWarnings=FALSE);web_assert(file.copy(source,dest,overwrite=TRUE),"PDF upload failed.")
- row$pdf_status<-"Available";row$retrieval_status<-"Available";row$pdf_path<-row$.pdf_relative;row$.pdf_sha256<-web_sha(dest);row$author_final_decision<-"";row$author_final_exclusion_reason<-"";row$.actor<-NULL;row$.source<-"SYSTEM OUTPUT";row$.pdf_origin<-NULL;row$.uploaded_by<-actor;row$.uploaded_at<-web_now()
+ row$pdf_status<-"Available";row$retrieval_status<-"Available";row$pdf_path<-row$.pdf_relative;row$.pdf_sha256<-web_sha(dest);row$author_final_decision<-"";row$author_final_exclusion_reason<-"";row$.actor<-NULL;row$.source<-"SYSTEM OUTPUT";row$.pdf_origin<-NULL;row$.uploaded_by<-actor;row$.uploaded_at<-web_now();row$.pdf_check<-web_b2_pdf_check(settings,dest,row)
  x$tables$Author_Final_Review[[i]]<-row;x$tables$AI_Eligibility<-NULL;x<-web_b2_invalidate_packet(x);web_b2_invalidate(root,"FULLTEXT");web_b2_write(root,x)
  saved<-web_b2_save_snapshot(con,settings,actor,project_id,version_id,root,"FULLTEXT")
  web_audit(con,web_authorize(con,actor,project_id),"FULLTEXT_UPLOADED",saved$version_id,actor,list(report=row$screening_id,sha256=row$.pdf_sha256,source_version=version_id))

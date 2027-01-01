@@ -479,6 +479,13 @@ web_b2_ui_report_name <- function(a) {
   first <- sub("[, ]+[^ ,]+$", "", trimws(sub(";.*$", "", one("authors"))))
   paste0(one("screening_id"), if (nzchar(first)) paste0(" · ", first), if (nzchar(one("year"))) paste0(" ", one("year")))
 }
+# A file name people recognise: "Rastogi 2024.pdf". Only a suggestion.
+web_b2_ui_pdf_name <- function(a) {
+  one <- function(k) trimws(as.character(a[[k]] %||b2% ""))
+  n <- trimws(paste(sub("[, ]+[^ ,]+$", "", trimws(sub(";.*$", "", one("authors")))), one("year")))
+  n <- trimws(gsub("[\\\\/:*?\"<>|[:cntrl:]]", "", n))
+  paste0(if (nzchar(n)) n else one("screening_id"), ".pdf")
+}
 # PDF list of the full-text stage: what was added by the free PDF search (to
 # check) and what the researcher still has to upload, each with a link.
 web_b2_ui_pdf_list <- function(x, running = FALSE) {
@@ -487,6 +494,13 @@ web_b2_ui_pdf_list <- function(x, running = FALSE) {
   has <- vapply(rows, function(a) !is.null(a$.pdf_sha256), logical(1))
   open <- vapply(rows, function(a) as.character(a$.row_id), "") %in% web_b2_not_retrieved_candidates(x)
   auto <- has & vapply(rows, function(a) is.list(a$.pdf_origin), logical(1))
+  check <- function(a) as.character(a$.pdf_check %||b2% "")
+  differs <- has & !auto & vapply(rows, function(a) identical(check(a), "DIFFERS"), logical(1))
+  upload_note <- function(a) switch(check(a),
+    MATCH = "PDF saved. Its title matches this report.",
+    DIFFERS = shiny::strong(style = "color:#9a3412;", "This report's title was not found in the PDF. Open it and check that it is the right paper."),
+    UNREADABLE = "PDF saved. Its title could not be checked automatically. Open it and check.",
+    "PDF saved.")
   found <- x$free_pdf_search$results
   link <- function(url, text) if (grepl("^https://[^[:space:]\"<>]+$", url))
     shiny::tags$a(href = url, target = "_blank", rel = "noopener noreferrer", text)
@@ -524,8 +538,8 @@ web_b2_ui_pdf_list <- function(x, running = FALSE) {
       table(lapply(rows[auto], function(a) item(a, "Title checked automatically.",
         link(as.character(a$.pdf_origin$url %||b2% ""), "Where it came from"), pick(a, "Open and check"))))),
     if (any(open)) shiny::tagList(shiny::strong(paste0("Still to upload: ", sum(open))), table(lapply(rows[open], missing_item))),
-    if (any(has & !auto)) shiny::tags$details(shiny::tags$summary(style = "cursor:pointer;", paste0("Uploaded by you: ", sum(has & !auto))),
-      table(lapply(rows[has & !auto], function(a) item(a, "PDF saved.", NULL, pick(a, "Open and check"))))))
+    if (any(has & !auto)) shiny::tags$details(open = if (any(differs)) NA, shiny::tags$summary(style = "cursor:pointer;", paste0("Uploaded by you: ", sum(has & !auto))),
+      table(lapply(rows[has & !auto], function(a) item(a, upload_note(a), NULL, pick(a, "Open and check"))))))
 }
 web_b2_ui_now <- function(view, version, saved_ops = character(), op_labels = character(),
                           human_screening_pending = FALSE, fulltext_pending = NULL) {
@@ -2801,6 +2815,8 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
    if(has)shiny::tagList(shiny::downloadButton("evidence_pdf_open","Open the saved PDF"),
      shiny::p(style="margin:12px 0 4px;","Wrong paper? Choose the right PDF below. It replaces the saved one and clears this report's decision.")),
    shiny::fileInput("evidence_pdf_one","Choose the PDF of this report",accept=".pdf",width="100%"),
+   shiny::p(style="margin:0;color:#475569;",shiny::span("Suggested file name:")," ",shiny::strong(web_b2_ui_pdf_name(a)),shiny::br(),
+    shiny::span("Any file name works. The toolkit saves the PDF under the report number.")),
    footer=shiny::tagList(shiny::modalButton("Close"),shiny::actionButton("evidence_pdf_one_save","Save this PDF",class="btn-primary"))))
  })
  output$evidence_pdf_open<-shiny::downloadHandler(

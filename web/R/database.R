@@ -1,5 +1,17 @@
+web_database_info_memo <- new.env(parent = emptyenv())
 web_database_info <- function(con, settings, actor, project_id, version_id, private = FALSE) {
   version <- web_version_root(con, settings, actor, project_id, version_id)
+  sources <- web_pipeline_sources(con,project_id,version_id,"validate_database_inputs")
+  # The page asks again for every saved version, and each answer copies all
+  # saved files and starts the engine. Evidence decisions and full-text PDFs do
+  # not enter it, so versions that differ only in those share one answer. The
+  # saved files were verified against this manifest just above.
+  key <- NULL
+  if (!private) {
+    used <- version$manifest[!grepl("^(config/generated/web_evidence[.]json$|data/raw/full_text/pdfs/)", names(version$manifest))]
+    key <- digest::digest(list(settings$engine_root, settings$data_root, names(used), unlist(used, use.names = FALSE), sources), algo = "sha256")
+    if (!is.null(web_database_info_memo[[key]])) return(web_database_info_memo[[key]])
+  }
   # Canonical path construction may create directories; inspect a disposable copy.
   root <- tempfile("database-info-", settings$data_root); dir.create(root, mode = "0700")
   on.exit(unlink(root, recursive = TRUE), add = TRUE)
@@ -7,11 +19,15 @@ web_database_info <- function(con, settings, actor, project_id, version_id, priv
     dest <- file.path(root, p); dir.create(dirname(dest), recursive = TRUE, showWarnings = FALSE)
     web_assert(file.copy(file.path(version$root, p), dest), "Inputs could not be prepared.", "SYSTEM_FAILED")
   }
-  for(j in web_pipeline_sources(con,project_id,version_id,"validate_database_inputs"))
+  for(j in sources)
     web_overlay_job(con,settings,actor,project_id,version_id,j,root)
   result <- web_engine_call(settings, list(action = "database_context", project_dir = root))
   if (result$status != "COMPLETE") web_error(result$error_code, result$user_message, result$technical$diagnostic)
   if (!private) result$databases <- lapply(result$databases, function(x) {x$target <- NULL; x})
+  if (!is.null(key)) {
+    if (length(web_database_info_memo) >= 50L) rm(list = ls(web_database_info_memo), envir = web_database_info_memo)
+    assign(key, result$databases, envir = web_database_info_memo)
+  }
   result$databases
 }
 # Number of RIS records (end-of-record tags) in a file.
