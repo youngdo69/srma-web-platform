@@ -150,6 +150,36 @@ stopifnot(nowf("pdf")$kind == "human", grepl("^Upload the PDFs", nowf("pdf")$tex
 ko <- jsonlite::fromJSON("web/ui/i18n_ko.json", simplifyVector = FALSE)$exact
 stopifnot(nowf("find")$kind == "human", grepl("Find free PDFs", nowf("find")$text))
 stopifnot(all(c(nowf("find")$text, nowf("pdf")$text, nowf("decision")$text) %in% names(ko)))
+# The approval form itself is not offered before its turn.
+undecided <- rep1("A", retrieval_status = "Available", .pdf_sha256 = "x")
+with_ai <- ft(undecided, decided); with_ai$tables$AI_Eligibility <- list(list(screening_id = "A"))
+stopifnot(web_b2_ui_fulltext_pending(with_ai) == "decision_ai", grepl("^Compare the AI suggestions", nowf("decision_ai")$text),
+  nowf("decision_ai")$kind == "human", nowf("decision_ai")$text %in% names(ko),
+  grepl("1 of 2 done", web_b2_ui_gate_waits(with_ai, "b2_inclusion")), grepl("1 of 3 done", web_b2_ui_gate_waits(ft(rep1("B"), undecided, absent), "b2_inclusion")),
+  web_b2_ui_gate_waits(ft(decided, absent), "b2_inclusion") == "", web_b2_ui_gate_waits(NULL, "b2_inclusion") == "",
+  web_b2_ui_gate_waits(list(stage = "SCREENING", tables = list(AI_Screening = list(1))), "b2_screening") == "It opens after the Excel file with your screening decisions is imported.",
+  web_b2_ui_gate_waits(list(stage = "SCREENING", tables = list(AI_Screening = list(1)), screening_excel_review = list(1)), "b2_screening") == "")
+gate_page <- function(x) {
+  html <- NULL; asked <- character(); said <- ""
+  fake <- function(action, args = list()) { asked <<- c(asked, action); switch(action,
+    view = list(versions = v5, jobs = data.frame(id = character(), version_id = character(), operation = character(), state = character(),
+      created_at = character(), message = character(), progress = integer()), gates = data.frame(id = "g", version_id = "ft", status = "PENDING", gate_type = "b2_inclusion")),
+    evidence_view = x, NULL) }
+  shiny::testServer(function(input, output, session) {
+    notice <- shiny::reactiveVal(""); refresh <- shiny::reactiveVal(0L)
+    web_b2_server(input, output, session, fake, function(expr) tryCatch(expr, error = function(e) NULL), notice, refresh)
+    shiny::observe(said <<- notice())
+  }, {
+    session$setInputs(project = "p", version = "ft"); session$setInputs(evidence_refresh = 1)
+    html <<- output$evidence_gate_ui$html
+    session$setInputs(evidence_gate = "g", evidence_gate_decision = "APPROVED", evidence_gate_rationale = "ok"); session$setInputs(evidence_gate_record = 1)
+  })
+  list(html = html, approved = "decide_gate" %in% asked, said = said)
+}
+early <- gate_page(with_ai); ready <- gate_page(ft(decided, absent))
+stopifnot(grepl("Nothing to approve yet", early$html), !grepl("evidence_gate_record", early$html), !early$approved, grepl("1 of 2 done", early$said),
+  grepl("evidence_gate_record", ready$html), ready$approved)
+cat("PASS: the approval form opens only after every report is decided\n")
 cat("PASS: full-text guide asks for free PDFs, uploads, then decisions, then one approval\n")
 
 # The human decision box: plain words, no numbered policy codes.

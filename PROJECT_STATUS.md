@@ -120,6 +120,12 @@ activated the page had no way to change the search concepts.
   Click to ready page on a copy of that review: 62 s before, 19 s after.
   Uploads also accept any PDF file name, show a suggested one ("Rastogi
   2024.pdf") and point out a PDF without the report's title. Test `fast_save`.
+- Approval before its turn (PM report, branch `fix/approve-when-ready`): while
+  screening or full-text decisions are missing, Step A shows "Nothing to
+  approve yet" with what is missing instead of the approval form, and the
+  page refuses an early approval. After the AI full-text review the guide
+  asks to compare its suggestions with the PDFs. Test
+  `evidence_workflow_guide`; full suite 141/141 PASS.
 - Human screening decisions in plain words (PM feedback on the numbered
   policies): the choices no longer carry circled numbers that the text referred
   to while the list hid two of them. "Step 2" and "Step 3" are one closed
