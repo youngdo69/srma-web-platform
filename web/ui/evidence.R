@@ -524,9 +524,7 @@ web_b2_ui_gate_waits <- function(x, gate_type) {
     return("It opens after the Excel file with your screening decisions is imported.")
   if (!identical(gate_type, "b2_inclusion") || !nzchar(web_b2_ui_fulltext_pending(x))) return("")
   rows <- x$tables$Author_Final_Review
-  val <- function(a, k) trimws(as.character(a[[k]] %||b2% ""))
-  done <- vapply(rows, function(a) !is.null(a$.actor) && (identical(val(a, "retrieval_status"), "Not retrieved") ||
-    (nzchar(val(a, "author_final_decision")) && nzchar(val(a, "study_id")))), logical(1))
+  done <- vapply(rows, web_b2_ui_report_settled, logical(1))
   paste0("It opens after you record Include or Exclude and a Study ID for every report: ", sum(done), " of ", length(rows), " done.")
 }
 web_b2_ui_screening_pending <- function(x) !is.null(x) && identical(x$stage, "SCREENING") &&
@@ -542,6 +540,58 @@ web_b2_ui_pdf_name <- function(a) {
   n <- trimws(paste(sub("[, ]+[^ ,]+$", "", trimws(sub(";.*$", "", one("authors")))), one("year")))
   n <- trimws(gsub("[\\\\/:*?\"<>|[:cntrl:]]", "", n))
   paste0(if (nzchar(n)) n else one("screening_id"), ".pdf")
+}
+# A report is settled when it was not retrieved, or has a decision and a Study ID.
+web_b2_ui_report_settled <- function(a) {
+  val <- function(k) trimws(as.character(a[[k]] %||b2% ""))
+  !is.null(a$.actor) && (identical(val("retrieval_status"), "Not retrieved") ||
+    (nzchar(val("author_final_decision")) && nzchar(val("study_id"))))
+}
+# What the researcher has saved so far in full-text review, and what is left: a
+# small box beside the Save button, newest first, so each save is seen at once.
+# Shows only what this version holds; a button opens that report's fields.
+web_b2_ui_decision_list <- function(x, current = NULL) {
+  rows <- x$tables$Author_Final_Review
+  if (is.null(x) || !identical(x$stage, "FULLTEXT") || !length(rows)) return(NULL)
+  val <- function(a, k) { v <- trimws(as.character(a[[k]] %||b2% "")); if (is.na(v)) "" else v }
+  done <- vapply(rows, web_b2_ui_report_settled, logical(1))
+  at <- vapply(rows, function(a) if (is.null(a$.actor)) "" else val(a, ".timestamp"), "")
+  newest <- if (any(done & nzchar(at))) max(at[done]) else ""
+  saved_at <- function(a) {
+    t <- as.POSIXct(val(a, ".timestamp"), format = "%Y-%m-%dT%H:%M:%OS", tz = "UTC")
+    if (is.null(a$.actor) || is.na(t)) "" else format(t, "%m-%d %H:%M", tz = "")
+  }
+  badge <- function(text, color) shiny::strong(style = paste0("color:", color, ";"), text)
+  small <- function(...) shiny::div(style = "font-size:.88em;color:#475569;", ...)
+  state <- function(a) {
+    decision <- val(a, "author_final_decision")
+    shiny::tagList(
+      if (identical(val(a, "retrieval_status"), "Not retrieved") && !is.null(a$.actor)) badge("Not retrieved", "#475569") else
+      if (is.null(a$.actor) || !nzchar(decision)) badge("Not decided yet", "#9a3412") else
+        badge(decision, if (identical(decision, "Include")) "#166534" else "#991b1b"),
+      if (!is.null(a$.actor) && nzchar(val(a, "author_final_exclusion_reason"))) small(val(a, "author_final_exclusion_reason")),
+      if (!is.null(a$.actor) && nzchar(decision) && !nzchar(val(a, "study_id"))) small(badge("The Study ID is missing.", "#9a3412")),
+      if (!is.null(a$.actor) && nzchar(val(a, "author_notes"))) small(title = val(a, "author_notes"), "With a note"))
+  }
+  item <- function(a, settled) {
+    last <- settled && nzchar(newest) && identical(val(a, ".timestamp"), newest)
+    open <- identical(val(a, ".row_id"), as.character(current %||b2% ""))
+    shiny::tags$tr(style = paste0("border-top:1px solid #e2e8f0;vertical-align:top;", if (last) "background:#ecfdf5;" else if (open) "background:#f1f7fe;"),
+      shiny::tags$td(style = "padding:5px 8px 5px 6px;", title = val(a, "title"),
+        shiny::strong(sub("^.* \u00b7 ", "", web_b2_ui_report_name(a))), small(val(a, "screening_id"))),
+      shiny::tags$td(style = "padding:5px 8px;", state(a)),
+      shiny::tags$td(style = "padding:5px 8px;white-space:nowrap;", small(saved_at(a)), if (last) small(badge("Last saved", "#166534"))),
+      shiny::tags$td(style = "padding:5px 6px 5px 0;white-space:nowrap;text-align:right;", shiny::tags$button(type = "button",
+        class = "btn btn-default btn-sm", onclick = sprintf("Shiny.setInputValue('evidence_decision_pick','%s',{priority:'event'})",
+          gsub("[^A-Za-z0-9_-]", "", val(a, ".row_id"))), if (settled) "Check or change" else "Decide")))
+  }
+  table <- function(r, settled) shiny::tags$table(style = "width:100%;border-collapse:collapse;margin:3px 0 10px;",
+    shiny::tags$tbody(lapply(r, item, settled = settled)))
+  shiny::div(style = "max-width:640px;max-height:760px;overflow:auto;margin:0 0 15px;padding:12px 14px;border:1px solid #a6c5e4;border-radius:10px;background:#fff;",
+    shiny::strong(style = "font-size:1.05em;", "Your saved decisions"),
+    shiny::p(style = "margin:2px 0 8px;", paste0(sum(done), " of ", length(rows), " reports decided and saved.")),
+    if (any(done)) shiny::tagList(shiny::strong(paste0("Saved: ", sum(done))), table(rows[done][order(at[done], decreasing = TRUE)], TRUE)),
+    if (any(!done)) shiny::tagList(shiny::strong(paste0("Still to decide: ", sum(!done))), table(rows[!done], FALSE)))
 }
 # PDF list of the full-text stage: what was added by the free PDF search (to
 # check) and what the researcher still has to upload, each with a link.
@@ -780,12 +830,12 @@ Shiny.addCustomMessageHandler('srmaTargetOutcomeSaveButton', function(x) {
  shiny::selectInput("evidence_table","Review section",character()),
  shiny::uiOutput("evidence_reviewer_summary"),shiny::textInput("evidence_filter","Find title, ID or review status"),
  shiny::selectInput("evidence_queue","Show records",c("All records"="all","AI Include / Unclear priority"="ai_priority","Needs Human entry"="pending","Unclear / needs attention"="uncertain")),
- shiny::selectInput("evidence_row","Record / result",character()),shiny::uiOutput("evidence_row_none"),shiny::uiOutput("evidence_context"),shiny::tableOutput("evidence_details"),shiny::uiOutput("evidence_ai_study_draft_ui"),shiny::uiOutput("evidence_ai_outcome_draft_ui"),shiny::uiOutput("evidence_fields"),
+ shiny::selectInput("evidence_row","Record / result",character()),shiny::uiOutput("evidence_row_none"),shiny::uiOutput("evidence_context"),shiny::tableOutput("evidence_details"),shiny::uiOutput("evidence_ai_study_draft_ui"),shiny::uiOutput("evidence_ai_outcome_draft_ui"),shiny::uiOutput("evidence_fields_intro"),shiny::uiOutput("evidence_decision_list_ui"),shiny::uiOutput("evidence_fields"),
  shiny::uiOutput("evidence_proposal_controls"),
  shiny::uiOutput("evidence_add_outcome_control"),
  shiny::uiOutput("evidence_save_control"),
  shiny::uiOutput("evidence_verify_controls"),
- shiny::uiOutput("evidence_pdf_controls")),
+ shiny::uiOutput("evidence_pdf_controls"),shiny::div(style="clear:both;")),
  shiny::uiOutput("evidence_next_step"))
 web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
  packet<-shiny::reactiveVal(NULL)
@@ -2699,11 +2749,31 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
    shiny::fileInput("evidence_pdf","Full-text PDF for selected report",accept=".pdf"),
    shiny::actionButton("evidence_upload","Save PDF in a new version"))
  })
+ # Saved decisions beside the decision fields and the Save button, in the space
+ # they leave free. Shown also before a report is chosen.
+ output$evidence_decision_list_ui<-shiny::renderUI({
+  x<-packet()
+  if(is.null(x)||!identical(x$stage,"FULLTEXT")||!identical(input$evidence_table,"Author_Final_Review"))return(NULL)
+  shiny::tagList(shiny::tags$style(
+    "#evidence_decision_list_ui{float:right;width:calc(100% - 330px);}@media(max-width:900px){#evidence_decision_list_ui{float:none;width:auto;}}"),
+   web_b2_ui_decision_list(x,input$evidence_row))
+ })
+ output$evidence_fields_intro<-shiny::renderUI({
+  x<-packet();a<-selected()
+  if(!identical(x$stage,"FULLTEXT")||!identical(input$evidence_table,"Author_Final_Review"))return(NULL)
+  shiny::tagList(
+   shiny::div(
+    style="margin:10px 0;padding:9px 12px;border-left:3px solid #6b7280;background:#f8fafc;",
+    shiny::strong("Full-text decision — editable"),
+    shiny::p(style="margin:4px 0 0;",
+     "Select any report, including one previously saved, to revise its Include/Exclude decision, Study ID, or notes. Saving creates a new Evidence Version.")),
+   web_b2_ui_eligibility_hint(x,a),
+   if(!is.null(a$.pdf_sha256))shiny::p(shiny::tags$button(type="button",class="btn btn-default btn-sm",
+    onclick=sprintf("Shiny.setInputValue('evidence_pdf_pick','%s',{priority:'event'})",gsub("[^A-Za-z0-9_-]","",as.character(a$.row_id))),"Open this report's PDF")))
+ })
  output$evidence_fields<-shiny::renderUI({
   x<-packet();a<-selected();fields<-field_names()
   if(!length(fields))return(NULL)
-  human_editor<-identical(x$stage,"FULLTEXT") &&
-    identical(input$evidence_table,"Author_Final_Review")
   outcome_editor<-identical(x$stage,"EXTRACTION") &&
     identical(input$evidence_table,"Target_Outcome_Verification")
   # The project-specific outcome definition can contain a prose list of
@@ -2748,14 +2818,6 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
      width=width)
   })
   shiny::tagList(
-   if(human_editor)shiny::div(
-    style="margin:10px 0;padding:9px 12px;border-left:3px solid #6b7280;background:#f8fafc;",
-    shiny::strong("Full-text decision — editable"),
-    shiny::p(style="margin:4px 0 0;",
-     "Select any report, including one previously saved, to revise its Include/Exclude decision, Study ID, or notes. Saving creates a new Evidence Version.")),
-   if(human_editor)web_b2_ui_eligibility_hint(x,a),
-   if(human_editor&&!is.null(a$.pdf_sha256))shiny::p(shiny::tags$button(type="button",class="btn btn-default btn-sm",
-    onclick=sprintf("Shiny.setInputValue('evidence_pdf_pick','%s',{priority:'event'})",gsub("[^A-Za-z0-9_-]","",as.character(a$.row_id))),"Open this report's PDF")),
    if(ambiguous)shiny::div(
     style="border-left:4px solid #b45309;padding:10px 14px;margin:10px 0 18px;max-width:1080px;",
     shiny::strong("Possible multiple endpoints in one outcome name — check before use"),
@@ -2876,6 +2938,15 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
  })
  # The PDFs of the reports under review: one button adds the free copies the
  # toolkit may download; the rest is a list with a link and an upload button.
+ # Opens one report from the list: its number in the search box leaves only it.
+ shiny::observeEvent(input$evidence_decision_pick,{
+  x<-packet();shiny::req(x,identical(x$stage,"FULLTEXT"))
+  hit<-Filter(function(a)identical(as.character(a$.row_id),as.character(input$evidence_decision_pick)),x$tables$Author_Final_Review)
+  shiny::req(length(hit)==1L)
+  shiny::updateSelectInput(session,"evidence_table",selected="Author_Final_Review")
+  shiny::updateSelectInput(session,"evidence_queue",selected="all")
+  shiny::updateTextInput(session,"evidence_filter",value=as.character(hit[[1L]]$screening_id))
+ })
  evidence_pdf_picked<-shiny::reactiveVal(NULL)
  pdf_search_running<-shiny::reactive({
   now<-evidence_now()

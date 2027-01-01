@@ -139,6 +139,10 @@ activated the page had no way to change the search concepts.
   and an opened version is read once. Hash and key checks are unchanged.
   Test `fast_save`; full suite 141/141 PASS (one test double corrected and
   that test rerun).
+- Full-text review shows "Your saved decisions" beside the decision fields and
+  the Save button (PM request): saved reports newest first with decision,
+  reason, note and time, then the reports still to decide; a button opens the
+  report. Test `evidence_workflow_guide`; full suite 141/141 PASS.
 - Human screening decisions in plain words (PM feedback on the numbered
   policies): the choices no longer carry circled numbers that the text referred
   to while the list hid two of them. "Step 2" and "Step 3" are one closed

@@ -1,6 +1,13 @@
 {
 "exact": {
-"No extra exclusion (default)": "추가 제외 없음 (기본값)",
+"Last saved": "마지막 저장",
+    "With a note": "메모 있음",
+    "Your saved decisions": "내가 저장한 결정",
+    "Not decided yet": "아직 결정 전",
+    "Check or change": "확인·수정",
+    "Decide": "결정하기",
+    "The Study ID is missing.": "연구 ID가 비어 있습니다.",
+    "No extra exclusion (default)": "추가 제외 없음 (기본값)",
 "Exclude studies without a comparison group": "비교군이 없는 연구 제외",
 "Exclude records the AI marked Unclear": "AI가 '불확실'로 판정한 문헌 제외",
 "Exclude both of these groups": "위 두 가지 모두 제외",
@@ -3352,7 +3359,10 @@
 "Could not prepare the PDF.": "PDF를 준비하지 못했습니다."
 },
 "patterns": [
-["It opens after you record Include or Exclude and a Study ID for every report: (\\d+) of (\\d+) done\\.", "논문마다 포함/제외와 연구 ID를 모두 기록하면 열립니다. ($2편 중 $1편 완료)"],
+["(\\d+) of (\\d+) reports decided and saved\\.", "논문 $2편 중 $1편의 결정을 저장했습니다."],
+    ["Saved: (\\d+)", "저장함: $1편"],
+    ["Still to decide: (\\d+)", "아직 결정할 논문: $1편"],
+    ["It opens after you record Include or Exclude and a Study ID for every report: (\\d+) of (\\d+) done\\.", "논문마다 포함/제외와 연구 ID를 모두 기록하면 열립니다. ($2편 중 $1편 완료)"],
 ["(\\d+) of (\\d+) reports have a PDF\\.", "논문 $2편 중 $1편에 PDF가 있습니다."],
 ["Added automatically: (\\d+)", "자동으로 추가됨: $1편"],
 ["Still to upload: (\\d+)", "직접 올려야 할 논문: $1편"],

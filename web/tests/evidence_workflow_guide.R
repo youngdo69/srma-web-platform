@@ -195,7 +195,8 @@ step_page <- function(x, op = "recommend_eligibility") {
     session$setInputs(project = "p", version = "ft", evidence_operation = op, evidence_table = "Author_Final_Review", evidence_filter = "", evidence_queue = "all")
     session$setInputs(evidence_refresh = 1)
     out <<- list(status = output$evidence_job_status$html, button = sent[[length(sent)]])
-    session$setInputs(evidence_row = "A"); out$fields <<- output$evidence_fields$html
+    out$list <<- output$evidence_decision_list_ui$html # shown before a report is chosen
+    session$setInputs(evidence_row = "A"); out$fields <<- paste(output$evidence_fields_intro$html, output$evidence_fields$html)
     session$setInputs(evidence_filter = "no such words"); out$none <<- output$evidence_row_none$html
     session$setInputs(evidence_run = 1)
   }, session = session)
@@ -206,6 +207,7 @@ other <- utils::modifyList(decided, list(.row_id = "C", screening_id = "C")); wi
 done <- step_page(with_ai); open <- step_page(ft(undecided, other))
 stopifnot(isTRUE(done$button$disabled), done$button$label == "Done", grepl("saved in this version", done$status), !done$started,
   !isTRUE(open$button$disabled), grepl("Not started", open$status), open$started,
+  grepl("1 of 2 reports decided and saved.", done$list, fixed = TRUE),
   grepl("left this one to you", done$fields), grepl("Timing is unclear", done$fields), grepl("Open this report", done$fields), grepl("Your decision", done$fields), !grepl("author final", done$fields),
   !grepl("AI suggestion", open$fields), grepl("No record matches", done$none),
   web_b2_ui_step_done(list(stage = "SCREENING", tables = list(AI_Screening = list(1))), "recommend_screening"),
@@ -213,6 +215,19 @@ stopifnot(isTRUE(done$button$disabled), done$button$label == "Done", grepl("save
 people <- list(list(screening_id = "S1", authors = "Rastogi V; Doe J", year = "2024"), list(screening_id = "S2", authors = "Gallitto E", year = "2024"))
 found <- function(q) vapply(web_b2_ui_find_rows(people, q), `[[`, "", "screening_id")
 stopifnot(identical(found("Rastogi 2024"), "S1"), identical(found(" 2024  rastogi "), "S1"), length(found("2024")) == 2L, length(found("")) == 2L, !length(found("Rastogi 2023")))
+# The list of saved decisions shows what this version holds, not what the AI suggests.
+listed <- function(...) as.character(web_b2_ui_decision_list(list(stage = "FULLTEXT", tables = list(Author_Final_Review = list(...),
+  AI_Eligibility = list(list(screening_id = "S2", agent_decision = "Exclude"))))))
+one <- function(id, ...) utils::modifyList(list(.row_id = paste0("r", id), screening_id = id, authors = "Rastogi V; Doe J", year = "2024", title = paste("Title", id)), list(...))
+l <- listed(one("S1", .actor = "me", .timestamp = "2027-01-01T04:34:45.703088Z", author_final_decision = "Include", study_id = "Rastogi 2024", author_notes = "My <b>note</b>"),
+  one("S2"), one("S3", .actor = "me", author_final_decision = "Exclude", author_final_exclusion_reason = "Wrong timing"),
+  one("S4", .actor = "me", retrieval_status = "Not retrieved"), one("S5", author_final_decision = "Include", study_id = "Old"))
+at <- format(as.POSIXct("2027-01-01 04:34:45", tz = "UTC"), "%m-%d %H:%M", tz = "")
+count <- function(p) lengths(regmatches(l, gregexpr(p, l, fixed = TRUE)))
+stopifnot(grepl("2 of 5 reports decided and saved.", l, fixed = TRUE), grepl("Saved: 2", l, fixed = TRUE), grepl("Still to decide: 3", l, fixed = TRUE),
+  grepl(at, l, fixed = TRUE), grepl("My &lt;b&gt;note", l, fixed = TRUE), count("Not decided yet") == 2L, grepl("Wrong timing", l), count("The Study ID is missing.") == 1L,
+  count("Check or change") == 2L, regexpr("S4", l) < regexpr("Still to decide", l), count("Last saved") == 1L,
+  is.null(web_b2_ui_decision_list(NULL)), is.null(web_b2_ui_decision_list(list(stage = "EXTRACTION", tables = list(Author_Final_Review = list(one("S1")))))))
 cat("PASS: a finished AI step is locked; its suggestion is shown beside the decision; search finds author and year\n")
 cat("PASS: the approval form opens only after every report is decided\n")
 cat("PASS: full-text guide asks for free PDFs, uploads, then decisions, then one approval\n")
