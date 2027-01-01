@@ -116,6 +116,7 @@ web_c1_plan <- function(con,settings,actor,project_id,version_id,spec) {
  rows<-lapply(ids,function(id){hit<-Filter(function(a)identical(a$outcome_row_id,id),verified);web_assert(length(hit)==1L,"Unknown extraction row.");hit[[1]]})
  web_assert(all(vapply(rows,function(a)!is.null(a$.verified_by)&&a$verification_status %in% c("Verified","Corrected")&&identical(a$human_include_in_planned_analysis,"Yes")&&a$screening_id %in% unlist(c$packet$included_reports),logical(1))),"Use only included, independently verified extraction rows.")
  studies<-vapply(rows,function(a)a$study_id %||b2% "",character(1));web_assert(all(nzchar(studies))&&!anyDuplicated(studies),"Resolve dependent or overlapping reports before pooling.","USER_ACTION_REQUIRED")
+ web_study_overlap_assert(con,project_id,c$packet,d$screening_id)
  rob<-web_c1_csv(file.path(root0,"results/risk_of_bias/rob_final_combined.csv"));web_assert(all(d$screening_id %in% rob$screening_id),"Some selected reports lack Human-reviewed risk of bias.")
  for(k in c("outcome","timepoint","design")) {
   values<-switch(k,outcome=d$outcome_name,timepoint=web_c1_analysis_timepoints(d),design=d$design_class)
@@ -166,7 +167,8 @@ web_c1_guard <- function(con,settings,actor,project_id,version_id,operation) {
  web_assert(c$packet$stage=="PLAN","Run an explicitly approved analysis plan, not a result version.")
  g<-web_query(con,"SELECT id FROM gates WHERE project_id=?p AND version_id=?v AND gate_type='analysis_plan' AND status='APPROVED'",p=project_id,v=version_id)
  web_assert(nrow(g)==1L,"Explicit Human approval of this exact analysis plan is required.","USER_ACTION_REQUIRED")
- web_c1_evidence(con,settings,actor,project_id,c$packet$evidence_version)
+ evidence<-web_c1_evidence(con,settings,actor,project_id,c$packet$evidence_version)
+ web_study_overlap_assert(con,project_id,evidence$packet,c$packet$plan$report_ids)
  web_science_settings(settings);invisible(TRUE)
 }
 web_c1_accept <- function(con,settings,actor,project_id,version_id,job_id) {

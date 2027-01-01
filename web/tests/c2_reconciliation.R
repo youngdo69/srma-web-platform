@@ -14,7 +14,32 @@ web_c2_fetch_references<-function(engine,pmids,settings=NULL){
 cat2<-web_c2_catalog(con,s,actor,ready$project_id,ready$version_id)
 selected<-c(primary$version_id,sens_approved$version_id);aids<-cat2$artifacts$id[cat2$artifacts$analysis_version %in% selected]
 mspec<-list(title="Author-review workflow demonstration",language="English",analyses=as.list(selected),artifacts=as.list(aids),pmids=list("33782057"),rationale="Non-private synthetic evidence; genuine reporting-guideline reference")
+# Follow-ups of the study notes on real versions: shared patients stop pooling,
+# an approved sensitivity analysis settles itself, open ones stop the manuscript.
+fu<-function(kind,studies,note)web_study_followup_add(con,s,actor,ready$project_id,ready$version_id,kind,as.list(studies),note)$key
+fu_state<-function()web_study_followup_view(con,s,actor,ready$project_id,ready$version_id)
+stopifnot(!length(fu_state()$items))
+fu_packet<-web_b2_context(con,s,actor,ready$project_id,ready$version_id)$packet
+fu_of<-function(v)web_study_of_reports(fu_packet,web_c1_context(con,s,actor,ready$project_id,v)$packet$plan$report_ids)
+fu_all<-fu_of(primary$version_id);fu_out<-setdiff(fu_all,fu_of(sens_approved$version_id));stopifnot(length(fu_all)>1L,length(fu_out)>0L)
+fu_sens<-fu("SENSITIVITY",fu_out[1L],"Synthetic: repeat the analysis without this study")
+stopifnot(identical(fu_state()$items[[1L]]$status,"DONE"),fu_state()$open==0L)
+fu_over<-fu("OVERLAP",fu_all[1:2],"Synthetic: same registry")
+fu_plan<-web_c1_context(con,s,actor,ready$project_id,primary$version_id)$packet$plan
+e<-reject(web_study_overlap_assert(con,ready$project_id,fu_packet,fu_plan$report_ids));stopifnot(grepl("share patients",conditionMessage(e)))
+e<-reject(web_c2_plan(con,s,actor,ready$project_id,ready$version_id,mspec));stopifnot(grepl("share patients",conditionMessage(e)))
+invisible(web_study_followup_save(con,s,actor,ready$project_id,ready$version_id,fu_over,"NOT_NEEDED","Synthetic: different years"))
+fu_dev<-fu("DEVIATION",fu_all[1L],"the synthetic window was wider than planned")
+e<-reject(web_c2_plan(con,s,actor,ready$project_id,ready$version_id,mspec));stopifnot(grepl("Settle the follow-ups",conditionMessage(e)))
+fu_text<-paste(fu_all[1L],"was included as a protocol deviation: the synthetic window was wider than planned.")
+invisible(web_study_followup_save(con,s,actor,ready$project_id,ready$version_id,fu_dev,"DONE",fu_text))
 mp<-web_c2_plan(con,s,actor,ready$project_id,ready$version_id,mspec)
+fu_x<-web_c2_context(con,s,actor,mp$project_id,mp$version_id,TRUE,TRUE)$packet
+stopifnot(length(fu_x$source$study_followups)==2L,
+ !web_study_followups_changed(con,s,actor,mp$project_id,fu_x,fu_packet),
+ all(c(paste0("note_",fu_dev,"/study_followup"),paste0("note_",fu_sens,"/study_followup")) %in% names(fu_x$source$statistical_methods$records)) ||
+  identical(unlist(fu_x$source$statistical_methods$gaps),"approved_protocol"))
+cat("PASS: study note follow-ups block, settle and reach the manuscript plan\n")
 # Plans are FINAL_MANUSCRIPT_ONLY: no plan gate; the author approves the finished manuscript.
 stopifnot(identical(web_c2_context(con,s,actor,mp$project_id,mp$version_id,TRUE,TRUE)$packet$review_mode,"FINAL_MANUSCRIPT_ONLY"),
  !nrow(web_query(con,"SELECT id FROM gates WHERE version_id=?v AND gate_type='manuscript_plan'",v=mp$version_id)))

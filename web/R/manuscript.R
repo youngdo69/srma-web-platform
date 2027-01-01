@@ -359,6 +359,7 @@ web_c2_plan <- function(con,settings,actor,project_id,version_id,spec) {
  source$facts<-web_c2_facts(source,settings$engine_root)
  watermark<-web_c2_watermark(con,project_id)
  x<-list(manuscript_id=web_id(),evidence_version=version_id,analysis_watermark=watermark,stage="PLAN",review_mode="FINAL_MANUSCRIPT_ONLY",spec=spec,source=source,sections=list(),created_at=web_now())
+ x$source$study_followups<-web_study_followups_freeze(con,settings,actor,project_id,version_id,c$packet,c(ids,nets))
  x$source$statistical_methods<-tryCatch(web_stat_draft_source(con,settings,actor,project_id,x,c$packet,c$version),
    error=function(e)list(status="NOT_ASSESSED",gaps=list("source_verification"),records=list()))
  x$source$facts<-c(x$source$facts,web_stat_methods_facts(x$source$statistical_methods,version_id))
@@ -950,6 +951,7 @@ web_c2_narrative_plan <- function(con,settings,actor,project_id,version_id,spec)
     analysis_watermark=watermark[[1L]],stage="PLAN",
     review_mode="FINAL_MANUSCRIPT_ONLY",spec=spec,
     source=source,sections=list(),created_at=web_now())
+  x$source$study_followups<-web_study_followups_freeze(con,settings,actor,project_id,version_id,a$context$packet,ids)
   x$source$statistical_methods<-tryCatch(web_stat_draft_source(con,settings,actor,project_id,x,a$context$packet,a$context$version),
     error=function(e)list(status="NOT_ASSESSED",gaps=list("source_verification"),records=list()))
   x$source$facts<-c(x$source$facts,web_stat_methods_facts(x$source$statistical_methods,version_id))
@@ -1021,6 +1023,10 @@ web_c2_reissue_plan <- function(con,settings,actor,project_id,version_id,spec) {
     "USER_ACTION_REQUIRED")
   web_assert(is.list(spec) && identical(web_c2_hash(spec),web_c2_hash(x$spec)),
     "Regeneration must use the EXACT frozen manuscript specification. Select the original Evidence Version for changed inputs.",
+    "STALE_UPSTREAM_VERSION")
+  followup_packet<-web_b2_context(con,settings,actor,project_id,x$evidence_version)$packet
+  web_assert(!web_study_followups_changed(con,settings,actor,project_id,x,followup_packet),
+    "The follow-ups from your study notes changed after this manuscript was planned. Generate the manuscript from the study data version instead.",
     "STALE_UPSTREAM_VERSION")
   web_assert(length(x$source$references$records)>0L,
     "The existing manuscript has no verified references.","USER_ACTION_REQUIRED")
@@ -1100,6 +1106,8 @@ web_c2_plan <- function(con,settings,actor,project_id,version_id,spec) {
   # Catch R/39/Scientific library incompatibility before any PubMed request.
   web_c2_pubmed_isolated(settings$engine_root,settings,"preflight")
   c <- web_b2_context(con,settings,actor,project_id,version_id)
+  # Follow-ups from the study notes are settled before any reference lookup.
+  web_study_followups_freeze(con,settings,actor,project_id,version_id,c$packet,c(spec$analyses,spec$networks))
   if(web_c2_handoff_narrative(c$packet))
     return(web_c2_narrative_plan(con,settings,actor,project_id,version_id,spec))
   web_c2_plan_canonical(con,settings,actor,project_id,version_id,spec)
@@ -3149,6 +3157,8 @@ web_c2_auto_draft <- function(x, engine, out, job_id="", scientific_library="", 
   if(!grepl("overall|in conclusion|taken together|collectively|in summary",ending,perl=TRUE))
     discussion_end<-paste(discussion_end,
       paste0("Taken together, ",sub("^[Tt]he ","the ",conclusions)),sep="\n\n")
+  followup_limits<-web_study_limitations(x$source$study_followups)
+  if(nzchar(followup_limits))discussion_end<-paste(discussion_end,followup_limits,sep="\n\n")
   pieces<-c(paste0("# ",web_c2_9b_title(x)),"## Abstract",abstract,
     "## Keywords",paste("systematic review;",if(narrative)"narrative synthesis" else
       if(is.list(nma))"network meta-analysis" else "meta-analysis"),

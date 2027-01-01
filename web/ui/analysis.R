@@ -1,5 +1,6 @@
 web_c1_ui <- function() shiny::tabPanel("Meta-analysis",
  shiny::uiOutput("analysis_stepper"),
+ shiny::uiOutput("analysis_followups"),
  srma_step(1,"Choose the study data",hint="Pick a group of comparable results from your approved study data.",
   shiny::tableOutput("analysis_groups"),
   shiny::selectInput("analysis_group","Result group",character()),shiny::selectInput("analysis_rows","Data rows to include",character(),multiple=TRUE),

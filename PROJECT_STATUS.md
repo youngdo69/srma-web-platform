@@ -1,3 +1,23 @@
+# STUDY NOTES — Notes become follow-ups — 2027-01-01
+
+Branch `feature/study-notes`. Full-text notes were kept but read by nothing
+later. New module `study_notes` (R + ui):
+- Fixed rules (no AI, no cost) find five kinds of follow-up in the notes of
+  included studies: shared patients, sensitivity analysis, protocol deviation,
+  question for the authors, check before pooling. More can be added by hand.
+- Studies that share patients cannot be pooled together: checked when a
+  pairwise or network plan is saved, when it runs, and for the manuscript.
+- A sensitivity analysis is done only when its approved result exists; it can
+  otherwise only be "not done" with a reason.
+- The manuscript plan waits until all are settled and freezes them. Methods
+  gets fixed sentences (same records for draft and R/40 check), the Discussion
+  one limitations sentence. Manuscripts without follow-ups are unchanged.
+- The list is on the Meta-analysis, Network and Manuscript pages; the note is
+  shown beside the extraction and risk-of-bias tables.
+- Answers are append-only audit events, so there is no database migration.
+- Tests `study_notes`, `c2_reconciliation`; full suite 142/142 PASS (three
+  re-run after a fix). No paid check run.
+
 # REVIEW LIST — "Li 2022" opens Li 2022 — 2027-01-01
 
 Branch `fix/author-year-search`. The search box matched pieces of words, so

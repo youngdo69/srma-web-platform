@@ -2,6 +2,7 @@
 # do now, for each workflow situation. Synthetic view tables only.
 source("web/load.R")
 source("web/ui/evidence.R")
+source("web/ui/study_notes.R")
 `%||b2%` <- function(x, y) if (is.null(x) || !length(x) || is.na(x[1])) y else x
 versions <- function(...) {
   r <- list(...)
