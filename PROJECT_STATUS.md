@@ -126,6 +126,11 @@ activated the page had no way to change the search concepts.
   page refuses an early approval. After the AI full-text review the guide
   asks to compare its suggestions with the PDFs. Test
   `evidence_workflow_guide`; full suite 141/141 PASS.
+- Recording full-text decisions (PM report, branch `fix/lock-finished-step`):
+  a finished AI step is locked in Step B while its result is in the version
+  and cannot be started (and paid for) again; the review opens on the decision
+  fields, shows the AI suggestion and the PDF button beside them, and search
+  finds "Rastogi 2024". PDF Result Discovery keeps its own button rules.
 - Human screening decisions in plain words (PM feedback on the numbered
   policies): the choices no longer carry circled numbers that the text referred
   to while the list hid two of them. "Step 2" and "Step 3" are one closed
