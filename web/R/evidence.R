@@ -30,9 +30,47 @@ web_b2_ai_operations <- function() c(recommend_screening="SCREENING",recommend_s
 web_b2_operations <- function() c(web_b2_ai_operations(),find_free_pdfs="FULLTEXT",register_fulltext="FULLTEXT",prepare_screening="INPUT",finalize_screening="SCREENING",finalize_included_studies="FULLTEXT",prepare_extraction="INCLUDED",prepare_targeted_verification="EXTRACTION",finalize_extraction="EXTRACTION",prepare_risk_of_bias="VERIFIED",finalize_evidence="ROB")
 web_b2_gates <- function() c(prepare_screening="b2_protocol",finalize_screening="b2_screening",finalize_included_studies="b2_inclusion",finalize_extraction="b2_extraction",finalize_evidence="b2_rob")
 web_b2_packet <- function(root) jsonlite::read_json(file.path(root,"config/generated/web_evidence.json"),simplifyVector=FALSE)
-web_b2_write <- function(root,x) {
+# `before`: the packet read from the file now in `root`. Its large tables that x
+# leaves untouched (thousands of screening records) keep their exact text from
+# that file; only the rest is formatted again. The saved bytes are the same.
+web_b2_write <- function(root,x,before=NULL) {
  dir.create(file.path(root,"config/generated"),recursive=TRUE,showWarnings=FALSE)
- writeLines(web_b2_packet_json(x),file.path(root,"config/generated/web_evidence.json"),useBytes=TRUE)
+ f<-file.path(root,"config/generated/web_evidence.json")
+ kept<-if(is.null(before))list() else web_b2_kept_tables(f,x,before)
+ if(!length(kept))return(writeLines(web_b2_packet_json(x),f,useBytes=TRUE))
+ marked<-list()
+ for(t in names(kept)){mark<-paste0("@@kept-",web_id(),"@@");marked[[mark]]<-kept[[t]];x$tables[[t]]<-mark}
+ eol<-web_b2_eol();text<-paste0(web_b2_packet_json(x),"\n")
+ if(eol!="\n")text<-gsub("\n",eol,text,fixed=TRUE,useBytes=TRUE)
+ writeBin(web_b2_splice(charToRaw(text),marked),f)
+}
+# The line ending writeLines gives a text file on this computer.
+web_b2_eol <- function() if(.Platform$OS.type=="windows")"\r\n" else "\n"
+# JSON texts never hold a raw line break, so a line's indent tells its level.
+web_b2_kept_tables <- function(f,x,before,min_rows=200L) {
+ names<-names(x$tables)
+ if(!file.exists(f)||is.null(names)||anyDuplicated(names)||anyDuplicated(names(before$tables)))return(list())
+ names<-Filter(function(t)grepl("^[A-Za-z0-9_]+$",t)&&is.list(x$tables[[t]])&&length(x$tables[[t]])>=min_rows&&
+   identical(x$tables[[t]],before$tables[[t]]),names)
+ if(!length(names))return(list())
+ bytes<-readBin(f,"raw",file.size(f));eol<-web_b2_eol();out<-list()
+ find<-function(text,from)grepRaw(charToRaw(text),bytes,offset=from,fixed=TRUE)
+ tables<-find(paste0(eol,"  \"tables\": {",eol),1L);if(!length(tables))return(list())
+ for(t in names) {
+  key<-paste0(eol,"    \"",t,"\": ");at<-find(paste0(key,"[",eol,"      {",eol),tables);if(!length(at))next
+  start<-at+nchar(key);end<-find(paste0(eol,"    ]"),start);if(!length(end))next
+  out[[t]]<-bytes[start:(end+nchar(eol)+4L)]
+ }
+ out
+}
+# Puts each raw text in `parts` in place of its quoted mark, in file order.
+web_b2_splice <- function(left,parts) {
+ out<-list()
+ for(mark in names(parts)) {
+  quoted<-charToRaw(paste0("\"",mark,"\""));at<-grepRaw(quoted,left,fixed=TRUE)
+  out<-c(out,list(left[seq_len(at-1L)],parts[[mark]]));left<-left[(at+length(quoted)):length(left)]
+ }
+ do.call(c,c(out,list(left)))
 }
 # The exact text jsonlite::write_json(auto_unbox=TRUE,null="null",pretty=TRUE)
 # gives. Large tables of plain text rows (thousands of screening records) are
@@ -47,13 +85,7 @@ web_b2_packet_json <- function(x,min_rows=200L) {
  }
  out<-enc2utf8(as.character(jsonlite::toJSON(x,auto_unbox=TRUE,null="null",pretty=TRUE)))
  if(!length(fast))return(out)
- left<-charToRaw(out);parts<-list()
- for(mark in names(fast)) {
-  quoted<-charToRaw(paste0("\"",mark,"\""));at<-grepRaw(quoted,left,fixed=TRUE)
-  parts<-c(parts,list(left[seq_len(at-1L)],charToRaw(fast[[mark]])))
-  left<-left[(at+length(quoted)):length(left)]
- }
- out<-rawToChar(do.call(c,c(parts,list(left))));Encoding(out)<-"UTF-8"
+ out<-rawToChar(web_b2_splice(charToRaw(out),lapply(fast,charToRaw)));Encoding(out)<-"UTF-8"
  out
 }
 # NULL unless every row is a plain named list of single, non-missing texts.
@@ -783,7 +815,7 @@ web_b2_import_selective_excel <- function(con,settings,actor,project_id,version_
   root<-tempfile("selective-review-",settings$data_root);dir.create(root)
   on.exit(unlink(root,recursive=TRUE),add=TRUE)
   web_copy_version(con,settings,actor,project_id,version_id,root)
-  web_b2_invalidate(root,"SCREENING");web_b2_write(root,x)
+  web_b2_invalidate(root,"SCREENING");web_b2_write(root,x,c$packet)
   saved<-web_b2_save_snapshot(con,settings,actor,project_id,version_id,root,"SCREENING")
   web_audit(con,web_authorize(con,actor,project_id),"SELECTIVE_SCREENING_XLSX_IMPORTED",saved$version_id,
     actor,list(source_version=version_id,upload_sha256=web_sha(src),human_rows=length(idx),
@@ -806,11 +838,23 @@ web_b2_table <- function(x) {
  if(!length(x))return(data.frame())
  jsonlite::fromJSON(as.character(web_json(x)),simplifyDataFrame=TRUE)
 }
+# One page change opens the same version several times, and reading a large
+# review takes about a second. The last two packets are kept by the SHA-256 that
+# web_version_root has just checked; changed content is always read again.
+web_b2_packet_memo <- new.env(parent=emptyenv());web_b2_packet_memo$kept<-list()
+web_b2_saved_packet <- function(version) {
+ sha<-version$manifest[["config/generated/web_evidence.json"]]
+ if(is.null(sha))return(web_b2_packet(version$root))
+ x<-web_b2_packet_memo$kept[[sha]]
+ if(is.null(x))x<-web_b2_packet(version$root)
+ web_b2_packet_memo$kept<-utils::head(c(stats::setNames(list(x),sha),web_b2_packet_memo$kept[setdiff(names(web_b2_packet_memo$kept),sha)]),2L)
+ x
+}
 web_b2_context <- function(con,settings,actor,project_id,version_id) {
  v<-web_version_root(con,settings,actor,project_id,version_id)
  row<-web_query(con,"SELECT * FROM evidence_versions WHERE project_id=?p AND version_id=?v",p=project_id,v=version_id)
  web_assert(nrow(row)==1L,"Start an evidence review from this saved input version first.","USER_ACTION_REQUIRED")
- x<-web_b2_packet(v$root);web_assert(identical(x$stage,row$stage),"Evidence state failed integrity verification.")
+ x<-web_b2_saved_packet(v);web_assert(identical(x$stage,row$stage),"Evidence state failed integrity verification.")
  list(version=v,row=row,packet=x)
 }
 web_b2_save_snapshot <- function(con,settings,actor,project_id,parent_version,root,stage,job_id=NULL,
@@ -821,7 +865,7 @@ web_b2_save_snapshot <- function(con,settings,actor,project_id,parent_version,ro
    web_exec(con,"UPDATE projects SET title=title WHERE id=?p",p=project_id)
    web_c1_current(con,project_id,parent_version)
   }
-  saved<-web_import_project(con,settings,actor,project$workspace_id,root,configuration_only=TRUE,transaction=function(con,f)f())
+  saved<-web_import_project(con,settings,actor,project$workspace_id,root,configuration_only=TRUE,transaction=function(con,f)f(),parent=parent_version)
   web_assert(identical(saved$project_id,project_id),"Evidence project identity changed.")
   web_exec(con,"INSERT INTO evidence_versions VALUES(?v,?p,?parent,?stage,?j,?actor,?now)",v=saved$version_id,p=project_id,parent=parent_version,stage=stage,j=if(is.null(job_id))NA_character_ else job_id,actor=actor,now=web_now())
   ops<-names(web_b2_operations())[web_b2_operations()==stage];kinds<-web_b2_gates()
@@ -968,8 +1012,9 @@ web_b2_accept <- function(con,settings,actor,project_id,version_id,job_id) {
  root<-tempfile("evidence-result-",settings$data_root);dir.create(root);on.exit(unlink(root,recursive=TRUE))
  web_copy_version(con,settings,actor,project_id,version_id,root)
  web_overlay_job(con,settings,actor,project_id,version_id,job_id,root)
- x<-web_b2_packet(root);x$history<-c(x$history,list(list(source_version=version_id,job_id=job_id,operation=j$operation,engine=j$engine_id)))
- web_b2_write(root,x)
+ # The job may have replaced the packet, so the one now in root is the reference.
+ result<-web_b2_packet(root);x<-result;x$history<-c(x$history,list(list(source_version=version_id,job_id=job_id,operation=j$operation,engine=j$engine_id)))
+ web_b2_write(root,x,result)
  web_b2_save_snapshot(con,settings,actor,project_id,version_id,root,x$stage,job_id)
 }
 # Edit contracts are UI/identity permissions, not scientific decision algorithms.
@@ -1351,7 +1396,7 @@ web_b2_save_result_inventory <- function(con,settings,actor,project_id,version_i
   root<-tempfile("result-inventory-",settings$data_root);dir.create(root)
   on.exit(unlink(root,recursive=TRUE))
   web_copy_version(con,settings,actor,project_id,version_id,root)
-  web_b2_invalidate(root,"EXTRACTION");web_b2_write(root,x)
+  web_b2_invalidate(root,"EXTRACTION");web_b2_write(root,x,c$packet)
   web_b2_save_snapshot(con,settings,actor,project_id,version_id,root,"EXTRACTION")
 }
 web_b2_harmonization_mapping_values <- function(values) {
@@ -1666,7 +1711,7 @@ web_b2_save_human_harmonization <- function(con,settings,actor,project_id,versio
   root<-tempfile("human-harmonization-",settings$data_root);dir.create(root)
   on.exit(unlink(root,recursive=TRUE))
   web_copy_version(con,settings,actor,project_id,version_id,root)
-  web_b2_invalidate(root,"EXTRACTION");web_b2_write(root,x)
+  web_b2_invalidate(root,"EXTRACTION");web_b2_write(root,x,c$packet)
   web_b2_save_snapshot(con,settings,actor,project_id,version_id,root,"EXTRACTION")
 }
 
@@ -1706,7 +1751,7 @@ web_b2_save_final_studies <- function(con,settings,actor,project_id,version_id,v
   dir.create(root);on.exit(unlink(root,recursive=TRUE))
   web_copy_version(con,settings,actor,project_id,version_id,root)
   web_b2_invalidate(root,"EXTRACTION")
-  web_b2_write(root,x)
+  web_b2_write(root,x,c$packet)
   web_b2_save_snapshot(con,settings,actor,project_id,version_id,root,"EXTRACTION")
 }
 # RC28.20 Web-only display normalization: group common variables for the UI.
@@ -1851,7 +1896,7 @@ web_b2_save_synthesis_plan <- function(con,settings,actor,project_id,version_id,
   root<-tempfile("synthesis-plan-",settings$data_root);dir.create(root)
   on.exit(unlink(root,recursive=TRUE))
   web_copy_version(con,settings,actor,project_id,version_id,root)
-  web_b2_invalidate(root,"EXTRACTION");web_b2_write(root,x)
+  web_b2_invalidate(root,"EXTRACTION");web_b2_write(root,x,c$packet)
   web_b2_save_snapshot(con,settings,actor,project_id,version_id,root,"EXTRACTION")
 }
 
@@ -2087,7 +2132,7 @@ web_b2_execute_synthesis <- function(con,settings,actor,project_id,version_id,va
   on.exit(unlink(root,recursive=TRUE))
   web_copy_version(con,settings,actor,project_id,version_id,root)
   web_b2_invalidate(root,"EXTRACTION")
-  web_b2_write(root,x)
+  web_b2_write(root,x,c$packet)
   web_b2_save_snapshot(con,settings,actor,project_id,version_id,root,"EXTRACTION")
 }
 
@@ -2126,7 +2171,7 @@ web_b2_save_batch_outcomes <- function(con,settings,actor,project_id,version_id,
   root<-tempfile("batch-outcome-selection-",settings$data_root)
   dir.create(root);on.exit(unlink(root,recursive=TRUE))
   web_copy_version(con,settings,actor,project_id,version_id,root)
-  web_b2_invalidate(root,"EXTRACTION");web_b2_write(root,x)
+  web_b2_invalidate(root,"EXTRACTION");web_b2_write(root,x,c$packet)
   web_b2_save_snapshot(con,settings,actor,project_id,version_id,root,"EXTRACTION")
 }
 # A browser Human edit must start from the newest evidence version OF THE SAME
@@ -2185,7 +2230,7 @@ web_b2_mark_not_retrieved <- function(con,settings,actor,project_id,version_id,v
     reason=reason,actor=actor,at=now,source_version=version_id)))
   root<-tempfile("review-edit-",settings$data_root);dir.create(root);on.exit(unlink(root,recursive=TRUE))
   web_copy_version(con,settings,actor,project_id,version_id,root)
-  web_b2_invalidate(root,x$stage);web_b2_write(root,x)
+  web_b2_invalidate(root,x$stage);web_b2_write(root,x,c$packet)
   web_b2_save_snapshot(con,settings,actor,project_id,version_id,root,x$stage)
 }
 
@@ -2298,7 +2343,7 @@ web_b2_accept_ai_rob <- function(con,settings,actor,project_id,version_id,values
     overall=length(cand$overall),actor=actor,at=now,source_version=version_id)))
   root<-tempfile("review-edit-",settings$data_root);dir.create(root);on.exit(unlink(root,recursive=TRUE))
   web_copy_version(con,settings,actor,project_id,version_id,root)
-  web_b2_invalidate(root,x$stage);web_b2_write(root,x)
+  web_b2_invalidate(root,x$stage);web_b2_write(root,x,c$packet)
   web_b2_save_snapshot(con,settings,actor,project_id,version_id,root,x$stage)
 }
 
@@ -2417,7 +2462,7 @@ web_b2_edit <- function(con,settings,actor,project_id,version_id,table,row_id,va
  if(!is.null(qc_confirmation))x$history<-c(x$history,list(list(event="QC_CONFIRMATION_DRAFT",
    row_id=row_id,actor=actor,source_version=version_id,confirmation=qc_confirmation)))
  root<-tempfile("review-edit-",settings$data_root);dir.create(root);on.exit(unlink(root,recursive=TRUE));web_copy_version(con,settings,actor,project_id,version_id,root)
- web_b2_invalidate(root,x$stage);web_b2_write(root,x);web_b2_save_snapshot(con,settings,actor,project_id,
+ web_b2_invalidate(root,x$stage);web_b2_write(root,x,c$packet);web_b2_save_snapshot(con,settings,actor,project_id,
    version_id,root,x$stage,require_current=require_current)
 }
 web_b2_verify <- function(con,settings,actor,project_id,version_id,table,row_id,approved,rationale,
@@ -2450,7 +2495,7 @@ web_b2_verify <- function(con,settings,actor,project_id,version_id,table,row_id,
  row$verification_status<-"Verified";row$verifier<-actor;row$verified_at<-web_now();row$.verified_by<-actor;row$.source<-if(same)"HUMAN VERIFIED (SINGLE REVIEWER)" else "HUMAN VERIFIED";row$.verification_rationale<-rationale;
  row$.verification_mode<-if(same)"SINGLE_REVIEWER" else "INDEPENDENT";row$.single_reviewer_reason<-if(same)reason else NULL;
  for(k in names(row$.values)){row$.values[[k]]$verification<-"HUMAN VERIFIED";row$.values[[k]]$verifier<-actor;row$.values[[k]]$verified_at<-web_now()};x$tables[[table]][[i]]<-row
- root<-tempfile("verify-edit-",settings$data_root);dir.create(root);on.exit(unlink(root,recursive=TRUE));web_copy_version(con,settings,actor,project_id,version_id,root);web_b2_write(root,x)
+ root<-tempfile("verify-edit-",settings$data_root);dir.create(root);on.exit(unlink(root,recursive=TRUE));web_copy_version(con,settings,actor,project_id,version_id,root);web_b2_write(root,x,c$packet)
  web_b2_save_snapshot(con,settings,actor,project_id,version_id,root,"EXTRACTION")
 }
 `%||b2%`<-function(x,y)if(is.null(x)||!length(x)||is.na(x[1]))y else x
@@ -2492,7 +2537,7 @@ web_b2_upload <- function(con,settings,actor,project_id,version_id,row_id,upload
  root<-tempfile("pdf-version-",settings$data_root);dir.create(root);on.exit(unlink(root,recursive=TRUE));web_copy_version(con,settings,actor,project_id,version_id,root)
  row<-x$tables$Author_Final_Review[[i]];dest<-web_inside(file.path(root,row$.pdf_relative),root,exists=FALSE);dir.create(dirname(dest),recursive=TRUE,showWarnings=FALSE);web_assert(file.copy(source,dest,overwrite=TRUE),"PDF upload failed.")
  row$pdf_status<-"Available";row$retrieval_status<-"Available";row$pdf_path<-row$.pdf_relative;row$.pdf_sha256<-web_sha(dest);row$author_final_decision<-"";row$author_final_exclusion_reason<-"";row$.actor<-NULL;row$.source<-"SYSTEM OUTPUT";row$.pdf_origin<-NULL;row$.uploaded_by<-actor;row$.uploaded_at<-web_now();row$.pdf_check<-web_b2_pdf_check(settings,dest,row)
- x$tables$Author_Final_Review[[i]]<-row;x$tables$AI_Eligibility<-NULL;x<-web_b2_invalidate_packet(x);web_b2_invalidate(root,"FULLTEXT");web_b2_write(root,x)
+ x$tables$Author_Final_Review[[i]]<-row;x$tables$AI_Eligibility<-NULL;x<-web_b2_invalidate_packet(x);web_b2_invalidate(root,"FULLTEXT");web_b2_write(root,x,c$packet)
  saved<-web_b2_save_snapshot(con,settings,actor,project_id,version_id,root,"FULLTEXT")
  web_audit(con,web_authorize(con,actor,project_id),"FULLTEXT_UPLOADED",saved$version_id,actor,list(report=row$screening_id,sha256=row$.pdf_sha256,source_version=version_id))
  saved
@@ -2604,7 +2649,7 @@ web_b2_add_row <- function(con,settings,actor,project_id,version_id,row_id) {
    as.character(unlist(x$editable$Target_Outcome_Verification,use.names=FALSE)),
    web_id(),paste0(source_row$screening_id,"_",web_id()))
  x$tables$Target_Outcome_Verification<-c(rows,list(row))
- root<-tempfile("outcome-revision-",settings$data_root);dir.create(root);on.exit(unlink(root,recursive=TRUE));web_copy_version(con,settings,actor,project_id,version_id,root);web_b2_invalidate(root,"EXTRACTION");web_b2_write(root,x)
+ root<-tempfile("outcome-revision-",settings$data_root);dir.create(root);on.exit(unlink(root,recursive=TRUE));web_copy_version(con,settings,actor,project_id,version_id,root);web_b2_invalidate(root,"EXTRACTION");web_b2_write(root,x,c$packet)
  web_b2_save_snapshot(con,settings,actor,project_id,version_id,root,"EXTRACTION")
 }
 
@@ -2618,7 +2663,7 @@ web_b2_review_proposal <- function(con,settings,actor,project_id,version_id,tabl
  i<-which(vapply(x$tables[[table]],function(a)identical(a$.row_id,row_id),logical(1)));web_assert(length(i)==1L,"This proposal is not in the selected version.")
  x$tables[[table]][[i]]$.human_review<-list(decision=decision,rationale=rationale,actor=actor,at=web_now(),version=version_id)
  root<-tempfile("proposal-review-",settings$data_root);dir.create(root);on.exit(unlink(root,recursive=TRUE))
- web_copy_version(con,settings,actor,project_id,version_id,root);web_b2_write(root,x)
+ web_copy_version(con,settings,actor,project_id,version_id,root);web_b2_write(root,x,c$packet)
  web_b2_save_snapshot(con,settings,actor,project_id,version_id,root,x$stage)
 }
 web_b2_credential_name <- function(engine_root,operation) {

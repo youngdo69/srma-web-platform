@@ -131,6 +131,14 @@ activated the page had no way to change the search concepts.
   and cannot be started (and paid for) again; the review opens on the decision
   fields, shows the AI suggestion and the PDF button beside them, and search
   finds "Rastogi 2024". PDF Result Discovery keeps its own button rules.
+- Saving one decision took about 18 s plus 10 s until the page was ready
+  (real review, 280 MB a version). Now about 6 s plus 4 s from the second
+  save after an app start: untouched tables keep their saved text, the
+  working copy is moved instead of copied, the engine is asked again only
+  for a changed plan, files are searched for private keys once per content,
+  and an opened version is read once. Hash and key checks are unchanged.
+  Test `fast_save`; full suite 141/141 PASS (one test double corrected and
+  that test rerun).
 - Human screening decisions in plain words (PM feedback on the numbered
   policies): the choices no longer carry circled numbers that the text referred
   to while the list hid two of them. "Step 2" and "Step 3" are one closed

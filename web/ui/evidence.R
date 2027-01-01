@@ -49,15 +49,18 @@ web_b2_screening_counts <- function(rows, human_only=FALSE, decision_field="deci
  total <- length(rows)
  if(!total)return(c(Total=0L, Human_entries=0L, Include=0L, Exclude=0L,
                     Uncertain=0L, Other=0L, Pending=0L))
- human <- vapply(rows,function(a) {
+ # Trimmed in one pass: a review has thousands of records.
+ actor <- vapply(rows,function(a) {
   v <- a$.actor
-  !is.null(v) && length(v)==1L && !is.na(v) && nzchar(trimws(as.character(v)))
- },logical(1))
+  if(is.null(v) || length(v)!=1L || is.na(v))"" else as.character(v)
+ },character(1))
+ human <- nzchar(trimws(actor))
  decisions <- vapply(rows,function(a) {
   v <- a[[decision_field]]
   if(is.null(v) || !length(v) || is.na(v[[1L]]))return("")
-  tolower(trimws(as.character(v[[1L]])))
+  as.character(v[[1L]])
  },character(1))
+ decisions <- tolower(trimws(decisions))
  # Do not infer decisions from proposal-review flags or model predictions.
  selected <- if(isTRUE(human_only))human else rep(TRUE,total)
  actual <- decisions[selected]
@@ -142,8 +145,9 @@ web_b2_ui_final_screening_counts <- function(packet) {
  rows<-packet$tables$Reviewer_2
  actor<-vapply(rows,function(r){
   a<-as.character(r$.actor %||b2% "")
-  length(a)==1L && !is.na(a) && nzchar(trimws(a)) && !identical(a,"AI_AGENT_REVIEWER_1")
- },logical(1))
+  if(length(a)==1L && !is.na(a) && !identical(a,"AI_AGENT_REVIEWER_1"))a else ""
+ },character(1))
+ actor<-nzchar(trimws(actor))
  decision<-vapply(rows,function(r)as.character(r$decision %||b2% ""),character(1))
  source<-vapply(rows,function(r)as.character(r$.source %||b2% ""),character(1))
  human_include<-sum(actor & decision=="Include")

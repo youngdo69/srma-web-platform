@@ -27,7 +27,13 @@ web_inside <- function(path, root, exists = TRUE) {
       paste("Path:", path, "Root:", root, "Resolved parent:", parent))
   path
 }
-web_sha <- function(path) digest::digest(file = path, algo = "sha256")
+# Large files go through openssl, which gives the same SHA-256 about twice as fast.
+web_sha <- function(path) {
+  if (!isTRUE(file.size(path) > 1048576) || dir.exists(path) || !requireNamespace("openssl", quietly = TRUE))
+    return(digest::digest(file = path, algo = "sha256"))
+  con <- file(path, "rb"); on.exit(close(con))
+  paste(as.character(openssl::sha256(con)), collapse = "")
+}
 web_settings <- function(engine_root = Sys.getenv("SRMA_ENGINE_ROOT", getwd()),
                          data_root = Sys.getenv("SRMA_WEB_DATA", tools::R_user_dir("srma-web", "data")),
                          backend = Sys.getenv("SRMA_WEB_DB", "sqlite")) {
@@ -129,9 +135,14 @@ web_no_secrets <- function(value,engine_root) {
     "Remove private credentials from project inputs; credentials belong in the operator environment.")
   invisible(TRUE)
 }
-web_no_file_secrets <- function(path,engine_root) {
+# `sha` is the SHA-256 of the file's content: content that was already searched
+# for the same private keys in this process is not searched again.
+web_secret_free <- new.env(parent = emptyenv())
+web_no_file_secrets <- function(path,engine_root,sha=NULL) {
   secrets<-web_operator_secrets(engine_root)
   if(!length(secrets))return(invisible(TRUE))
+  seen<-if(!is.null(sha))paste(sha,digest::digest(secrets,algo="sha256"))
+  if(!is.null(seen)&&isTRUE(web_secret_free[[seen]]))return(invisible(TRUE))
   con<-file(path,"rb");on.exit(close(con));tail<-raw()
   repeat {
     chunk<-readBin(con,"raw",n=4194304L);if(!length(chunk))break
@@ -142,6 +153,10 @@ web_no_file_secrets <- function(path,engine_root) {
       web_assert(!length(grepRaw(charToRaw(secret),bytes,fixed=TRUE)),
         "An output contains a private credential and cannot be saved.","SYSTEM_FAILED")
     tail<-tail(bytes,max(nchar(secrets,type="bytes")))
+  }
+  if(!is.null(seen)) {
+    if(length(web_secret_free)>=20000L)rm(list=ls(web_secret_free),envir=web_secret_free)
+    assign(seen,TRUE,envir=web_secret_free)
   }
   invisible(TRUE)
 }
