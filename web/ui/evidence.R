@@ -528,6 +528,45 @@ web_b2_ui_fulltext_pending <- function(x) {
     (is.null(a$.actor) || !nzchar(val(a, "author_final_decision")) || !nzchar(val(a, "study_id"))), logical(1))
   if (!any(open)) "" else if (length(x$tables$AI_Eligibility)) "decision_ai" else "decision"
 }
+# What data extraction or risk of bias still needs before its approval makes
+# sense: the first open step, in page order; "" when it can be approved.
+# Numbers entered directly in Step 5 (no PDF result selection) stay possible.
+web_b2_ui_stage_todo <- c(
+  extract = "Step B above: choose Extract study and outcome data from full-text PDFs (AI) and click Start (AI cost).",
+  studies = "Step 1 below: check the studies and click Save study selection.",
+  discover = "Step 2 below: click Find results in PDFs (AI cost).",
+  select = "Step 2 below: choose the outcomes to analyze and save them.",
+  common = "Step 3 below: match the chosen results to common outcomes and save them.",
+  plan = "Step 4 below: choose how each outcome is combined and save the plan.",
+  numbers = "Step 5 below: check every number against its PDF and verify it.",
+  outputs = "Step 4 below: click Generate synthesis outputs again, because the numbers changed.",
+  rob = "Judge every risk-of-bias domain and the overall risk of bias of each study below.")
+web_b2_ui_stage_pending <- function(x) {
+  if (is.null(x)) return("")
+  if (identical(x$stage, "ROB")) {
+    rows <- c(x$tables$Domain_Review, x$tables$Overall_Review)
+    return(if (length(rows) && any(vapply(rows, function(a) is.null(a$.actor), logical(1)))) "rob" else "")
+  }
+  if (!identical(x$stage, "EXTRACTION")) return("")
+  val <- function(a, k) as.character(a[[k]] %||b2% "")
+  planned <- Filter(function(a) identical(val(a, "human_include_in_planned_analysis"), "Yes"), x$tables$Target_Outcome_Verification)
+  checked <- function(a) nzchar(val(a, ".verified_by")) && val(a, "verification_status") %in% c("Verified", "Corrected")
+  # The AI extraction comes first: the later steps offer its numbers for checking.
+  if (is.null(x$result_inventory_selection) && !length(planned) && !length(x$tables$AI_outcome_data) &&
+      !length(x$tables$AI_study_characteristics)) return("extract")
+  if (is.null(x$final_study_selection)) return("studies")
+  settled <- function(rows) length(rows) > 0L && all(vapply(rows, checked, logical(1)))
+  if (is.null(x$result_inventory_selection)) {
+    if (length(planned)) return(if (settled(planned)) "" else "numbers")
+    return(if (isTRUE(tryCatch(web_b2_discovery_ready(x), error = function(e) FALSE))) "select" else "discover")
+  }
+  if (!identical(x$human_outcome_harmonization$status, "HUMAN_CONFIRMED")) return("common")
+  if (!identical(x$synthesis_plan$status, "HUMAN_CONFIRMED")) return("plan")
+  pooled <- vapply(Filter(function(a) identical(a$mode, "QUANTITATIVE_CANDIDATE"), x$synthesis_plan$decisions), function(a) val(a, "analysis_group"), character(1))
+  if (length(pooled) && !settled(Filter(function(a) isTRUE(a$.web_harmonized_result) && val(a, "analysis_group") %in% pooled, planned))) return("numbers")
+  if (!isTRUE(x$.synthesis_execution_fresh)) return("outputs")
+  ""
+}
 # Human decisions still missing before the open approval makes sense, as one
 # sentence; "" when the approval can be given now. Every saved PDF, AI result or
 # decision makes a new version with its own approval, so an earlier one is lost.
@@ -535,6 +574,10 @@ web_b2_ui_gate_waits <- function(x, gate_type) {
   if (is.null(x)) return("")
   if (identical(gate_type, "b2_screening") && web_b2_ui_screening_pending(x))
     return("It opens after the Excel file with your screening decisions is imported.")
+  if (gate_type %in% c("b2_extraction", "b2_rob")) {
+    todo <- web_b2_ui_stage_pending(x)
+    return(if (nzchar(todo)) paste("It opens at the end of this stage. Now:", web_b2_ui_stage_todo[[todo]]) else "")
+  }
   if (!identical(gate_type, "b2_inclusion") || !nzchar(web_b2_ui_fulltext_pending(x))) return("")
   rows <- x$tables$Author_Final_Review
   done <- vapply(rows, web_b2_ui_report_settled, logical(1))
@@ -662,7 +705,7 @@ web_b2_ui_pdf_list <- function(x, running = FALSE) {
       table(lapply(rows[has & !auto], function(a) item(a, upload_note(a), NULL, pick(a, "Open and check"))))))
 }
 web_b2_ui_now <- function(view, version, saved_ops = character(), op_labels = character(),
-                          human_screening_pending = FALSE, fulltext_pending = NULL) {
+                          human_screening_pending = FALSE, fulltext_pending = NULL, stage_pending = "") {
   vs <- view$versions
   if (!is.data.frame(vs) || !all(c("id", "version", "evidence_stage") %in% names(vs))) return(NULL)
   row <- vs[vs$id == version, , drop = FALSE]
@@ -676,9 +719,10 @@ web_b2_ui_now <- function(view, version, saved_ops = character(), op_labels = ch
   stage <- col(row, "evidence_stage")
   label_of <- function(op) { l <- unname(op_labels[op]); if (length(l) != 1L || is.na(l)) op else l }
   # parts: plain sentences and, marked by name "label", a step or approval name.
-  out <- function(step, kind, ..., target = NULL, operation = NULL) {
+  # ready: nothing is left to decide first, so the step can be started in one click.
+  out <- function(step, kind, ..., target = NULL, operation = NULL, ready = FALSE) {
     parts <- c(...)
-    list(step = step, kind = kind, parts = parts, text = paste(parts, collapse = " "), target = target, operation = operation)
+    list(step = step, kind = kind, parts = parts, text = paste(parts, collapse = " "), target = target, operation = operation, ready = ready)
   }
   jobs <- view$jobs[view$jobs$version_id == version, , drop = FALSE]
   if (!nzchar(stage)) {
@@ -700,7 +744,8 @@ web_b2_ui_now <- function(view, version, saved_ops = character(), op_labels = ch
   # Full-text review likewise: each PDF or decision saves a new version with its
   # own approval, so approving earlier would have to be repeated.
   fulltext_open <- if (identical(stage, "FULLTEXT") && length(fulltext_pending) == 1L) fulltext_pending else ""
-  if (nrow(gates) && !human_pending && !nzchar(fulltext_open)) {
+  stage_open <- if (stage %in% c("EXTRACTION", "ROB") && length(stage_pending) == 1L) stage_pending else ""
+  if (nrow(gates) && !human_pending && !nzchar(fulltext_open) && !nzchar(stage_open)) {
     g <- unname(web_b2_ui_gate_labels[gates$gate_type[[1L]]]); if (is.na(g)) g <- gates$gate_type[[1L]]
     return(out(step, "approve", c(label = g), "Record your decision in the approval box (Step A)."))
   }
@@ -721,16 +766,37 @@ web_b2_ui_now <- function(view, version, saved_ops = character(), op_labels = ch
   if (identical(fulltext_open, "pdf")) return(out(step, "human", "Upload the PDFs still missing in the PDF list, or record the ones you could not get as Not retrieved right under it. Approval comes after the decisions."))
   if (identical(fulltext_open, "decision")) return(out(step, "human", "Record Include or Exclude and a Study ID for every report in the full-text review section. You can run the AI full-text eligibility review in Step B first for suggestions (AI cost). Approval comes after the decisions."))
   if (identical(fulltext_open, "decision_ai")) return(out(step, "human", "Compare the AI suggestions with the PDFs, then record Include or Exclude and a Study ID for every report in the full-text review section. Approval comes after the decisions."))
+  if (nzchar(stage_open)) return(out(step, "human", web_b2_ui_stage_todo[[stage_open]], "Approval comes at the end."))
+  decided <- view$gates[view$gates$version_id == version & view$gates$gate_type %in% web_b2_gates()[ops], , drop = FALSE]
+  if (any(decided$status == "REJECTED")) return(out(step, "human",
+    "You rejected this version, so it cannot continue. Correct the decisions below; each save makes a new version with its own approval."))
+  # An approval opens exactly one step: that step is next.
+  opened <- names(web_b2_gates())[web_b2_gates() %in% decided$gate_type[decided$status == "APPROVED"]]
+  opened <- setdiff(intersect(opened, ops), c(saved_ops, as.character(jobs$operation[jobs$state == "COMPLETE"])))
+  if (length(opened)) return(out(step, "run", "Choose the step", c(label = label_of(opened[[1L]])),
+    "in Step B and click Start.", operation = opened[[1L]], ready = TRUE))
   # Every report is decided and approved: only finalization is left.
   if (identical(stage, "FULLTEXT") && identical(fulltext_pending, "")) return(out(step, "run", "Choose the step",
-    c(label = label_of("finalize_included_studies")), "in Step B and click Start.", operation = "finalize_included_studies"))
+    c(label = label_of("finalize_included_studies")), "in Step B and click Start.", operation = "finalize_included_studies", ready = TRUE))
   done <- unique(c(saved_ops, as.character(jobs$operation[jobs$state == "COMPLETE"])))
   todo <- setdiff(ops, c(done, "find_free_pdfs", "recommend_study_design", "generate_scope_advisory", "prepare_targeted_verification", "discover_pdf_results"))
   if (!length(todo)) return(out(step, "review", "Review the results below and record the human decisions for this step."))
   op <- todo[[1L]]
   human_first <- grepl("^finalize_", op) && step %in% c(3L, 4L, 5L, 6L)
   out(step, "run", if (human_first) "Record the human decisions below, then choose" else "Choose the step",
-    c(label = label_of(op)), "in Step B and click Start.", operation = op)
+    c(label = label_of(op)), "in Step B and click Start.", operation = op,
+    ready = !human_first && !op %in% names(web_b2_ai_operations())) # a paid step is chosen in Step B
+}
+# The next step with its own Start button, where the approval was given and at
+# the end of the page. No element id: it is shown in two places.
+web_b2_ui_start_next <- function(now) {
+  if (is.null(now) || !isTRUE(now$ready) || !identical(now$kind, "run")) return(NULL)
+  shiny::div(style = "margin:8px 0 2px;",
+    shiny::p(style = "margin:0 0 6px;", shiny::span("Next step:"), " ", shiny::strong(class = "srma-ev-label", unname(now$parts["label"]))),
+    shiny::tags$button(type = "button", class = "btn btn-primary srma-start-next",
+      onclick = sprintf("document.querySelectorAll('.srma-start-next').forEach(function(b){b.disabled=true});Shiny.setInputValue('evidence_run_next','%s',{priority:'event'})", now$operation),
+      "Start this step"),
+    shiny::p(style = "margin:6px 0 0;font-size:13px;color:#475569;", "When it finishes, the result is saved and the next step appears here."))
 }
 web_b2_ui_now_text <- function(now) shiny::tagList(lapply(seq_along(now$parts), function(i) {
   part <- now$parts[[i]]; is_label <- identical(names(now$parts)[i], "label")
@@ -993,6 +1059,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
  job_view<-shiny::reactive({
   shiny::req(input$project)
   shiny::invalidateLater(2000,session)
+  refresh() # an approval or a new version shows at once
   safe(request("view",list(project_id=input$project)))
  })
  saved_history<-shiny::reactive({
@@ -1005,13 +1072,14 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
  # Where the selected version stands (step guide at the top, next step at the
  # end). It follows the polled view; it is drawn again only when it changes.
  evidence_now<-shiny::reactiveVal(NULL)
+ stage_pending<-shiny::reactive(web_b2_ui_stage_pending(packet()))
  shiny::observe({
   view<-job_view();shiny::req(view,input$version)
   h<-saved_history()
   x<-packet()
   now<-web_b2_ui_now(view,input$version,as.character(h$operation),labels,
     human_screening_pending=web_b2_ui_screening_pending(x),
-    fulltext_pending=if(!is.null(x)&&identical(x$stage,"FULLTEXT"))web_b2_ui_fulltext_pending(x))
+    fulltext_pending=if(!is.null(x)&&identical(x$stage,"FULLTEXT"))web_b2_ui_fulltext_pending(x),stage_pending=stage_pending())
   if(!identical(now,shiny::isolate(evidence_now())))evidence_now(now)
  })
  output$evidence_is_evidence_version<-shiny::reactive({
@@ -1032,8 +1100,16 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
  output$evidence_next_step<-shiny::renderUI({
   now<-evidence_now();if(is.null(now))return(NULL)
   shiny::div(class=paste("srma-ev-now srma-ev-next",paste0("srma-ev-now-",now$kind)),
-   shiny::strong("Next: "),web_b2_ui_now_text(now))
+   shiny::strong("Next: "),web_b2_ui_now_text(now),web_b2_ui_start_next(now))
  })
+ # Step B follows the step named under Now, until the researcher chooses another.
+ shiny::observeEvent(evidence_now(),{
+  now<-evidence_now();x<-packet()
+  if(is.null(x)||is.null(now)||!isTRUE(now$ready))return()
+  if(!identical(unname(web_b2_operations()[now$operation]),x$stage))return()
+  if(!identical(input$evidence_operation,now$operation))
+   shiny::updateSelectInput(session,"evidence_operation",selected=now$operation)
+ },priority=-20)
  shiny::observeEvent(input$evidence_open_child,{
   now<-evidence_now();shiny::req(now,identical(now$kind,"open"))
   saved(list(project_id=input$project,version_id=now$target),auto_load=TRUE,return_kind="OPEN")
@@ -1089,7 +1165,9 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     shiny::div(
       style="border-left:4px solid #15803d;background:#f0fdf4;padding:10px 14px;margin:10px 0 14px;border-radius:6px;",
       shiny::strong("✓ Ready to continue"),
-      shiny::span(" — No human approval is pending for this saved version.")
+      shiny::span(" — No human approval is pending for this saved version."),
+      web_b2_ui_start_next(evidence_now()),
+      if(identical(evidence_now()$kind,"running"))shiny::p(style="margin:6px 0 0;",web_b2_ui_now_text(evidence_now()))
     )
   )
   gate_labels<-c(
@@ -1159,7 +1237,8 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     refresh(refresh()+1L)
     shiny::updateSelectInput(session,"evidence_gate_decision",selected="")
     shiny::updateTextAreaInput(session,"evidence_gate_rationale",value="")
-    notice("Human decision recorded for this exact evidence version.")
+    notice(if(identical(decision,"APPROVED"))"Approved and saved. The next step is shown in the approval box." else
+      "Human decision recorded for this exact evidence version.")
   }
  })
 
@@ -2287,7 +2366,10 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
   # choice such as recommend_screening would show a misleading Not started
   # status and an enabled Queue button even though Step 2 is complete.
   # Preserve the other available operations for later Human-approved steps.
-  selected_op<-if(identical(x$stage,"EXTRACTION") &&
+  next_now<-shiny::isolate(evidence_now())
+  selected_op<-if(isTRUE(next_now$ready) && next_now$operation %in% ops) {
+    next_now$operation
+  } else if(identical(x$stage,"EXTRACTION") &&
       identical(x$targeted_verification_source,"CANONICAL_R25B")) {
     "finalize_extraction"
   } else if(identical(x$stage,"EXTRACTION") &&
@@ -3098,11 +3180,32 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     notice("AI Include classification is already saved in this Evidence Version. Continue with Human Reviewer 2 below; no new AI processing was started.")
     return()
   }
-  id<-safe(request("submit",list(project_id=input$project,version_id=input$version,operation=input$evidence_operation)))
+  start_step(input$evidence_operation)
+ })
+ # The Start button beside the next step. What it starts is decided here from
+ # the saved state, never by the browser, and never twice.
+ shiny::observeEvent(input$evidence_run_next,{
+  shiny::req(input$project,input$version)
+  now<-evidence_now();op<-now$operation
+  if(!isTRUE(now$ready)||!identical(as.character(input$evidence_run_next),op)){
+    notice("The next step changed. Check the step shown now and try again.");return()
+  }
+  view<-safe(request("view",list(project_id=input$project)));if(is.null(view))return()
+  j<-view$jobs
+  if((is.data.frame(j)&&nrow(j)&&any(j$version_id==input$version&j$operation==op&j$state %in% c("QUEUED","RUNNING","COMPLETE")))||
+     web_b2_ui_step_done(packet(),op)){
+    notice("This step has already been started in this version. Nothing new was started.");return()
+  }
+  shiny::updateSelectInput(session,"evidence_operation",selected=op)
+  start_step(op)
+  refresh(refresh()+1L)
+ })
+ start_step<-function(operation){
+  id<-safe(request("submit",list(project_id=input$project,version_id=input$version,operation=operation)))
   if(is.null(id))set_run_button(FALSE,"Start")
   else {
     auto_save_ids(unique(c(shiny::isolate(auto_save_ids()),as.character(id))))
-    if(identical(input$evidence_operation,"recommend_screening")) {
+    if(identical(operation,"recommend_screening")) {
       all<-safe(request("view",list(project_id=input$project)))
       if(!is.null(all) && !is.null(all$jobs) && nrow(all$jobs)) {
         hit<-all$jobs[all$jobs$id==id,,drop=FALSE]
@@ -3118,7 +3221,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
       } else notice("AI screening started. Decisions already made are kept.")
     } else notice("Processing started. When it finishes, the result is saved as a new version automatically.")
   }
- })
+ }
  shiny::observeEvent(input$evidence_accept,{
   shiny::req(input$project,input$version,input$evidence_job)
   h<-saved_history()
