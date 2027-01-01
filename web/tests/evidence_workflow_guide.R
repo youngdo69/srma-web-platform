@@ -239,6 +239,82 @@ cat("PASS: a finished AI step is locked; its suggestion is shown beside the deci
 cat("PASS: the approval form opens only after every report is decided\n")
 cat("PASS: full-text guide asks for free PDFs, uploads, then decisions, then one approval\n")
 
+# An approval names the one step it opens, with a Start button in the same place.
+gate_row <- function(v, type, status) data.frame(version_id = v, status = status, gate_type = type)
+for (a in list(list(v = v2, id = "ev", type = "b2_protocol", op = "prepare_screening"), list(v = v3, id = "sc", type = "b2_screening", op = "finalize_screening"),
+  list(v = v5, id = "ft", type = "b2_inclusion", op = "finalize_included_studies"),
+  list(v = versions(list(id = "ex", version = 18, stage = "EXTRACTION")), id = "ex", type = "b2_extraction", op = "finalize_extraction"),
+  list(v = versions(list(id = "rb", version = 19, stage = "ROB")), id = "rb", type = "b2_rob", op = "finalize_evidence"))) {
+  at_gate <- function(status, j = jobs()) web_b2_ui_now(list(versions = a$v, jobs = j, gates = gate_row(a$id, a$type, status)), a$id, character(), labels)
+  x <- at_gate("APPROVED"); y <- at_gate("REJECTED")
+  stopifnot(x$kind == "run", x$operation == a$op, isTRUE(x$ready), !grepl("Record the human decisions", x$text),
+    grepl("Start this step", as.character(web_b2_ui_start_next(x))), !grepl("<button[^>]* id=", as.character(web_b2_ui_start_next(x))),
+    !isTRUE(at_gate("PENDING")$ready), is.null(web_b2_ui_start_next(at_gate("PENDING"))),
+    y$kind == "human", !y$ready, grepl("You rejected", y$text),
+    at_gate("APPROVED", jobs(list(v = a$id, op = a$op, state = "RUNNING")))$kind == "running")
+}
+stopifnot(!isTRUE(now(list(versions = v3, jobs = jobs(), gates = gates()), "sc", saved = c("recommend_screening", "recommend_study_design"))$ready))
+# Extraction and risk of bias: the approval waits for the work of the stage,
+# which is named step by step.
+pdf <- list(Author_Final_Review = list(list(screening_id = "S1", study_id = "A 2024", .pdf_sha256 = "x", author_final_decision = "Include")))
+ex <- function(...) utils::modifyList(list(stage = "EXTRACTION", tables = pdf), list(...))
+num <- function(ok, group = "g", on = "Yes") list(human_include_in_planned_analysis = on, analysis_group = group, .web_harmonized_result = TRUE,
+  .verified_by = if (ok) "u" else NULL, verification_status = if (ok) "Verified" else "Needs clarification")
+sel <- list(final_study_selection = list(1), result_inventory_selection = list(1), human_outcome_harmonization = list(status = "HUMAN_CONFIRMED"),
+  synthesis_plan = list(status = "HUMAN_CONFIRMED", decisions = list(list(mode = "QUANTITATIVE_CANDIDATE", analysis_group = "g"))))
+with_rows <- function(...) c(sel, list(tables = c(pdf, list(Target_Outcome_Verification = list(...)))))
+got_ai <- list(tables = c(pdf, list(AI_outcome_data = list(list(screening_id = "S1")))))
+pend_of <- function(l) web_b2_ui_stage_pending(do.call(ex, l))
+judged <- function(...) list(stage = "ROB", tables = list(Domain_Review = list(list(.actor = "u"), list(...)), Overall_Review = list(list(.actor = "u"))))
+stopifnot(pend_of(list()) == "extract", pend_of(list(final_study_selection = list(1))) == "extract",
+  pend_of(got_ai) == "studies", pend_of(c(got_ai, list(final_study_selection = list(1)))) == "discover",
+  pend_of(sel[1:2]) == "common", pend_of(sel[1:3]) == "plan", pend_of(sel) == "numbers", pend_of(with_rows(num(TRUE), num(FALSE))) == "numbers",
+  pend_of(with_rows(num(TRUE), num(FALSE, on = "No"))) == "outputs", pend_of(c(with_rows(num(TRUE)), .synthesis_execution_fresh = TRUE)) == "",
+  # numbers entered directly, without choosing PDF results
+  pend_of(with_rows(num(TRUE))[c("final_study_selection", "tables")]) == "", pend_of(with_rows(num(FALSE))[c("final_study_selection", "tables")]) == "numbers",
+  web_b2_ui_stage_pending(judged()) == "rob", web_b2_ui_stage_pending(judged(.actor = "u")) == "", web_b2_ui_stage_pending(NULL) == "")
+vx <- versions(list(id = "ex", version = 18, stage = "EXTRACTION"))
+for (p in setdiff(names(web_b2_ui_stage_todo), "rob")) {
+  x <- web_b2_ui_now(list(versions = vx, jobs = jobs(), gates = gates(list(v = "ex", type = "b2_extraction"))), "ex", character(), labels, stage_pending = p)
+  stopifnot(x$kind == "human", grepl("Approval comes at the end.", x$text, fixed = TRUE), is.null(web_b2_ui_start_next(x)))
+}
+stopifnot(grepl("Step B above: choose Extract", web_b2_ui_gate_waits(ex(), "b2_extraction")), !nzchar(web_b2_ui_gate_waits(judged(.actor = "u"), "b2_rob")),
+  all(c(web_b2_ui_stage_todo, paste("It opens at the end of this stage. Now:", web_b2_ui_stage_todo)) %in% names(jsonlite::fromJSON("web/ui/i18n_ko.json", simplifyVector = FALSE)$exact)))
+cat("PASS: extraction and risk-of-bias approvals open only when their work is done\n")
+# A step without an approval is offered too, but never one that costs money.
+v6 <- versions(list(id = "inc", version = 17, stage = "INCLUDED"))
+x <- now(list(versions = v6, jobs = jobs(), gates = gates()), "inc"); stopifnot(x$operation == "prepare_extraction", isTRUE(x$ready))
+x <- now(list(versions = v3, jobs = jobs(), gates = gates()), "sc"); stopifnot(x$operation == "recommend_screening", !x$ready, is.null(web_b2_ui_start_next(x)))
+st <- new.env(); st$gate <- "PENDING"; st$jobs <- NULL; st$submitted <- character(); st$picked <- character()
+fake <- function(action, args = list()) switch(action,
+  view = list(versions = v5, jobs = if (is.null(st$jobs)) data.frame(id = character(), version_id = character(), operation = character(), state = character(),
+    created_at = character(), message = character(), progress = integer()) else st$jobs,
+    gates = data.frame(id = "g", version_id = "ft", status = st$gate, gate_type = "b2_inclusion")),
+  evidence_view = ft(decided, absent), decide_gate = { st$gate <- args$decision; TRUE },
+  submit = { st$submitted <- c(st$submitted, args$operation); st$jobs <- data.frame(id = "j", version_id = "ft", operation = args$operation, state = "RUNNING",
+    created_at = "2027-01-02T00:00:00Z", message = "", progress = 1L); "j" }, NULL)
+session <- shiny::MockShinySession$new()
+session$sendInputMessage <- function(inputId, message) if (inputId == "evidence_operation" && !is.null(message$value)) st$picked <- c(st$picked, message$value)
+shiny::testServer(function(input, output, session) {
+  notice <- shiny::reactiveVal(""); refresh <- shiny::reactiveVal(0L)
+  web_b2_server(input, output, session, fake, function(expr) tryCatch(expr, error = function(e) { notice(conditionMessage(e)); NULL }), notice, refresh)
+  output$notice <- shiny::renderText(notice())
+}, {
+  session$setInputs(project = "p", version = "ft", evidence_operation = "recommend_eligibility"); session$setInputs(evidence_refresh = 1)
+  stopifnot(grepl("evidence_gate_record", output$evidence_gate_ui$html), !grepl("Start this step", output$evidence_gate_ui$html))
+  # A forged or early click starts nothing.
+  session$setInputs(evidence_run_next = "finalize_included_studies"); stopifnot(!length(st$submitted))
+  session$setInputs(evidence_gate = "g", evidence_gate_decision = "APPROVED", evidence_gate_rationale = "ok"); session$setInputs(evidence_gate_record = 1)
+  stopifnot(grepl("Approved and saved", output$notice), grepl("Start this step", output$evidence_gate_ui$html),
+    grepl("Start this step", output$evidence_next_step$html), identical(utils::tail(st$picked, 1L), "finalize_included_studies"))
+  session$setInputs(evidence_run_next = "finalize_evidence"); stopifnot(!length(st$submitted))
+  session$setInputs(evidence_run_next = "finalize_included_studies "); session$setInputs(evidence_run_next = "x")
+  session$setInputs(evidence_run_next = "finalize_included_studies"); session$setInputs(evidence_run_next = NULL)
+  session$setInputs(evidence_run_next = "finalize_included_studies")
+  stopifnot(identical(st$submitted, "finalize_included_studies"), !grepl("Start this step", output$evidence_gate_ui$html), grepl("Running:", output$evidence_gate_ui$html))
+}, session = session)
+cat("PASS: an approval shows its next step with a Start button, which starts it once\n")
+
 # The human decision box: plain words, no numbered policy codes.
 rows <- function(d, actor) lapply(seq_along(d), function(i) c(list(screening_id = LETTERS[i], decision = d[i],
   title = paste("Title", i), abstract = "Abstract", .response_id = paste0("r", i)), if (actor) list(.actor = "AI_AGENT_REVIEWER_1")))

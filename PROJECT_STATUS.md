@@ -1,3 +1,17 @@
+# APPROVAL — The next step appears where you approve — 2027-01-02
+
+Branch `feature/next-step-after-approval`. After an approval the page looked
+unchanged: the guide at the top changed, but Step B still showed the finished
+step. Now the approval box and the end of the page name the next step with a
+Start button, and Step B selects that step. Steps with an AI cost have no such
+button. A rejected version says so instead of offering a step. The server
+decides what is started, once.
+The extraction and risk-of-bias approvals now wait for the work of their stage:
+until then the page names the open step (AI extraction, studies, results, common outcomes,
+plan, numbers, outputs; or domain judgements).
+Test `evidence_workflow_guide`; full suite 142/142 PASS. No engine change,
+no paid check run.
+
 # STUDY NOTES — Notes become follow-ups — 2027-01-01
 
 Branch `feature/study-notes`. Full-text notes were kept but read by nothing
