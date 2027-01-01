@@ -472,8 +472,24 @@ web_b2_ui_fulltext_pending <- function(x) {
   val <- function(a, k) trimws(as.character(a[[k]] %||b2% ""))
   open <- vapply(rows, function(a) !identical(val(a, "retrieval_status"), "Not retrieved") &&
     (is.null(a$.actor) || !nzchar(val(a, "author_final_decision")) || !nzchar(val(a, "study_id"))), logical(1))
-  if (any(open)) "decision" else ""
+  if (!any(open)) "" else if (length(x$tables$AI_Eligibility)) "decision_ai" else "decision"
 }
+# Human decisions still missing before the open approval makes sense, as one
+# sentence; "" when the approval can be given now. Every saved PDF, AI result or
+# decision makes a new version with its own approval, so an earlier one is lost.
+web_b2_ui_gate_waits <- function(x, gate_type) {
+  if (is.null(x)) return("")
+  if (identical(gate_type, "b2_screening") && web_b2_ui_screening_pending(x))
+    return("It opens after the Excel file with your screening decisions is imported.")
+  if (!identical(gate_type, "b2_inclusion") || !nzchar(web_b2_ui_fulltext_pending(x))) return("")
+  rows <- x$tables$Author_Final_Review
+  val <- function(a, k) trimws(as.character(a[[k]] %||b2% ""))
+  done <- vapply(rows, function(a) !is.null(a$.actor) && (identical(val(a, "retrieval_status"), "Not retrieved") ||
+    (nzchar(val(a, "author_final_decision")) && nzchar(val(a, "study_id")))), logical(1))
+  paste0("It opens after you record Include or Exclude and a Study ID for every report: ", sum(done), " of ", length(rows), " done.")
+}
+web_b2_ui_screening_pending <- function(x) !is.null(x) && identical(x$stage, "SCREENING") &&
+  length(x$tables$AI_Screening) > 0L && is.null(x$screening_excel_review)
 web_b2_ui_report_name <- function(a) {
   one <- function(k) trimws(as.character(a[[k]] %||b2% ""))
   first <- sub("[, ]+[^ ,]+$", "", trimws(sub(";.*$", "", one("authors"))))
@@ -600,6 +616,7 @@ web_b2_ui_now <- function(view, version, saved_ops = character(), op_labels = ch
   if (identical(fulltext_open, "find")) return(out(step, "human", "Click Find free PDFs in the PDF list, then upload the PDFs it could not add. Approval comes after the decisions."))
   if (identical(fulltext_open, "pdf")) return(out(step, "human", "Upload the PDFs still missing in the PDF list, or record the ones you could not get as Not retrieved right under it. Approval comes after the decisions."))
   if (identical(fulltext_open, "decision")) return(out(step, "human", "Record Include or Exclude and a Study ID for every report in the full-text review section. You can run the AI full-text eligibility review in Step B first for suggestions (AI cost). Approval comes after the decisions."))
+  if (identical(fulltext_open, "decision_ai")) return(out(step, "human", "Compare the AI suggestions with the PDFs, then record Include or Exclude and a Study ID for every report in the full-text review section. Approval comes after the decisions."))
   # Every report is decided and approved: only finalization is left.
   if (identical(stage, "FULLTEXT") && identical(fulltext_pending, "")) return(out(step, "run", "Choose the step",
     c(label = label_of("finalize_included_studies")), "in Step B and click Start.", operation = "finalize_included_studies"))
@@ -889,8 +906,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
   h<-saved_history()
   x<-packet()
   now<-web_b2_ui_now(view,input$version,as.character(h$operation),labels,
-    human_screening_pending=!is.null(x)&&identical(x$stage,"SCREENING")&&
-      length(x$tables$AI_Screening)>0L&&is.null(x$screening_excel_review),
+    human_screening_pending=web_b2_ui_screening_pending(x),
     fulltext_pending=if(!is.null(x)&&identical(x$stage,"FULLTEXT"))web_b2_ui_fulltext_pending(x))
   if(!identical(now,shiny::isolate(evidence_now())))evidence_now(now)
  })
@@ -982,6 +998,13 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
   labs<-unname(gate_labels[g$gate_type])
   miss<-is.na(labs)
   if(any(miss))labs[miss]<-gsub("_"," ",g$gate_type[miss])
+  # Not its turn yet: no form, only when it opens.
+  waits<-web_b2_ui_gate_waits(packet(),g$gate_type[[1L]])
+  if(nzchar(waits))return(shiny::div(
+    style="border-left:4px solid #cbd5e1;background:#f8fafc;color:#64748b;padding:10px 14px;margin:10px 0 14px;border-radius:6px;",
+    shiny::strong("Nothing to approve yet"),
+    shiny::p(style="margin:4px 0 0;",shiny::span("Later approval:")," ",shiny::span(labs[[1L]])),
+    shiny::p(style="margin:2px 0 0;",waits)))
   shiny::div(
     style="border-left:4px solid #d97706;background:#fff7ed;padding:12px 14px;margin:10px 0 14px;border-radius:6px;",
     shiny::strong("! ACTION REQUIRED — Human approval needed"),
@@ -1017,6 +1040,8 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     notice("This approval is no longer open for this version. Reload the version.")
     return()
   }
+  waits<-web_b2_ui_gate_waits(packet(),x$gates$gate_type[valid][[1L]])
+  if(nzchar(waits)){notice(waits);return()}
   done<-safe({
     request("decide_gate",list(
       project_id=input$project,
