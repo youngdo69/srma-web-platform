@@ -202,6 +202,19 @@ web_b2_ui_find_rows <- function(rows, query) {
   words <- strsplit(trimws(tolower(as.character(query %||b2% ""))), "[[:space:]]+")[[1L]]
   words <- words[nzchar(words)]
   if (!length(words) || !length(rows)) return(rows)
+  # A first author and a year name one report. A short name such as "Li" is also
+  # inside other words, so reports of that author and year come alone.
+  year <- grepl("^(19|20)[0-9]{2}$", words)
+  if (sum(year) == 1L && any(!year)) {
+    name <- paste(words[!year], collapse = " ")
+    field <- function(a, k) { v <- as.character(a[[k]] %||b2% ""); if (length(v) != 1L || is.na(v)) "" else trimws(tolower(v)) }
+    named <- Filter(function(a) {
+      first <- gsub("[,[:space:]]+", " ", sub(";.*$", "", field(a, "authors")))
+      (identical(field(a, "year"), words[year]) && startsWith(paste0(first, " "), paste0(name, " "))) ||
+        startsWith(field(a, "study_id"), paste(name, words[year]))
+    }, rows)
+    if (length(named)) return(named)
+  }
   Filter(function(a) {
     text <- tolower(paste(unlist(a), collapse = " "))
     all(vapply(words, grepl, logical(1), x = text, fixed = TRUE))
