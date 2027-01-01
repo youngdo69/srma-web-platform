@@ -215,6 +215,12 @@ stopifnot(isTRUE(done$button$disabled), done$button$label == "Done", grepl("save
 people <- list(list(screening_id = "S1", authors = "Rastogi V; Doe J", year = "2024"), list(screening_id = "S2", authors = "Gallitto E", year = "2024"))
 found <- function(q) vapply(web_b2_ui_find_rows(people, q), `[[`, "", "screening_id")
 stopifnot(identical(found("Rastogi 2024"), "S1"), identical(found(" 2024  rastogi "), "S1"), length(found("2024")) == 2L, length(found("")) == 2L, !length(found("Rastogi 2023")))
+# A short name is also inside other words: "Li 2022" must open Li, not stay on another report.
+people <- list(list(screening_id = "S1", authors = "Chait J; Oliver B", year = "2023", doi = "10.1016/j.jvs.2022.09.019"),
+  list(screening_id = "S2", authors = "Li M; Stern JR", year = "2022"), list(screening_id = "S3", authors = "Gallitto E", year = "2024", author_notes = "Overlaps Gallitto 2026; 2016-2022"),
+  list(screening_id = "S4", authors = "Gallitto E", year = "2026"), list(screening_id = "S5", authors = "de Bruin JL; Li X", year = 2022L), list(screening_id = "S6", study_id = "Zehner 2025", year = NA))
+stopifnot(identical(found("Li 2022"), "S2"), identical(found("2022 li"), "S2"), identical(found("Gallitto 2026"), "S4"), identical(found("de Bruin 2022"), "S5"),
+  identical(found("zehner 2025"), "S6"), identical(found("stern 2022"), "S2"), identical(found("overlaps 2024"), "S3"), identical(found("li"), paste0("S", 1:5)))
 # The list of saved decisions shows what this version holds, not what the AI suggests.
 listed <- function(...) as.character(web_b2_ui_decision_list(list(stage = "FULLTEXT", tables = list(Author_Final_Review = list(...),
   AI_Eligibility = list(list(screening_id = "S2", agent_decision = "Exclude"))))))

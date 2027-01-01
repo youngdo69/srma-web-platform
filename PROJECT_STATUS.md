@@ -1,3 +1,10 @@
+# REVIEW LIST — "Li 2022" opens Li 2022 — 2027-01-01
+
+Branch `fix/author-year-search`. The search box matched pieces of words, so
+"Li 2022" also found Chait 2023 (DOI) and Gallitto 2024 (note), and no report
+opened. A first author and a year now name that report alone; every other
+search works as before. Test `evidence_workflow_guide`.
+
 # SEARCH — Revise search concepts after the plan is approved — 2026-12-26
 
 **Scope.** Branch `feature/revise-search-concepts`. Found in the real
