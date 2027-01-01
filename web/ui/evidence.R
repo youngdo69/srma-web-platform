@@ -1,6 +1,9 @@
 # Plain labels for the diagnostic accuracy (2x2) and Kaplan-Meier fields; other fields keep
 # their field name with spaces.
 web_b2_field_label <- function(k) {
+  fulltext <- c(author_final_decision = "Your decision", author_final_exclusion_reason = "Reason for exclusion (only if you exclude)",
+    author_notes = "Notes (optional)", study_id = "Study ID (for example: Rastogi 2024)", retrieval_status = "Full text")
+  if (k %in% names(fulltext)) return(unname(fulltext[[k]]))
   plain<-c(threshold="Threshold (cut-off) of the index test",
     true_positive="People with the condition who tested positive (TP)",
     false_positive="People without the condition who tested positive (FP)",
@@ -189,6 +192,40 @@ web_b2_ui_row_labels <- function(rows) {
   for(i in seq_along(out)){k<-out[[i]];seen[[k]]<-(seen[[k]] %||b2% 0L)+1L;if(seen[[k]]>1L)out[[i]]<-paste0(k," #",seen[[k]])}
   out
 }
+# Rows holding every word of the search, in any order and field or in the name
+# shown in the list: "Rastogi 2024" finds the author and the year.
+web_b2_ui_find_rows <- function(rows, query) {
+  words <- strsplit(trimws(tolower(as.character(query %||b2% ""))), "[[:space:]]+")[[1L]]
+  words <- words[nzchar(words)]
+  if (!length(words) || !length(rows)) return(rows)
+  Filter(function(a) {
+    text <- tolower(paste(unlist(a), collapse = " "))
+    all(vapply(words, grepl, logical(1), x = text, fixed = TRUE))
+  }, rows)
+}
+# The result an AI step leaves in a saved version. While it is there the step is
+# done; replacing a PDF or changing its inputs removes it and the step reopens.
+web_b2_ui_step_done <- function(x, operation) {
+  table <- c(recommend_screening = "AI_Screening", recommend_study_design = "AI_Study_Design",
+    recommend_eligibility = "AI_Eligibility", recommend_extraction = "AI_outcome_data",
+    recommend_risk_of_bias = "AI_Risk_of_Bias")
+  if (is.null(x) || length(operation) != 1L || !operation %in% names(table)) return(FALSE)
+  # A later stage may still show an earlier stage's result.
+  length(x$tables[[table[[operation]]]]) > 0L && identical(unname(web_b2_operations()[[operation]]), as.character(x$stage))
+}
+# The AI's full-text suggestion for one report, next to the human decision.
+web_b2_ui_eligibility_hint <- function(x, a) {
+  hit <- Filter(function(r) identical(as.character(r$screening_id), as.character(a$screening_id)), x$tables$AI_Eligibility)
+  if (length(hit) != 1L) return(NULL)
+  one <- function(k) { v <- trimws(as.character(hit[[1L]][[k]] %||b2% "")); if (is.na(v)) "" else v }
+  say <- switch(one("agent_decision"), Include = "Include", Exclude = "Exclude", "The AI left this one to you")
+  shiny::div(style = "margin:10px 0;padding:10px 14px;border:1px solid #a6c5e4;border-radius:8px;background:#f1f7fe;max-width:900px;",
+    shiny::strong("AI suggestion (not a decision):"), " ", shiny::strong(say),
+    if (nzchar(one("agent_exclusion_reason"))) shiny::div(shiny::span("Reason:"), " ", shiny::span(one("agent_exclusion_reason"))),
+    shiny::p(style = "margin:6px 0 0;", one("agent_rationale")),
+    if (nzchar(one("agent_eligibility_evidence"))) shiny::tags$details(shiny::tags$summary(style = "cursor:pointer;", "Where the AI found this in the PDF"),
+      shiny::p(one("agent_eligibility_evidence"))))
+}
 # Heading of the record-by-record review section, named after what the current
 # stage actually asks of the researcher (the section serves every stage).
 web_b2_ui_review_heading <- function(stage) {
@@ -198,7 +235,7 @@ web_b2_ui_review_heading <- function(stage) {
     SCREENING=list(title="Review single records",
       hint="Screening decisions are made in the selective Human Review Excel above; this section only shows single records."),
     FULLTEXT=list(title="Full-text review: upload PDFs and record decisions",
-      hint="Choose a report, upload its PDF, then record Include or Exclude with the Study ID. Reports you could not get can be recorded in one step below the PDF list."),
+      hint="Choose a report under Record / result. Its AI suggestion and PDF appear with the decision fields: record Include or Exclude and a Study ID, then save."),
     EXTRACTION=list(title="Step 5 — Human Numeric Verification (required for quantitative analysis)",
       hint="Open this section only when verifying source numbers or correcting an extraction. Pooled analyses still require independent human verification of the numbers."),
     ROB=list(title="Risk of bias: check or change single judgements",
@@ -739,7 +776,7 @@ Shiny.addCustomMessageHandler('srmaTargetOutcomeSaveButton', function(x) {
  shiny::selectInput("evidence_table","Review section",character()),
  shiny::uiOutput("evidence_reviewer_summary"),shiny::textInput("evidence_filter","Find title, ID or review status"),
  shiny::selectInput("evidence_queue","Show records",c("All records"="all","AI Include / Unclear priority"="ai_priority","Needs Human entry"="pending","Unclear / needs attention"="uncertain")),
- shiny::selectInput("evidence_row","Record / result",character()),shiny::uiOutput("evidence_context"),shiny::tableOutput("evidence_details"),shiny::uiOutput("evidence_ai_study_draft_ui"),shiny::uiOutput("evidence_ai_outcome_draft_ui"),shiny::uiOutput("evidence_fields"),
+ shiny::selectInput("evidence_row","Record / result",character()),shiny::uiOutput("evidence_row_none"),shiny::uiOutput("evidence_context"),shiny::tableOutput("evidence_details"),shiny::uiOutput("evidence_ai_study_draft_ui"),shiny::uiOutput("evidence_ai_outcome_draft_ui"),shiny::uiOutput("evidence_fields"),
  shiny::uiOutput("evidence_proposal_controls"),
  shiny::uiOutput("evidence_add_outcome_control"),
  shiny::uiOutput("evidence_save_control"),
@@ -2162,9 +2199,13 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
   if(is.null(tables))tables<-character()
   labs<-unname(names_table[tables])
   if(length(labs)){miss<-is.na(labs);labs[miss]<-tables[miss]}
+  # Full-text review opens on its decisions instead of an empty choice.
+  table_now<-as.character(shiny::isolate(input$evidence_table) %||b2% "")
+  if(!table_now %in% tables&&identical(x$stage,"FULLTEXT")&&"Author_Final_Review" %in% tables)
+    table_now<-"Author_Final_Review"
   shiny::updateSelectInput(session,"evidence_table",
     choices=if(length(tables))stats::setNames(tables,labs) else character(),
-    selected=shiny::isolate(input$evidence_table))
+    selected=table_now)
   ops<-names(web_b2_operations())[web_b2_operations()==x$stage]
   if(is.null(ops))ops<-character()
   if(!length(web_b2_not_retrieved_candidates(x)))ops<-setdiff(ops,"find_free_pdfs")
@@ -2282,6 +2323,10 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
         ". No further AI call is needed. The extra bulk exclusion is now available under Human Reviewer 2 below."))))
   }
   j<-latest_evidence_job()
+  if(is.null(j)&&web_b2_ui_step_done(packet(),input$evidence_operation))return(shiny::div(
+    style="border-left:4px solid #15803d;background:#f0fdf4;padding:9px 12px;margin:8px 0 12px;border-radius:6px;",
+    shiny::strong("✓ Done"),shiny::span(" — The result is saved in this version. No need to start it again.")
+  ))
   if(is.null(j))return(shiny::div(
     style="border-left:4px solid #6b7280;background:#f9fafb;padding:9px 12px;margin:8px 0 12px;border-radius:6px;",
     shiny::strong("Not started"),shiny::span(" — Start the selected step when ready.")
@@ -2355,6 +2400,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
   op<-input$evidence_operation %||b2% ""
   if(identical(op,"recommend_study_design")&&!is.null(d))
     set_run_button(TRUE,"Completed & Saved")
+  else if(is.null(j)&&web_b2_ui_step_done(packet(),op))set_run_button(TRUE,"Done")
   else if(is.null(j))set_run_button(FALSE,"Start")
   else {
     state<-as.character(j$state[[1L]])
@@ -2394,7 +2440,14 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
    if(length(i)==1L){aa<-x$tables$Reviewer_1[[i]];bb<-x$tables$Reviewer_2[[i]];disagree<-!is.null(aa$.actor)&&!is.null(bb$.actor)&&(!identical(aa$decision,bb$decision)||!identical(aa$exclusion_reason,bb$exclusion_reason))}
    disagree||grepl("uncertain|unclear|awaiting|clarification",paste(unlist(a),collapse=" "),ignore.case=TRUE)
   },rows)
-  q<-tolower(input$evidence_filter %||b2% "");if(nzchar(q))rows<-Filter(function(a)grepl(q,tolower(paste(unlist(a),collapse=" ")),fixed=TRUE),rows);shiny::updateSelectInput(session,"evidence_row",choices=if(length(rows)){all<-x$tables[[input$evidence_table]];labs<-stats::setNames(web_b2_ui_row_labels(all),vapply(all,function(a)as.character(a$.row_id %||b2% ""),character(1)));ids<-vapply(rows,`[[`,character(1),".row_id");stats::setNames(ids,unname(labs[ids]))} else character(),selected=shiny::isolate(input$evidence_row))})
+  q<-tolower(input$evidence_filter %||b2% "");rows<-web_b2_ui_find_rows(rows,q);shiny::updateSelectInput(session,"evidence_row",choices=if(length(rows)){all<-x$tables[[input$evidence_table]];labs<-stats::setNames(web_b2_ui_row_labels(all),vapply(all,function(a)as.character(a$.row_id %||b2% ""),character(1)));ids<-vapply(rows,`[[`,character(1),".row_id");stats::setNames(ids,unname(labs[ids]))} else character(),
+   # A search that leaves one record opens it.
+   selected=if(nzchar(trimws(q))&&length(rows)==1L)rows[[1L]]$.row_id else shiny::isolate(input$evidence_row))})
+ output$evidence_row_none<-shiny::renderUI({
+  x<-packet();q<-trimws(input$evidence_filter %||b2% "");shiny::req(x,input$evidence_table,nzchar(q))
+  if(length(web_b2_ui_find_rows(x$tables[[input$evidence_table]],q)))return(NULL)
+  shiny::p(style="color:#9a3412;","No record matches the search. Clear the search box to see all records.")
+ })
  output$evidence_details<-shiny::renderTable({a<-selected();keys<-names(a)[!startsWith(names(a),".")];data.frame(Field=gsub("_"," ",keys),Value=vapply(a[keys],function(v)paste(unlist(v),collapse="; "),character(1)))})
  output$evidence_context<-shiny::renderUI({a<-selected();shiny::tagList(shiny::strong(if(identical(a$.source,"AI RECOMMENDATION"))"AI RECOMMENDATION — HUMAN REVIEW REQUIRED / UNVERIFIED" else a$.source %||b2% "SYSTEM OUTPUT"),shiny::p(paste("Report:",a$screening_id %||b2% ""," | Source location:",a$source_location %||b2% "")),shiny::p(a$title %||b2% ""),shiny::p(a$abstract %||b2% ""),shiny::p(a$agent_rationale %||b2% a$source_evidence %||b2% a$evidence_summary %||b2% ""),shiny::p(paste("Bias instrument:",a$rob_tool %||b2% "Not applicable")),shiny::p(if(!is.null(a$.human_review))paste("Proposal review:",a$.human_review$decision,a$.human_review$rationale) else ""),shiny::p("Saved PDFs and results are under Results."))})
  field_names<-shiny::reactive({
@@ -2696,6 +2749,9 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     shiny::strong("Full-text decision — editable"),
     shiny::p(style="margin:4px 0 0;",
      "Select any report, including one previously saved, to revise its Include/Exclude decision, Study ID, or notes. Saving creates a new Evidence Version.")),
+   if(human_editor)web_b2_ui_eligibility_hint(x,a),
+   if(human_editor&&!is.null(a$.pdf_sha256))shiny::p(shiny::tags$button(type="button",class="btn btn-default btn-sm",
+    onclick=sprintf("Shiny.setInputValue('evidence_pdf_pick','%s',{priority:'event'})",gsub("[^A-Za-z0-9_-]","",as.character(a$.row_id))),"Open this report's PDF")),
    if(ambiguous)shiny::div(
     style="border-left:4px solid #b45309;padding:10px 14px;margin:10px 0 18px;max-width:1080px;",
     shiny::strong("Possible multiple endpoints in one outcome name — check before use"),
@@ -2938,6 +2994,12 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
  })
  shiny::observeEvent(input$evidence_run,{
   shiny::req(input$project,input$version,input$evidence_operation)
+  # A second click or another tab must not pay for the same AI step twice.
+  if(is.null(latest_evidence_job())&&web_b2_ui_step_done(packet(),input$evidence_operation)){
+    notice("This step is already done and saved in this version. Nothing was started.")
+    set_run_button(TRUE,"Done")
+    return()
+  }
   if(identical(input$evidence_operation,"recommend_study_design")&&
      !is.null(design_summary())) {
     set_run_button(TRUE,"Completed & Saved")

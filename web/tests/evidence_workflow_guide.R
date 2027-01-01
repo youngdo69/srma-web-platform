@@ -179,6 +179,41 @@ gate_page <- function(x) {
 early <- gate_page(with_ai); ready <- gate_page(ft(decided, absent))
 stopifnot(grepl("Nothing to approve yet", early$html), !grepl("evidence_gate_record", early$html), !early$approved, grepl("1 of 2 done", early$said),
   grepl("evidence_gate_record", ready$html), ready$approved)
+# A finished AI step cannot be started (and paid for) again.
+step_page <- function(x, op = "recommend_eligibility") {
+  asked <- character(); out <- list(); sent <- list()
+  fake <- function(action, args = list()) { asked <<- c(asked, action); switch(action,
+    view = list(versions = v5, jobs = data.frame(id = character(), version_id = character(), operation = character(), state = character(),
+      created_at = character(), message = character(), progress = integer()), gates = data.frame(id = "g", version_id = "ft", status = "PENDING", gate_type = "b2_inclusion")),
+    evidence_view = x, submit = "job", NULL) }
+  session <- shiny::MockShinySession$new()
+  session$sendCustomMessage <- function(type, message) if (type == "srmaEvidenceRunButton") sent[[length(sent) + 1L]] <<- message
+  shiny::testServer(function(input, output, session) {
+    notice <- shiny::reactiveVal(""); refresh <- shiny::reactiveVal(0L)
+    web_b2_server(input, output, session, fake, function(expr) tryCatch(expr, error = function(e) NULL), notice, refresh)
+  }, {
+    session$setInputs(project = "p", version = "ft", evidence_operation = op, evidence_table = "Author_Final_Review", evidence_filter = "", evidence_queue = "all")
+    session$setInputs(evidence_refresh = 1)
+    out <<- list(status = output$evidence_job_status$html, button = sent[[length(sent)]])
+    session$setInputs(evidence_row = "A"); out$fields <<- output$evidence_fields$html
+    session$setInputs(evidence_filter = "no such words"); out$none <<- output$evidence_row_none$html
+    session$setInputs(evidence_run = 1)
+  }, session = session)
+  c(out, list(started = "submit" %in% asked))
+}
+with_ai$tables$AI_Eligibility <- list(list(screening_id = "A", agent_decision = "Human Review Required", agent_rationale = "Timing is unclear.", agent_eligibility_evidence = "Methods p. 2"))
+other <- utils::modifyList(decided, list(.row_id = "C", screening_id = "C")); with_ai$tables$Author_Final_Review <- list(undecided, other)
+done <- step_page(with_ai); open <- step_page(ft(undecided, other))
+stopifnot(isTRUE(done$button$disabled), done$button$label == "Done", grepl("saved in this version", done$status), !done$started,
+  !isTRUE(open$button$disabled), grepl("Not started", open$status), open$started,
+  grepl("left this one to you", done$fields), grepl("Timing is unclear", done$fields), grepl("Open this report", done$fields), grepl("Your decision", done$fields), !grepl("author final", done$fields),
+  !grepl("AI suggestion", open$fields), grepl("No record matches", done$none),
+  web_b2_ui_step_done(list(stage = "SCREENING", tables = list(AI_Screening = list(1))), "recommend_screening"),
+  !web_b2_ui_step_done(list(stage = "FULLTEXT", tables = list()), "recommend_eligibility"), !web_b2_ui_step_done(with_ai, "finalize_included_studies"))
+people <- list(list(screening_id = "S1", authors = "Rastogi V; Doe J", year = "2024"), list(screening_id = "S2", authors = "Gallitto E", year = "2024"))
+found <- function(q) vapply(web_b2_ui_find_rows(people, q), `[[`, "", "screening_id")
+stopifnot(identical(found("Rastogi 2024"), "S1"), identical(found(" 2024  rastogi "), "S1"), length(found("2024")) == 2L, length(found("")) == 2L, !length(found("Rastogi 2023")))
+cat("PASS: a finished AI step is locked; its suggestion is shown beside the decision; search finds author and year\n")
 cat("PASS: the approval form opens only after every report is decided\n")
 cat("PASS: full-text guide asks for free PDFs, uploads, then decisions, then one approval\n")
 
