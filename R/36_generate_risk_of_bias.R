@@ -963,10 +963,14 @@ infer_design_class <- function(x) {
     )
   )
 
+  # "Nonrandomized", "not randomized" and "quasi-randomized" contain the word
+  # "randomized" but never name a randomized trial (same rule as R/26).
+  not_random <- "\\b(non|not|quasi|pseudo)[- ]?randomi[sz]ed"
+
   if (
     grepl(
       "random",
-      z
+      gsub(not_random, " ", z, perl = TRUE)
     )
   ) {
     return(
@@ -975,6 +979,7 @@ infer_design_class <- function(x) {
   }
 
   if (
+    grepl(not_random, z, perl = TRUE) ||
     grepl(
       "observ|cohort|retrospective|prospective|propensity|causal inference|registry|registries",
       z

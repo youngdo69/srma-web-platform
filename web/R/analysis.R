@@ -100,6 +100,15 @@ web_c1_save <- function(con,settings,actor,project_id,parent_version,root,x,job_
   v
  })
 }
+# R/26 builds a sensitivity set as its main group plus the sensitivity-only
+# studies and records that main group. Such a set may add studies to the
+# approved main analysis of exactly that group; every other linked analysis
+# stays a subset of its parent.
+web_c1_extends_parent <- function(manifest_row,parent_group) {
+ one<-function(k){v<-as.character(manifest_row[[k]] %||b2% "");if(length(v)==1L&&!is.na(v))v else ""}
+ identical(one("analysis_set_type"),"composite_sensitivity")&&nzchar(one("parent_analysis_group"))&&
+  identical(one("parent_analysis_group"),as.character(parent_group %||b2% ""))
+}
 web_c1_plan <- function(con,settings,actor,project_id,version_id,spec) {
  c<-web_c1_evidence(con,settings,actor,project_id,version_id);root0<-c$version$root
  fields<-c("group","row_ids","role","outcome","definition","timepoint","design","population","estimate_basis","methods","exclusions","rationale","parent_version","diagnostics","exploratory","moderators")
@@ -136,7 +145,7 @@ web_c1_plan <- function(con,settings,actor,project_id,version_id,spec) {
   web_assert(is.character(parent)&&length(parent)==1&&nzchar(parent),"Link this analysis to its approved primary/secondary result.")
   pc<-web_c1_context(con,settings,actor,project_id,parent,TRUE)$packet
   web_assert(pc$stage=="APPROVED"&&pc$plan$role %in% c("PRIMARY","SECONDARY")&&pc$evidence_version==version_id,"Use an approved primary/secondary result from the same evidence version.")
-  web_assert(all(ids %in% unlist(pc$plan$row_ids)),"A linked subset must use its parent's verified rows.")
+  web_assert(all(ids %in% unlist(pc$plan$row_ids))||(spec$role=="SENSITIVITY"&&web_c1_extends_parent(m,pc$plan$group)),"A linked subset must use its parent's verified rows.")
  } else {
   web_assert(is.null(parent)||identical(parent,""),"Primary/secondary plans do not take a parent result.");spec$parent_version<-NULL
   web_assert(identical(toupper(m$meta_analysis_role),spec$role),"The role must agree with the approved evidence manifest.")

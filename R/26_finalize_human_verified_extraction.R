@@ -554,11 +554,18 @@ infer_design_class <- function(x) {
     clean_text(x)
   )
 
+  # "Nonrandomized", "not randomized" and "quasi-randomized" contain the word
+  # "randomized" but never name a randomized trial.
+  not_random <- "\\b(non|not|quasi|pseudo)[- ]?randomi[sz]ed"
+  randomized_text <- stringr::str_remove_all(y, not_random)
+
   dplyr::case_when(
     stringr::str_detect(
-      y,
+      randomized_text,
       "randomized|randomised|\\brct\\b"
     ) ~ "RCT",
+
+    stringr::str_detect(y, not_random) ~ "Observational",
 
     stringr::str_detect(
       y,
@@ -2612,14 +2619,12 @@ for (set_name in names(analysis_sets)) {
   ) {
     suffix <- suffix + 1L
 
-    sheet_name <- substr(
-      paste0(
-        base_sheet_name,
-        "_",
-        suffix
-      ),
-      1,
-      31
+    # Cut the base name, not the number: names whose first 31 characters are
+    # the same would otherwise never become different (endless loop).
+    suffix_text <- paste0("_", suffix)
+    sheet_name <- paste0(
+      substr(base_sheet_name, 1, 31 - nchar(suffix_text)),
+      suffix_text
     )
   }
 
