@@ -1,3 +1,18 @@
+# EXTRACTION — The engine's own order, with the proposed analysis in words — 2027-01-02
+
+Branch `feature/engine-order-proposal`. PM rule: except for the UI, the process
+follows the original engine. After R/25 the engine goes R/25A (proposal), R/25B
+(checking table), human verification, R/26, R/27. The web guide had sent the
+researcher to a web-only step instead: finding all PDF results again and ticking
+them one by one (167 in the real review).
+- The guide, the approval box and the Start button follow the engine's order.
+- New card "Proposed main analysis": which studies are combined, which are shown
+  separately and why, read from the saved R/25A tables. Display only.
+- Choosing results by hand is closed under one line. It stays for network,
+  narrative and other questions; versions that already use it are unchanged.
+- No engine, adapter or database change. R/25B covers the primary outcome only.
+Tests `evidence_workflow_guide`, `evidence_ux_followups`; full suite 142/142 PASS.
+
 # EXTRACTION STEP 2 — The PDF search saves itself — 2027-01-02
 
 Branch `feature/step2-result-autosave`. Step 2 was the only Start button not

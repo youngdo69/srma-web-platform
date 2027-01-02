@@ -34,7 +34,7 @@ shiny::testServer(function(input,output,session){
 },{
  session$setInputs(project="p",version="v1");session$flushReact()
  session$setInputs(evidence_refresh=1);session$flushReact()
- stopifnot(grepl("Human Numeric Verification",output$evidence_review_title))
+ stopifnot(grepl("Check the numbers against the papers",output$evidence_review_title))
  session$setInputs(evidence_operation="register_fulltext",evidence_run=1);session$flushReact()
  stopifnot(grepl("saved as a new version automatically",output$notice),!length(state$accepted))
  state$job<-"COMPLETE";session$elapse(2100);session$flushReact()

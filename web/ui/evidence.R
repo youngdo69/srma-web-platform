@@ -245,7 +245,7 @@ web_b2_ui_eligibility_hint <- function(x, a) {
 }
 # Heading of the record-by-record review section, named after what the current
 # stage actually asks of the researcher (the section serves every stage).
-web_b2_ui_review_heading <- function(stage) {
+web_b2_ui_review_heading <- function(stage,by_hand=TRUE) {
   stage<-as.character(stage %||b2% "")
   if(length(stage)!=1L || is.na(stage))stage<-""
   switch(stage,
@@ -253,7 +253,7 @@ web_b2_ui_review_heading <- function(stage) {
       hint="Screening decisions are made in the selective Human Review Excel above; this section only shows single records."),
     FULLTEXT=list(title="Full-text review: upload PDFs and record decisions",
       hint="Choose a report under Record / result. Its AI suggestion and PDF appear with the decision fields: record Include or Exclude and a Study ID, then save."),
-    EXTRACTION=list(title="Step 5 — Human Numeric Verification (required for quantitative analysis)",
+    EXTRACTION=list(title=if(by_hand)"Step 5 — Human Numeric Verification (required for quantitative analysis)" else "Step 3 — Check the numbers against the papers",
       hint="Open this section only when verifying source numbers or correcting an extraction. Pooled analyses still require independent human verification of the numbers."),
     ROB=list(title="Risk of bias: check or change single judgements",
       hint="Use this section to change a single AI judgement or to enter one the AI did not give. The rest can be accepted together above."),
@@ -530,13 +530,15 @@ web_b2_ui_fulltext_pending <- function(x) {
 }
 # What data extraction or risk of bias still needs before its approval makes
 # sense: the first open step, in page order; "" when it can be approved.
-# Numbers entered directly in Step 5 (no PDF result selection) stay possible.
+# The order is the engine's (run_universal_srma_workflow.R): R/25 extraction,
+# R/25A proposal, R/25B checking table, human verification, R/26. A version where
+# the researcher chose the results by hand keeps its own steps.
 web_b2_ui_stage_todo <- c(
   extract = "Step B above: choose Extract study and outcome data from full-text PDFs (AI) and click Start (AI cost).",
   studies = "Step 1 below: check the studies and click Save study selection.",
-  discover = "Step 2 below: click Find results in PDFs (AI cost).",
-  discover_more = "Step 2 below: click Find results in PDFs again for the remaining papers (AI cost).",
-  select = "Step 2 below: choose the outcomes to analyze and save them.",
+  advice = "Step B above: choose Propose the main analysis and click Start (AI cost).",
+  prepare = "Step 2 below: read the proposed main analysis, then click Start this step.",
+  verify = "Step 3 below: check each listed study and number against its PDF and verify it.",
   common = "Step 3 below: match the chosen results to common outcomes and save them.",
   plan = "Step 4 below: choose how each outcome is combined and save the plan.",
   numbers = "Step 5 below: check every number against its PDF and verify it.",
@@ -558,9 +560,15 @@ web_b2_ui_stage_pending <- function(x) {
   if (is.null(x$final_study_selection)) return("studies")
   settled <- function(rows) length(rows) > 0L && all(vapply(rows, checked, logical(1)))
   if (is.null(x$result_inventory_selection)) {
-    if (length(planned)) return(if (settled(planned)) "" else "numbers")
-    return(if (isTRUE(tryCatch(web_b2_discovery_ready(x), error = function(e) FALSE))) "select"
-      else if (length(x$pdf_result_discovery$report_checksums)) "discover_more" else "discover")
+    if (identical(x$targeted_verification_source, "CANONICAL_R25B")) {
+      rows <- x$tables$Target_Outcome_Verification
+      ids <- vapply(rows, val, character(1), "screening_id")
+      use <- vapply(rows, val, character(1), "human_include_in_planned_analysis")
+      answered <- vapply(unique(ids), function(i) any(use[ids == i] == "Yes") || all(use[ids == i] == "No"), logical(1))
+      return(if (length(rows) && all(answered) && settled(planned) && settled(x$tables$Target_Study_Verification)) "" else "verify")
+    }
+    if (length(planned)) return(if (settled(planned)) "" else "verify")
+    return(if (identical(x$advisory_source, "CANONICAL_R25A")) "prepare" else "advice")
   }
   if (!identical(x$human_outcome_harmonization$status, "HUMAN_CONFIRMED")) return("common")
   if (!identical(x$synthesis_plan$status, "HUMAN_CONFIRMED")) return("plan")
@@ -770,6 +778,8 @@ web_b2_ui_now <- function(view, version, saved_ops = character(), op_labels = ch
   if (identical(fulltext_open, "pdf")) return(out(step, "human", "Upload the PDFs still missing in the PDF list, or record the ones you could not get as Not retrieved right under it. Approval comes after the decisions."))
   if (identical(fulltext_open, "decision")) return(out(step, "human", "Record Include or Exclude and a Study ID for every report in the full-text review section. You can run the AI full-text eligibility review in Step B first for suggestions (AI cost). Approval comes after the decisions."))
   if (identical(fulltext_open, "decision_ai")) return(out(step, "human", "Compare the AI suggestions with the PDFs, then record Include or Exclude and a Study ID for every report in the full-text review section. Approval comes after the decisions."))
+  if (identical(stage_open, "prepare")) return(out(step, "run", "Read the proposed main analysis in Step 2 below. Then start:",
+    c(label = label_of("prepare_targeted_verification")), operation = "prepare_targeted_verification", ready = TRUE))
   if (nzchar(stage_open)) return(out(step, "human", web_b2_ui_stage_todo[[stage_open]], "Approval comes at the end."))
   decided <- view$gates[view$gates$version_id == version & view$gates$gate_type %in% web_b2_gates()[ops], , drop = FALSE]
   if (any(decided$status == "REJECTED")) return(out(step, "human",
@@ -829,6 +839,54 @@ web_b2_ui_discovery_action <- function(job, done = 0L, total = 0L) {
     shiny::actionButton("evidence_pdf_discover_run", switch(state, QUEUED = "Waiting to start\u2026", RUNNING = "Processing PDFs\u2026",
       FAILED = , USER_ACTION_REQUIRED = "Retry PDF discovery", "Find results in PDFs"), class = "btn-primary", disabled = if (busy) NA,
       onclick = "this.disabled=true;this.innerText='Submitting\u2026';"))
+}
+# The main analysis the engine proposes (saved R/25A advice), in a few lines:
+# which studies go together, which are shown separately and why. Display only.
+web_b2_ui_proposal <- function(x, now = NULL) {
+  sets <- x$tables$Advisory_Meta_Analysis_Sets
+  if (!length(sets)) return(NULL)
+  val <- function(a, k) { v <- as.character(a[[k]] %||b2% ""); if (length(v) == 1L && !is.na(v)) trimws(v) else "" }
+  reports <- x$tables$Author_Final_Review
+  ids <- vapply(reports, val, character(1), "screening_id")
+  name <- function(id) { i <- match(id, ids); n <- if (is.na(i)) "" else val(reports[[i]], "study_id"); if (nzchar(n)) n else id }
+  members <- function(s) { v <- trimws(strsplit(val(s, "eligible_study_ids"), "|", fixed = TRUE)[[1L]]); v[nzchar(v)] }
+  # What the AI extraction holds for the primary outcome: an adjusted estimate or not.
+  estimate <- function(id) {
+    r <- Filter(function(a) identical(val(a, "screening_id"), id) && identical(tolower(val(a, "outcome_priority")), "primary") &&
+      nzchar(val(a, "effect_estimate")), x$tables$AI_outcome_data)
+    if (!length(r)) return("No effect estimate was extracted")
+    if (any(tolower(vapply(r, val, character(1), "adjusted")) %in% c("yes", "true"))) "Adjusted estimate" else "Unadjusted estimate"
+  }
+  why <- function(id) { r <- Filter(function(a) identical(val(a, "screening_id"), id), x$tables$Advisory_Study_Roles); if (length(r)) val(r[[1L]], "reason") else "" }
+  study <- function(id, reason = FALSE) shiny::tags$li(shiny::strong(translate = "no", name(id)), " \u00b7 ", shiny::span(estimate(id)),
+    if (reason && nzchar(why(id))) shiny::div(style = "color:#475569;font-size:.93em;", why(id)))
+  main <- Filter(function(s) identical(val(s, "role"), "Primary"), sets)
+  used <- unique(unlist(lapply(main, members)))
+  final <- tryCatch(web_b2_final_active_reports(x, TRUE), error = function(e) ids[vapply(reports, val, character(1), "author_final_decision") == "Include"])
+  apart <- setdiff(final, used)
+  other <- Filter(function(s) !identical(val(s, "role"), "Primary"), sets)
+  shiny::div(class = "srma-proposal", style = "border:1px solid #bfdbfe;background:#f8fbff;border-radius:9px;padding:15px;margin:14px 0;",
+    shiny::h4("Step 2 \u2014 Proposed main analysis"),
+    shiny::p(style = "margin:0 0 8px;color:#475569;", "Proposed by AI from the extracted results. Nothing is analyzed until you have checked the numbers."),
+    if (!length(main)) shiny::p("The AI found no set of studies that can be combined for the primary outcome."),
+    lapply(main, function(s) shiny::tagList(
+      shiny::p(style = "margin:10px 0 2px;", shiny::strong("Combine in the main analysis:"), " ", shiny::span(paste(length(members(s)), "studies"))),
+      shiny::p(style = "margin:0 0 4px;", shiny::span(val(s, "endpoint")), if (nzchar(val(s, "effect_measure"))) paste0(" (", val(s, "effect_measure"), ")")),
+      shiny::tags$ul(style = "margin-bottom:6px;", lapply(members(s), study)))),
+    if (length(apart)) shiny::tagList(shiny::p(style = "margin:10px 0 2px;", shiny::strong("Show separately:"), " ", shiny::span(paste(length(apart), if (length(apart) == 1L) "study" else "studies"))),
+      shiny::tags$ul(style = "margin-bottom:6px;", lapply(apart, study, reason = TRUE))),
+    shiny::tags$details(style = "margin-top:8px;", shiny::tags$summary(style = "cursor:pointer;", "Reasons, cautions and other possible analyses"),
+      lapply(main, function(s) shiny::tagList(shiny::p(val(s, "why_poolable")),
+        shiny::tags$ul(lapply(trimws(strsplit(val(s, "important_caveats"), "|", fixed = TRUE)[[1L]]), shiny::tags$li)))),
+      lapply(other, function(s) shiny::p(shiny::strong(val(s, "role")), ": ", val(s, "analysis_name"), " \u2014 ",
+        shiny::span(translate = "no", paste(vapply(members(s), name, character(1)), collapse = ", "))))),
+    web_b2_ui_start_next(if (identical(now$operation, "prepare_targeted_verification")) now))
+}
+# Whether the closed "choose yourself" part matters now; "" when it may be needed.
+web_b2_ui_by_hand_note <- function(x) {
+  sets <- x$tables$Advisory_Meta_Analysis_Sets
+  if (!length(sets)) return(if (identical(x$advisory_source, "CANONICAL_R25A")) "" else "You do not need to open this now.")
+  if (any(vapply(sets, function(s) identical(as.character(s$role %||b2% ""), "Primary"), logical(1)))) "You do not need to open this in this review." else ""
 }
 web_b2_ui_guide <- function(now) {
   if (is.null(now)) return(NULL)
@@ -928,6 +986,7 @@ Shiny.addCustomMessageHandler('srmaTargetOutcomeSaveButton', function(x) {
  shiny::uiOutput("evidence_not_retrieved_controls"),
  shiny::p("Approve each stage here before moving on. AI suggestions are not approvals."),
  shiny::uiOutput("evidence_final_studies_ui"),
+ shiny::uiOutput("evidence_proposal_ui"),
  shiny::uiOutput("evidence_study_outcome_matrix_ui"),
  shiny::uiOutput("evidence_study_to_analysis_ui"),
  shiny::tags$details(style="margin:15px 0;border:1px solid #dbe3ec;border-radius:8px;padding:12px;",
@@ -986,7 +1045,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
  set_save_button<-function(disabled=TRUE,label="Save result as new evidence version") {
   session$sendCustomMessage("srmaEvidenceSaveButton",list(disabled=isTRUE(disabled),label=label))
  }
- labels<-c(generate_scope_advisory="Optional: AI research scope and analysis strategy advice (AI cost)",prepare_targeted_verification="Prepare focused verification of studies and outcomes from the AI scope advice (no AI cost)",recommend_screening="AI title/abstract screening (AI cost)",recommend_study_design="Classify included studies by design (AI)",recommend_eligibility="AI full-text eligibility review",recommend_extraction="Extract study and outcome data from full-text PDFs (AI)",discover_pdf_results="Find PDF-reported outcomes (AI)",recommend_risk_of_bias="AI risk-of-bias assessment proposals",prepare_screening="Combine records and remove duplicates (no AI cost)",finalize_screening="Finalize title/abstract screening",find_free_pdfs="Find free PDFs and add them (no AI cost)",register_fulltext="Register full-text PDFs",finalize_included_studies="Finalize eligible studies and Study IDs",prepare_extraction="Prepare human extraction forms",finalize_extraction="Finalize human-verified extraction data",prepare_risk_of_bias="Prepare risk-of-bias review",finalize_evidence="Finalize approved evidence package")
+ labels<-c(generate_scope_advisory="Propose the main analysis from the extracted results (AI cost)",prepare_targeted_verification="Prepare the checking table from the proposal (no AI cost)",recommend_screening="AI title/abstract screening (AI cost)",recommend_study_design="Classify included studies by design (AI)",recommend_eligibility="AI full-text eligibility review",recommend_extraction="Extract study and outcome data from full-text PDFs (AI)",discover_pdf_results="Find PDF-reported outcomes (AI)",recommend_risk_of_bias="AI risk-of-bias assessment proposals",prepare_screening="Combine records and remove duplicates (no AI cost)",finalize_screening="Finalize title/abstract screening",find_free_pdfs="Find free PDFs and add them (no AI cost)",register_fulltext="Register full-text PDFs",finalize_included_studies="Finalize eligible studies and Study IDs",prepare_extraction="Prepare human extraction forms",finalize_extraction="Finalize human-verified extraction data",prepare_risk_of_bias="Prepare risk-of-bias review",finalize_evidence="Finalize approved evidence package")
  # Resolve the same canonical data root used by the background Worker.
  # The Shiny server may not have SRMA_WEB_DATA set, and the authorized
  # project view need not expose internal diagnostic_locator paths.
@@ -1726,6 +1785,18 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
  })
  # RC28.19: paper-specific PDF results, simple checkboxes. Optional source details
  # stay collapsed, and unextracted protocol-template rows are never repeated.
+ output$evidence_proposal_ui<-shiny::renderUI({
+  x<-packet();if(is.null(x)||!identical(x$stage,"EXTRACTION")||!is.null(x$result_inventory_selection))return(NULL)
+  web_b2_ui_proposal(x,evidence_now())
+ })
+ # Choosing the results by hand is not part of the engine's order. It stays
+ # available, closed, for what the proposal does not cover.
+ by_hand<-function(x,ui)if(!is.null(x$result_inventory_selection))ui else
+  if(identical(x$targeted_verification_source,"CANONICAL_R25B"))NULL else
+  shiny::tags$details(open=if(!is.null(discovery_job()))NA,style="margin:14px 0;",
+   shiny::tags$summary(style="cursor:pointer;color:#475569;",
+    shiny::span("Choose the results yourself instead (network meta-analysis, narrative synthesis or another question)")," ",
+    shiny::strong(web_b2_ui_by_hand_note(x))),ui)
  output$evidence_study_outcome_matrix_ui<-shiny::renderUI({
   x<-packet();if(is.null(x)||!identical(x$stage,"EXTRACTION"))return(NULL)
   if(is.null(x$final_study_selection))return(NULL)
@@ -1736,13 +1807,13 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     if(length(v)!=1L||is.na(v))return("")
     substr(gsub("[\r\n\t]+"," ",trimws(v)),1L,n)}
   if(!web_b2_discovery_ready(x)){
-    return(shiny::div(
+    return(by_hand(x,shiny::div(
       style="border:1px solid #dbe3ec;border-radius:9px;padding:15px;margin:14px 0;",
       shiny::h4("Step 2 — Results in each paper"),
       shiny::uiOutput("evidence_pdf_discover_ui"),
       shiny::uiOutput("evidence_pdf_discovery_feedback"),
       shiny::tags$small(style="display:block;margin-top:7px;color:#64748b;",
-        "AI processing costs apply. Papers are searched a few at a time. The result is saved automatically when it finishes; if you left this page meanwhile, a Save button appears here.")))
+        "AI processing costs apply. Papers are searched a few at a time. The result is saved automatically when it finishes; if you left this page meanwhile, a Save button appears here."))))
   }
   groups<-web_b2_result_inventory(x)
   old<-as.character(unlist(x$result_inventory_selection$group_ids %||b2% list(),use.names=FALSE))
@@ -1767,7 +1838,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
         shiny::tags$span("No reportable results were identified."),
       details)
   })
-  shiny::div(style="border:1px solid #dbe3ec;border-radius:9px;padding:15px;margin:14px 0;",
+  by_hand(x,shiny::div(style="border:1px solid #dbe3ec;border-radius:9px;padding:15px;margin:14px 0;",
     shiny::h4("Step 2 — Results in each paper"),
     shiny::tags$p(style="margin:4px 0 4px;color:#334155;",
       "Select the outcomes you want to analyze in this review (meta-analysis or structured synthesis). If multiple papers report the same target outcome, check it in each paper."),
@@ -1780,7 +1851,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     if(!is.null(x$result_inventory_selection))shiny::tags$small(
       style="display:block;margin-top:8px;color:#166534;",
       paste(length(old),"outcomes selected")),
-    shiny::uiOutput("evidence_harmonization_ui"))
+    shiny::uiOutput("evidence_harmonization_ui")))
  })
  # The Step 2 button follows the state of the search, also after a reload.
  discovery_job<-shiny::reactiveVal(NULL)
@@ -3112,7 +3183,7 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
   evidence_pdf_picked(NULL);shiny::removeModal()
   saved(result,auto_load=TRUE,return_table="Author_Final_Review",return_row=p$row_id,return_kind="PDF")
  })
- output$evidence_review_title<-shiny::renderText(web_b2_ui_review_heading(packet()$stage)$title)
+ output$evidence_review_title<-shiny::renderText(web_b2_ui_review_heading(packet()$stage,!is.null(packet()$result_inventory_selection))$title)
  output$evidence_review_hint<-shiny::renderText(web_b2_ui_review_heading(packet()$stage)$hint)
  # Reviewed bulk acceptance of the AI risk-of-bias proposals: one table of
  # every pending AI judgement, one explicit confirmation, one new version.
