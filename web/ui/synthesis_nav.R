@@ -49,6 +49,12 @@ srma_ui_analysis_status <- function(x) {
 # Render only source-bound status. The primary manuscript integration is a
 # later Web step; this view never claims that R/26 or R/27 was executed.
 srma_ui_analysis_overview <- function(x) {
+  # The engine's own order: the proposal, the checked numbers, then Meta-analysis.
+  if(is.list(x) && identical(x$targeted_verification_source,"CANONICAL_R25B") && is.null(x$result_inventory_selection))
+    return(shiny::tags$div(style="max-width:1120px;",shiny::h3("Synthesis Overview"),
+      web_b2_ui_proposal(x),
+      shiny::p(shiny::strong("Next: "),shiny::span(if(identical(x$stage,"READY"))"The evidence is approved. Open Meta-analysis to run the main analysis."
+        else "Finish checking and approving the evidence under Studies > Screening & Evidence."))))
   z <- srma_ui_analysis_status(x)
   if(!isTRUE(z$ready)) return(shiny::tags$div(
     style="padding:18px;border:1px solid #e2e8f0;border-radius:9px;",

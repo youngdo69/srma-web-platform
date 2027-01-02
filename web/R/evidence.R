@@ -974,7 +974,7 @@ web_b2_guard <- function(con,settings,actor,project_id,version_id,operation,acce
   if(identical(operation,"prepare_targeted_verification")) {
     path<-file.path(c$version$root,"results/extraction/research_scope_advisory/research_scope_advisory.json")
     web_assert(file.exists(path),
-      "Focused verification is built from the AI scope advice. Run and save \"Optional: AI research scope and analysis strategy advice\" first, or enter and verify the numbers directly in Step 5.","USER_ACTION_REQUIRED")
+      "The checking table is built from the proposed main analysis. Run \"Propose the main analysis\" in Step B first.","USER_ACTION_REQUIRED")
     web_assert(is.null(c$packet$targeted_verification_source),
       "The focused verification is already saved; edit the existing rows in Step 5 instead.","USER_ACTION_REQUIRED")
     already<-unlist(lapply(c$packet$tables[c("Target_Study_Verification","Target_Outcome_Verification")],

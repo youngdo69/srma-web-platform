@@ -267,14 +267,15 @@ got_ai <- list(tables = c(pdf, list(AI_outcome_data = list(list(screening_id = "
 pend_of <- function(l) web_b2_ui_stage_pending(do.call(ex, l))
 judged <- function(...) list(stage = "ROB", tables = list(Domain_Review = list(list(.actor = "u"), list(...)), Overall_Review = list(list(.actor = "u"))))
 stopifnot(pend_of(list()) == "extract", pend_of(list(final_study_selection = list(1))) == "extract",
-  pend_of(got_ai) == "studies", pend_of(c(got_ai, list(final_study_selection = list(1)))) == "discover",
+  pend_of(got_ai) == "studies", pend_of(c(got_ai, list(final_study_selection = list(1)))) == "advice",
+  pend_of(c(got_ai, list(final_study_selection = list(1), advisory_source = "CANONICAL_R25A"))) == "prepare",
   pend_of(sel[1:2]) == "common", pend_of(sel[1:3]) == "plan", pend_of(sel) == "numbers", pend_of(with_rows(num(TRUE), num(FALSE))) == "numbers",
   pend_of(with_rows(num(TRUE), num(FALSE, on = "No"))) == "outputs", pend_of(c(with_rows(num(TRUE)), .synthesis_execution_fresh = TRUE)) == "",
   # numbers entered directly, without choosing PDF results
-  pend_of(with_rows(num(TRUE))[c("final_study_selection", "tables")]) == "", pend_of(with_rows(num(FALSE))[c("final_study_selection", "tables")]) == "numbers",
+  pend_of(with_rows(num(TRUE))[c("final_study_selection", "tables")]) == "", pend_of(with_rows(num(FALSE))[c("final_study_selection", "tables")]) == "verify",
   web_b2_ui_stage_pending(judged()) == "rob", web_b2_ui_stage_pending(judged(.actor = "u")) == "", web_b2_ui_stage_pending(NULL) == "")
 vx <- versions(list(id = "ex", version = 18, stage = "EXTRACTION"))
-for (p in setdiff(names(web_b2_ui_stage_todo), "rob")) {
+for (p in setdiff(names(web_b2_ui_stage_todo), c("rob", "prepare"))) {
   x <- web_b2_ui_now(list(versions = vx, jobs = jobs(), gates = gates(list(v = "ex", type = "b2_extraction"))), "ex", character(), labels, stage_pending = p)
   stopifnot(x$kind == "human", grepl("Approval comes at the end.", x$text, fixed = TRUE), is.null(web_b2_ui_start_next(x)))
 }
@@ -324,9 +325,9 @@ stopifnot(identical(job, list(id = "new", state = "COMPLETE")), is.null(web_b2_u
   grepl("evidence_pdf_discover_save", act("COMPLETE", 3L)), !grepl("evidence_pdf_discover_run", act("COMPLETE", 3L)),
   grepl(" disabled", act("RUNNING")), !grepl(" disabled", act()), !grepl(" disabled", act("FAILED")), grepl("Retry PDF", act("FAILED")),
   grepl("3 / 6", act(NULL, 3L)), grepl("search the remaining", act(NULL, 3L)), !grepl("search the remaining", act("RUNNING", 3L)), !grepl("remaining", act()),
-  pend_of(c(got_ai, list(final_study_selection = list(1), pdf_result_discovery = list(status = "PARTIAL", report_checksums = list(S1 = "x"))))) == "discover_more")
+  pend_of(c(got_ai, list(final_study_selection = list(1), pdf_result_discovery = list(status = "PARTIAL", report_checksums = list(S1 = "x"))))) == "advice")
 for (before in list(character(), "discover_pdf_results")) { # the first run and a later one, after a saved partial result
-  unsaved <- web_b2_ui_now(list(versions = vx, jobs = dj("j", "COMPLETE"), gates = gates(list(v = "ex", type = "b2_extraction"))), "ex", before, labels, stage_pending = "discover_more")
+  unsaved <- web_b2_ui_now(list(versions = vx, jobs = dj("j", "COMPLETE"), gates = gates(list(v = "ex", type = "b2_extraction"))), "ex", before, labels, stage_pending = "advice")
   stopifnot(unsaved$kind == "save", grepl("in Step 2 below", unsaved$text))
 }
 for (left in c(FALSE, TRUE)) { # the page stayed open / was reopened after the search
@@ -344,11 +345,11 @@ for (left in c(FALSE, TRUE)) { # the page stayed open / was reopened after the s
     session$setInputs(project = "p", version = "ex"); tick()
     if (left) {
       stopifnot(grepl("evidence_pdf_discover_save", output$evidence_pdf_discover_ui$html), grepl("in Step 2 below", output$evidence_gate_ui$html),
-        !grepl("click Find results", output$evidence_gate_ui$html), !length(sx$accepted))
+        !grepl("choose Propose", output$evidence_gate_ui$html), !length(sx$accepted))
       session$setInputs(evidence_pdf_discover_save = 1); tick(); stopifnot(!length(sx$accepted)) # refused once: can be pressed again
       session$setInputs(evidence_pdf_discover_save = 2); tick()
     } else {
-      stopifnot(grepl("evidence_pdf_discover_run", output$evidence_pdf_discover_ui$html), grepl("click Find results", output$evidence_gate_ui$html))
+      stopifnot(grepl("evidence_pdf_discover_run", output$evidence_pdf_discover_ui$html), grepl("choose Propose", output$evidence_gate_ui$html))
       session$setInputs(evidence_pdf_discover_run = 1); tick()
       stopifnot(grepl(" disabled", output$evidence_pdf_discover_ui$html), grepl("Running:", output$evidence_gate_ui$html), !length(sx$accepted))
       sx$jobs <- dj("j", "COMPLETE"); tick()
@@ -357,6 +358,30 @@ for (left in c(FALSE, TRUE)) { # the page stayed open / was reopened after the s
   })
 }
 cat("PASS: the PDF search of Step 2 is saved by itself, or with the button shown there\n")
+
+# The engine's order after extraction: proposal, checking table, verification.
+prop <- ex(final_study_selection = list(status = "HUMAN_CONFIRMED", study_ids = list("A 2024", "B 2024", "C 2024")), advisory_source = "CANONICAL_R25A")
+prop$tables <- list(
+  Author_Final_Review = lapply(c("A", "B", "C"), function(i) list(screening_id = paste0("S", i), study_id = paste(i, "2024"), .pdf_sha256 = "x", author_final_decision = "Include")),
+  AI_outcome_data = list(list(screening_id = "SA", outcome_priority = "Primary", effect_estimate = "2.5", adjusted = "No"), list(screening_id = "SA", outcome_priority = "Primary", effect_estimate = "2.1", adjusted = "Yes"),
+    list(screening_id = "SC", outcome_priority = "Primary", effect_estimate = "1.2", adjusted = "No"), list(screening_id = "SB", outcome_priority = "Secondary", effect_estimate = "9", adjusted = "Yes")),
+  Advisory_Meta_Analysis_Sets = list(list(role = "Primary", endpoint = "All-cause mortality", effect_measure = "HR", eligible_study_ids = "SA | SB", why_poolable = "Same question", important_caveats = "One | Two"),
+    list(role = "Sensitivity", analysis_name = "All three", eligible_study_ids = "SA | SB | SC")),
+  Advisory_Study_Roles = list(list(screening_id = "SC", reason = "Unadjusted <b>HR</b>")))
+run <- web_b2_ui_now(list(versions = vx, jobs = jobs(), gates = gates(list(v = "ex", type = "b2_extraction"))), "ex", character(), labels, stage_pending = web_b2_ui_stage_pending(prop))
+card <- as.character(web_b2_ui_proposal(prop, run)); cut <- regexpr("Show separately", card)
+stopifnot(run$kind == "run", run$operation == "prepare_targeted_verification", isTRUE(run$ready), grepl("Start this step", card), cut > 0L,
+  grepl("A 2024.*B 2024", substr(card, 1L, cut)), !grepl("C 2024", substr(card, 1L, cut)), grepl("C 2024", substring(card, cut)), grepl("Unadjusted &lt;b&gt;HR", card, fixed = TRUE),
+  grepl("A 2024</strong>[^A-Za-z]*<span>Adjusted estimate", card), grepl("B 2024</strong>[^A-Za-z]*<span>No effect estimate", card), grepl("C 2024</strong>[^A-Za-z]*<span>Unadjusted estimate", card),
+  !grepl("Start this step", as.character(web_b2_ui_proposal(prop))), is.null(web_b2_ui_proposal(ex())))
+none <- prop; none$tables$Advisory_Meta_Analysis_Sets <- prop$tables$Advisory_Meta_Analysis_Sets[2L]
+stopifnot(grepl("in this review", web_b2_ui_by_hand_note(prop)), grepl("now", web_b2_ui_by_hand_note(ex())), web_b2_ui_by_hand_note(none) == "")
+row25 <- function(id, use = "", ok = FALSE) list(screening_id = id, human_include_in_planned_analysis = use, .verified_by = if (ok) "u" else NULL, verification_status = if (ok) "Verified" else "")
+r25b <- function(studies, ...) { y <- prop; y$targeted_verification_source <- "CANONICAL_R25B"; y$tables$Target_Study_Verification <- list(studies); y$tables$Target_Outcome_Verification <- list(...); web_b2_ui_stage_pending(y) }
+done25 <- row25("SA", ok = TRUE)
+stopifnot(r25b(done25, row25("SA", "Yes", TRUE), row25("SA")) == "", r25b(done25, row25("SA", "Yes", TRUE), row25("SB")) == "verify", r25b(done25, row25("SA", "Yes", TRUE), row25("SB", "No")) == "",
+  r25b(row25("SA"), row25("SA", "Yes", TRUE)) == "verify", r25b(done25, row25("SA", "Yes")) == "verify", r25b(done25, row25("SA", "No")) == "verify")
+cat("PASS: the proposed main analysis is shown in the engine's order, with what is kept apart and why\n")
 
 # The human decision box: plain words, no numbered policy codes.
 rows <- function(d, actor) lapply(seq_along(d), function(i) c(list(screening_id = LETTERS[i], decision = d[i],
