@@ -1,3 +1,20 @@
+# ANALYSIS — A sensitivity analysis may add studies — 2027-01-02
+
+Branch `feature/composite-sensitivity`. Found on a trial copy of the real
+review: main analysis of 2 studies, sensitivity analysis adding 3 more.
+- R/26 never finished when two analysis sets had the same first 31 characters
+  (Excel sheet names): an endless loop. It now numbers them as R/28B does.
+- R/26 already built such sensitivity sets (main group plus added studies), but
+  the web plan accepted only subsets. A SENSITIVITY plan is now accepted when
+  R/26 recorded that exact main group as its parent. Every other linked
+  analysis is still a subset; methods and approvals are unchanged.
+- "Nonrandomized" was read as a randomized trial in R/26 (design "Mixed", plan
+  refused) and R/36 (RoB 2 instead of the observational tool). Same rule now as
+  the scientific QC: non-, not and quasi-randomized are not randomized trials.
+- Choosing such a set fills in the role and its approved main analysis.
+Tests: new `composite_sensitivity`, `composite_sensitivity_plan`; `design_class`
+extended; full suite 144/144 PASS. No paid check run.
+
 # EXTRACTION — The engine's own order, with the proposed analysis in words — 2027-01-02
 
 Branch `feature/engine-order-proposal`. PM rule: except for the UI, the process

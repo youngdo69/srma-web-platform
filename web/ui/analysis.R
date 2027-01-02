@@ -71,7 +71,14 @@ web_c1_server <- function(input,output,session,request,safe,notice,refresh) {
   shiny::updateTextAreaInput(session,"analysis_exclusion_reason",value=z$reason)
   shiny::updateTextAreaInput(session,"analysis_rationale",value=z$rationale)
   notice("Sensitivity analysis set up without rebuilt hazard ratios. Check the selection, then complete and save the plan.")})
- shiny::observeEvent(input$analysis_group,{x<-catalog();shiny::req(x,nzchar(input$analysis_group));m<-x$groups[x$groups$analysis_group==input$analysis_group,,drop=FALSE];shiny::req(nrow(m)==1);rows<-x$rows[x$rows$outcome_row_id %in% unlist(x$group_rows[[input$analysis_group]]),,drop=FALSE];shiny::updateSelectInput(session,"analysis_rows",choices=stats::setNames(rows$outcome_row_id,paste(rows$screening_id,rows$outcome_name,rows$timepoint)),selected=character());for(k in c("outcome","timepoint"))shiny::updateTextInput(session,paste0("analysis_",k),value=m[[k]]);shiny::updateTextInput(session,"analysis_design",value=m$study_design)})
+ shiny::observeEvent(input$analysis_group,{x<-catalog();shiny::req(x,nzchar(input$analysis_group));m<-x$groups[x$groups$analysis_group==input$analysis_group,,drop=FALSE];shiny::req(nrow(m)==1);rows<-x$rows[x$rows$outcome_row_id %in% unlist(x$group_rows[[input$analysis_group]]),,drop=FALSE];shiny::updateSelectInput(session,"analysis_rows",choices=stats::setNames(rows$outcome_row_id,paste(rows$screening_id,rows$outcome_name,rows$timepoint)),selected=character());for(k in c("outcome","timepoint"))shiny::updateTextInput(session,paste0("analysis_",k),value=m[[k]]);shiny::updateTextInput(session,"analysis_design",value=m$study_design)
+  # A sensitivity set that adds studies belongs to one main analysis: fill it in.
+  if(identical(as.character(m$analysis_set_type %||b2% ""),"composite_sensitivity")) {
+   ids<-names(Filter(function(p)web_c1_extends_parent(m,p$group),x$parent_rows))
+   ids<-ids[ids %in% x$parents$version_id]
+   if(length(ids)) {shiny::updateSelectInput(session,"analysis_role",selected="SENSITIVITY");shiny::updateSelectInput(session,"analysis_parent",selected=ids[1])} else
+    notice("This sensitivity analysis adds studies to a main analysis. Finish and approve that main analysis first, then set up this one.")
+  }})
  # Saved method settings, described for the researcher (the stored values are unchanged).
  output$analysis_methods<-shiny::renderText({m<-web_c1_methods()
   plain<-c(model="Model",estimator="Between-study variance (tau\u00b2)",inference="Confidence intervals",
