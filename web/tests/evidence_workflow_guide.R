@@ -315,6 +315,49 @@ shiny::testServer(function(input, output, session) {
 }, session = session)
 cat("PASS: an approval shows its next step with a Start button, which starts it once\n")
 
+# Step 2: the PDF search saves itself; a result left unsaved is saved right there.
+dj <- function(id, state, v = "ex", at = "2027-01-02T00:00:00Z") data.frame(id = id, version_id = v, operation = "discover_pdf_results", state = state,
+  created_at = at, message = "", progress = 1L)
+job <- web_b2_ui_discovery_job(rbind(dj("old", "FAILED", at = "2027-01-01T00:00:00Z"), dj("new", "COMPLETE"), dj("x", "RUNNING", "other", "2027-01-03T00:00:00Z")), "ex")
+act <- function(state = NULL, done = 0L) as.character(web_b2_ui_discovery_action(if (length(state)) list(id = "j", state = state), done, 6L))
+stopifnot(identical(job, list(id = "new", state = "COMPLETE")), is.null(web_b2_ui_discovery_job(dj("new", "COMPLETE"), "ex", "new")), is.null(web_b2_ui_discovery_job(NULL, "ex")),
+  grepl("evidence_pdf_discover_save", act("COMPLETE", 3L)), !grepl("evidence_pdf_discover_run", act("COMPLETE", 3L)),
+  grepl(" disabled", act("RUNNING")), !grepl(" disabled", act()), !grepl(" disabled", act("FAILED")), grepl("Retry PDF", act("FAILED")),
+  grepl("3 / 6", act(NULL, 3L)), grepl("search the remaining", act(NULL, 3L)), !grepl("search the remaining", act("RUNNING", 3L)), !grepl("remaining", act()),
+  pend_of(c(got_ai, list(final_study_selection = list(1), pdf_result_discovery = list(status = "PARTIAL", report_checksums = list(S1 = "x"))))) == "discover_more")
+for (before in list(character(), "discover_pdf_results")) { # the first run and a later one, after a saved partial result
+  unsaved <- web_b2_ui_now(list(versions = vx, jobs = dj("j", "COMPLETE"), gates = gates(list(v = "ex", type = "b2_extraction"))), "ex", before, labels, stage_pending = "discover_more")
+  stopifnot(unsaved$kind == "save", grepl("in Step 2 below", unsaved$text))
+}
+for (left in c(FALSE, TRUE)) { # the page stayed open / was reopened after the search
+  sx <- new.env(); sx$jobs <- if (left) dj("j", "COMPLETE") else dj("j", "COMPLETE")[0L, ]; sx$accepted <- character(); sx$fail <- left
+  px <- do.call(ex, c(got_ai, list(final_study_selection = list(status = "HUMAN_CONFIRMED", study_ids = list("A 2024")), history = list())))
+  fakex <- function(action, args = list()) switch(action,
+    view = list(versions = vx, jobs = sx$jobs, gates = data.frame(id = "g", version_id = "ex", status = "PENDING", gate_type = "b2_extraction")),
+    evidence_view = px, submit = { sx$jobs <- dj("j", "RUNNING"); "j" },
+    evidence_accept = { if (sx$fail) { sx$fail <- FALSE; stop("busy") }; sx$accepted <- c(sx$accepted, args$job_id); list(project_id = "p", version_id = "ex") }, NULL)
+  shiny::testServer(function(input, output, session) {
+    notice <- shiny::reactiveVal(""); refresh <- shiny::reactiveVal(0L)
+    web_b2_server(input, output, session, fakex, function(expr) tryCatch(expr, error = function(e) { notice(conditionMessage(e)); NULL }), notice, refresh)
+  }, {
+    tick <- function() { session$elapse(2100); session$flushReact() }
+    session$setInputs(project = "p", version = "ex"); tick()
+    if (left) {
+      stopifnot(grepl("evidence_pdf_discover_save", output$evidence_pdf_discover_ui$html), grepl("in Step 2 below", output$evidence_gate_ui$html),
+        !grepl("click Find results", output$evidence_gate_ui$html), !length(sx$accepted))
+      session$setInputs(evidence_pdf_discover_save = 1); tick(); stopifnot(!length(sx$accepted)) # refused once: can be pressed again
+      session$setInputs(evidence_pdf_discover_save = 2); tick()
+    } else {
+      stopifnot(grepl("evidence_pdf_discover_run", output$evidence_pdf_discover_ui$html), grepl("click Find results", output$evidence_gate_ui$html))
+      session$setInputs(evidence_pdf_discover_run = 1); tick()
+      stopifnot(grepl(" disabled", output$evidence_pdf_discover_ui$html), grepl("Running:", output$evidence_gate_ui$html), !length(sx$accepted))
+      sx$jobs <- dj("j", "COMPLETE"); tick()
+    }
+    stopifnot(identical(sx$accepted, "j"))
+  })
+}
+cat("PASS: the PDF search of Step 2 is saved by itself, or with the button shown there\n")
+
 # The human decision box: plain words, no numbered policy codes.
 rows <- function(d, actor) lapply(seq_along(d), function(i) c(list(screening_id = LETTERS[i], decision = d[i],
   title = paste("Title", i), abstract = "Abstract", .response_id = paste0("r", i)), if (actor) list(.actor = "AI_AGENT_REVIEWER_1")))

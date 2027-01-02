@@ -535,6 +535,7 @@ web_b2_ui_stage_todo <- c(
   extract = "Step B above: choose Extract study and outcome data from full-text PDFs (AI) and click Start (AI cost).",
   studies = "Step 1 below: check the studies and click Save study selection.",
   discover = "Step 2 below: click Find results in PDFs (AI cost).",
+  discover_more = "Step 2 below: click Find results in PDFs again for the remaining papers (AI cost).",
   select = "Step 2 below: choose the outcomes to analyze and save them.",
   common = "Step 3 below: match the chosen results to common outcomes and save them.",
   plan = "Step 4 below: choose how each outcome is combined and save the plan.",
@@ -558,7 +559,8 @@ web_b2_ui_stage_pending <- function(x) {
   settled <- function(rows) length(rows) > 0L && all(vapply(rows, checked, logical(1)))
   if (is.null(x$result_inventory_selection)) {
     if (length(planned)) return(if (settled(planned)) "" else "numbers")
-    return(if (isTRUE(tryCatch(web_b2_discovery_ready(x), error = function(e) FALSE))) "select" else "discover")
+    return(if (isTRUE(tryCatch(web_b2_discovery_ready(x), error = function(e) FALSE))) "select"
+      else if (length(x$pdf_result_discovery$report_checksums)) "discover_more" else "discover")
   }
   if (!identical(x$human_outcome_harmonization$status, "HUMAN_CONFIRMED")) return("common")
   if (!identical(x$synthesis_plan$status, "HUMAN_CONFIRMED")) return("plan")
@@ -754,12 +756,14 @@ web_b2_ui_now <- function(view, version, saved_ops = character(), op_labels = ch
   bj <- bj[order(bj$created_at, decreasing = TRUE), , drop = FALSE]
   if (nrow(bj)) {
     st <- as.character(bj$state[[1L]]); op <- as.character(bj$operation[[1L]])
+    # The PDF search is repeated: an earlier saved run does not settle this one.
+    was_saved <- op %in% saved_ops && !identical(op, "discover_pdf_results")
     if (st %in% c("QUEUED", "RUNNING")) return(out(step, "running", "Running:", c(label = label_of(op)),
       "It continues if you leave this page; the result is saved automatically.", operation = op))
-    if (identical(st, "COMPLETE") && !op %in% saved_ops) return(out(step, "save", "Finished:", c(label = label_of(op)),
-      "Save the result as a new version (Step C).", operation = op))
-    if (identical(st, "FAILED") && !op %in% saved_ops) return(out(step, "retry", "This step did not finish:", c(label = label_of(op)),
-      "Start it again in Step B.", operation = op))
+    if (identical(st, "COMPLETE") && !was_saved) return(out(step, "save", "Finished:", c(label = label_of(op)),
+      if (identical(op, "discover_pdf_results")) "Click Save the results found in Step 2 below." else "Save the result as a new version (Step C).", operation = op))
+    if (identical(st, "FAILED") && !was_saved) return(out(step, "retry", "This step did not finish:", c(label = label_of(op)),
+      if (identical(op, "discover_pdf_results")) "Start it again in Step 2 below." else "Start it again in Step B.", operation = op))
   }
   if (human_pending) return(out(step, "human", "Record your decisions in the Excel file under Human Reviewer 2, then import it. Approval comes after that."))
   if (identical(fulltext_open, "find")) return(out(step, "human", "Click Find free PDFs in the PDF list, then upload the PDFs it could not add. Approval comes after the decisions."))
@@ -802,6 +806,30 @@ web_b2_ui_now_text <- function(now) shiny::tagList(lapply(seq_along(now$parts), 
   part <- now$parts[[i]]; is_label <- identical(names(now$parts)[i], "label")
   shiny::tagList(if (i > 1L) " ", if (is_label) shiny::strong(class = "srma-ev-label", part) else shiny::span(part))
 }))
+# The PDF search of Step 2 in this version: its newest run, unless saved.
+web_b2_ui_discovery_job <- function(jobs, version, saved_ids = character()) {
+  if (!is.data.frame(jobs) || !all(c("id", "version_id", "operation", "state", "created_at") %in% names(jobs))) return(NULL)
+  j <- jobs[jobs$version_id %in% version & jobs$operation %in% "discover_pdf_results", , drop = FALSE]
+  j <- j[order(as.character(j$created_at), decreasing = TRUE), , drop = FALSE]
+  if (!nrow(j) || j$id[[1L]] %in% saved_ids) return(NULL)
+  list(id = as.character(j$id[[1L]]), state = as.character(j$state[[1L]]))
+}
+# One button at a time: search, wait, or save what was found.
+web_b2_ui_discovery_action <- function(job, done = 0L, total = 0L) {
+  state <- if (is.null(job)) "" else job$state
+  if (identical(state, "COMPLETE")) return(shiny::div(class = "srma-ev-now srma-ev-now-save",
+    shiny::p(style = "margin:0 0 8px;", shiny::strong("The search is finished, but its results are not saved yet.")),
+    shiny::actionButton("evidence_pdf_discover_save", "Save the results found", class = "btn-primary",
+      onclick = "this.disabled=true;this.innerText='Saving\u2026';"),
+    shiny::p(style = "margin:8px 0 0;", "After saving, the next thing to do appears here. Saving has no AI cost.")))
+  busy <- state %in% c("QUEUED", "RUNNING")
+  shiny::tagList(
+    if (done > 0L) shiny::p(style = "margin:4px 0 8px;", shiny::strong(paste(done, "/", total)), " ", shiny::span("PDFs scanned and saved."), " ",
+      if (!busy) shiny::strong("Click the button again to search the remaining papers.")),
+    shiny::actionButton("evidence_pdf_discover_run", switch(state, QUEUED = "Waiting to start\u2026", RUNNING = "Processing PDFs\u2026",
+      FAILED = , USER_ACTION_REQUIRED = "Retry PDF discovery", "Find results in PDFs"), class = "btn-primary", disabled = if (busy) NA,
+      onclick = "this.disabled=true;this.innerText='Submitting\u2026';"))
+}
 web_b2_ui_guide <- function(now) {
   if (is.null(now)) return(NULL)
   items <- lapply(seq_along(web_b2_ui_stage_steps), function(i) shiny::tags$li(
@@ -1145,7 +1173,10 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
   if(ok$id[[1L]] %in% shiny::isolate(saved_history())$id)return()
   result<-safe(request("evidence_accept",list(project_id=shiny::isolate(input$project),
     version_id=as.character(ok$version_id[[1L]]),job_id=as.character(ok$id[[1L]]))))
-  if(is.null(result))return()
+  if(is.null(result)){
+    session$sendCustomMessage("srmaTargetOutcomeSaveButton",list(id="evidence_pdf_discover_save",disabled=FALSE,label="Save the results found"))
+    return()
+  }
   op<-as.character(ok$operation[[1L]])
   saved(result,auto_load=TRUE,return_kind=if(identical(op,"discover_pdf_results"))"DISCOVERY" else "PROCESSING")
  })
@@ -1182,7 +1213,10 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
   if(any(miss))labs[miss]<-gsub("_"," ",g$gate_type[miss])
   # Not its turn yet: no form, only when it opens.
   waits<-web_b2_ui_gate_waits(packet(),g$gate_type[[1L]])
-  if(nzchar(waits))return(shiny::div(
+  # A step that is running, unsaved or failed comes before the named work.
+  if(nzchar(waits)&&isTRUE(evidence_now()$kind %in% c("running","save","retry")))
+    waits<-shiny::tagList(shiny::span("It opens at the end of this stage. Now:")," ",web_b2_ui_now_text(evidence_now()))
+  if(inherits(waits,"shiny.tag.list")||nzchar(waits))return(shiny::div(
     style="border-left:4px solid #cbd5e1;background:#f8fafc;color:#64748b;padding:10px 14px;margin:10px 0 14px;border-radius:6px;",
     shiny::strong("Nothing to approve yet"),
     shiny::p(style="margin:4px 0 0;",shiny::span("Later approval:")," ",shiny::span(labs[[1L]])),
@@ -1702,16 +1736,13 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     if(length(v)!=1L||is.na(v))return("")
     substr(gsub("[\r\n\t]+"," ",trimws(v)),1L,n)}
   if(!web_b2_discovery_ready(x)){
-    done<-length(x$pdf_result_discovery$report_checksums %||b2% list())
     return(shiny::div(
       style="border:1px solid #dbe3ec;border-radius:9px;padding:15px;margin:14px 0;",
       shiny::h4("Step 2 — Results in each paper"),
-      if(done)shiny::tags$small(paste(done,"/",length(web_b2_final_active_reports(x,TRUE)),"PDFs scanned")) else NULL,
-      shiny::actionButton("evidence_pdf_discover_run","Find results in PDFs",
-        class="btn-primary",onclick="this.disabled=true;this.innerText='Submitting…';"),
+      shiny::uiOutput("evidence_pdf_discover_ui"),
       shiny::uiOutput("evidence_pdf_discovery_feedback"),
       shiny::tags$small(style="display:block;margin-top:7px;color:#64748b;",
-        "AI processing costs apply. When it finishes, save the result to see it.")))
+        "AI processing costs apply. Papers are searched a few at a time. The result is saved automatically when it finishes; if you left this page meanwhile, a Save button appears here.")))
   }
   groups<-web_b2_result_inventory(x)
   old<-as.character(unlist(x$result_inventory_selection$group_ids %||b2% list(),use.names=FALSE))
@@ -1751,6 +1782,23 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
       paste(length(old),"outcomes selected")),
     shiny::uiOutput("evidence_harmonization_ui"))
  })
+ # The Step 2 button follows the state of the search, also after a reload.
+ discovery_job<-shiny::reactiveVal(NULL)
+ shiny::observe({
+  view<-job_view()
+  j<-web_b2_ui_discovery_job(view$jobs,input$version,as.character(saved_history()$id))
+  if(!identical(j,shiny::isolate(discovery_job())))discovery_job(j)
+ })
+ output$evidence_pdf_discover_ui<-shiny::renderUI({
+  x<-packet();if(is.null(x))return(NULL)
+  web_b2_ui_discovery_action(discovery_job(),length(x$pdf_result_discovery$report_checksums),length(web_b2_final_active_reports(x,TRUE)))
+ })
+ # Saved the same way as a step that finished while this page was open.
+ shiny::observeEvent(input$evidence_pdf_discover_save,{
+  j<-discovery_job()
+  if(is.null(j)||!identical(j$state,"COMPLETE"))return()
+  auto_save_ids(unique(c(auto_save_ids(),j$id)))
+ })
  # The dedicated Step 2 status is independent of the unrelated processing
  # dropdown above Step 1. Poll the *actual* jobs table every two seconds.
  output$evidence_pdf_discovery_feedback<-shiny::renderUI({
@@ -1781,16 +1829,15 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     style="display:block;margin-top:8px;color:#b91c1c;",f$text))
   if(!is.null(j)) {
     state<-as.character(j$state[[1L]] %||b2% "")
+    if(identical(state,"COMPLETE"))return(NULL) # the Save button says it
     detail<-as.character(j$message[[1L]] %||b2% "")
     message<-switch(state,
       QUEUED="Waiting to start.",
       RUNNING="Running — analyzing the selected PDFs.",
-      COMPLETE="Finished — save the result as a new version.",
       USER_ACTION_REQUIRED=paste0("Action required: ",srma_plain_text(detail)),
       FAILED=paste0("Failed: ",srma_plain_text(detail)),
       srma_plain_text(state))
-    color<-if(state %in% c("USER_ACTION_REQUIRED","FAILED"))"#b91c1c" else
-      if(identical(state,"COMPLETE"))"#166534" else "#334155"
+    color<-if(state %in% c("USER_ACTION_REQUIRED","FAILED"))"#b91c1c" else "#334155"
     return(shiny::tags$small(style=paste0("display:block;margin-top:8px;color:",color,";"),
       message))
   }
@@ -1817,36 +1864,13 @@ web_b2_server <- function(input,output,session,request,safe,notice,refresh) {
     return()
   }
   job_id<-as.character(id[[1L]])
+  auto_save_ids(unique(c(auto_save_ids(),job_id)))
   pdf_discovery_feedback(list(project_id=p,version_id=v,state="QUEUED",
     text="Waiting to start.",job_id=job_id))
   session$sendCustomMessage("srmaPdfDiscoveryButton",
     list(disabled=TRUE,label="Waiting to start…"))
   shiny::updateSelectInput(session,"evidence_operation",selected="discover_pdf_results")
-  notice("Finding results in the PDFs has started. Step 2 shows its progress.")
- })
- # Re-enable retry after Worker errors; do not let an old failed job trap
- # the researcher on a permanently disabled "Queued..." button.
- last_pdf_button_update<-shiny::reactiveVal("")
- shiny::observe({
-  f<-pdf_discovery_feedback()
-  if(is.null(f)||!nzchar(as.character(f$job_id %||b2% "")) ||
-     !identical(f$project_id,as.character(input$project)) ||
-     !identical(f$version_id,as.character(input$version)))return()
-  view<-job_view()
-  if(is.null(view)||!is.data.frame(view$jobs)||!nrow(view$jobs))return()
-  j<-view$jobs
-  hit<-j[!is.na(j$id)&j$id==f$job_id &
-    !is.na(j$version_id)&j$version_id==f$version_id &
-    !is.na(j$operation)&j$operation=="discover_pdf_results",,drop=FALSE]
-  if(nrow(hit)!=1L)return()
-  state<-as.character(hit$state[[1L]])
-  if(identical(state,last_pdf_button_update()))return()
-  last_pdf_button_update(state)
-  retry<-state %in% c("FAILED","USER_ACTION_REQUIRED")
-  label<-if(retry)"Retry PDF discovery" else
-    if(identical(state,"RUNNING"))"Processing PDFs…" else
-    if(identical(state,"COMPLETE"))"Finished — save result" else "Waiting to start…"
-  session$sendCustomMessage("srmaPdfDiscoveryButton",list(disabled=!retry,label=label))
+  notice("Finding results in the PDFs has started. Step 2 shows its progress, and the result is saved automatically when it finishes.")
  })
  # Status is scoped to the exact project and evidence version so stale errors
  # from a previous version never appear as if they apply to another version.

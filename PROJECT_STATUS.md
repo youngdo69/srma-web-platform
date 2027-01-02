@@ -1,3 +1,13 @@
+# EXTRACTION STEP 2 — The PDF search saves itself — 2027-01-02
+
+Branch `feature/step2-result-autosave`. Step 2 was the only Start button not
+connected to the existing automatic save, so the finished search waited
+unnoticed in Step C. It is connected now. If the page was left meanwhile, a
+Save button appears in Step 2 in place of the search button. After a partial
+search the page asks for the next run by name, and the approval box follows a
+running, unsaved or failed step. Test `evidence_workflow_guide`; full suite 142/142 PASS.
+No engine change, no paid check run.
+
 # APPROVAL — The next step appears where you approve — 2027-01-02
 
 Branch `feature/next-step-after-approval`. After an approval the page looked
